@@ -22,4 +22,20 @@ object SearchGate {
     private val WORD = Regex("""(?<![\p{L}\p{M}\p{N}])(?:search|google|look\s*up|lookup|khoj\w*|dhund\w*|dhoond\w*|सर्च|खोज\w*|ढूंढ\w*|ढूँढ\w*|गूगल)(?![\p{L}\p{M}\p{N}])""", RegexOption.IGNORE_CASE)
     /** [said]: the user's latest words. Blank = not known yet, so it is let through. */
     fun allowed(said: String): Boolean = said.isBlank() || WORD.containsMatchIn(said)
+
+    private val TOK = Regex("""[\p{L}\p{M}\p{N}]+""")
+    private val FILLER = Regex("""search|google|look|up|lookup|for|khoj\w*|dhund\w*|dhoond\w*""")
+
+    /**
+     * A bare trigger word ("Google", "search") with nothing to look up is not a search: the model used to invent a query from noise.
+     * Without a trigger word, a query of two or more words that the user really said still counts as asked ("any YT to MP3 converter").
+     */
+    fun allowed(said: String, query: String): Boolean {
+        if (said.isBlank()) return true
+        val heard = TOK.findAll(said.lowercase()).map { it.value }.toList()
+        if (WORD.containsMatchIn(said)) return heard.any { it.length >= 2 && !FILLER.matches(it) }
+        val real = TOK.findAll(query.lowercase()).map { it.value }.filter { it.length >= 2 && !FILLER.matches(it) }.toList()
+        if (real.size < 2) return false
+        return real.all { w -> heard.any { s -> s == w || (s.length >= 4 && w.length >= 4 && (s.startsWith(w.take(4)) || w.startsWith(s.take(4)))) } }
+    }
 }

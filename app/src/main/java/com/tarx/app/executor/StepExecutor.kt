@@ -520,7 +520,7 @@ class StepExecutor(
                 seenAt = at
                 if (held >= 2) return
             }
-            if (!loading && cur == prev && curEv == prevEv) {
+            if (!loading && cur != null && cur == prev && curEv == prevEv) {   // an unreadable screen (null) is never "stable"
                 stable += step
                 val quiet = if (eventsWork) (System.currentTimeMillis() - curEv) >= targetQuiet && stable >= step else stable >= targetStable
                 if (quiet) { if (sawLoader) lastSettleNote = "waited ${elapsed} ms for a loader"; return }
@@ -857,7 +857,12 @@ class StepExecutor(
             if (cond.isEmpty()) throw StepFailure("WAIT_UNTIL needs a condition or text")
             if (cond.equals("settled", true)) {
                 settleWait(step.timeoutMs.coerceIn(500, 30_000))
-                "UI settled"
+                val note = lastSettleNote
+                when {
+                    driver.root() == null -> "UNCONFIRMED: the screen cannot be read after waiting (still loading, or a system sheet is on top). It is NOT settled: wait again, then read_screen."
+                    note != null && note.startsWith("loader still visible") -> "UNCONFIRMED: NOT settled, $note. Wait again before the next step."
+                    else -> "UI settled" + (note?.let { " ($it)" } ?: "")
+                }
             } else {
                 val emptyReads = ScreenReadiness.NullStreak()
                 val found = waitFor(step.timeoutMs.coerceIn(500, 30_000)) {
@@ -1105,6 +1110,33 @@ class StepExecutor(
      */
     /** How far the last plain scroll really went, as a percentage of the screen (-1 = not measured, 100 = a full screen or more). */
     private var lastScrollPct = -1
+    /** True when the last scroll was a full-page swipe in a short-video feed (Reels, Shorts, TikTok), where one swipe = one video. */
+    private var lastPager = false
+
+    /** A full-screen short-video pager is open: Instagram Reels, YouTube Shorts (also patched YouTube apps), TikTok, Facebook Reels, Snapchat Spotlight. */
+    private fun reelFeed(root: UiNode?, pkg: String, w: Int, h: Int): Boolean {
+        if (root == null) return false
+        val shortApp = pkg.contains("instagram") || pkg.contains("youtube") || pkg.contains("musically") || pkg.contains("trill") || pkg.contains("tiktok") || pkg.contains("facebook") || pkg.contains("snapchat")
+        if (!shortApp) return false
+        return root.walk().any { n ->
+            val id = n.viewId?.substringAfter(":id/")?.lowercase().orEmpty()
+            val d = (n.contentDesc ?: "").trim().lowercase()
+            val big = (n.bounds.r - n.bounds.l) >= w * 0.8f && (n.bounds.b - n.bounds.t) >= h * 0.6f
+            id.startsWith("clips_viewer") || id.startsWith("reel_recycler") || id.startsWith("reel_player") || id.startsWith("shorts_player") || id.startsWith("shorts_pager") ||
+                (big && (d.startsWith("reel by") || d.startsWith("reel ") || d.startsWith("short ")))
+        }
+    }
+
+    /** One quick full-page flick for a short-video feed, left of the like/comment/share column, so the pager snaps to the next video instead of settling back. */
+    private suspend fun reelPage(dir: String, w: Int, h: Int, strong: Boolean): Boolean {
+        val fwd = dir == "down" || dir == "right"
+        val x = (w * 0.42f).toInt()
+        val near = if (strong) 0.14f else 0.24f
+        val far = if (strong) 0.86f else 0.78f
+        val y1 = (h * (if (fwd) far else near)).toInt()
+        val y2 = (h * (if (fwd) near else far)).toInt()
+        return driver.swipeBy(x, y1, x, y2, if (strong) 150L else 220L)
+    }
 
     /** Visible texts that appear once, with their centre along the scroll axis: the same text before and after shows how far the page moved. */
     private fun textPos(root: UiNode?, vertical: Boolean): Map<String, Int> {
@@ -1118,6 +1150,7 @@ class StepExecutor(
 
     private suspend fun scrollOnce(dir: String, amount: Float?, fast: Boolean, container: com.tarx.app.data.Target? = null, slow: Boolean = false): Boolean {
         lastScrollPct = -1
+        lastPager = false
         val root0 = driver.root(); val t0 = textSet(root0)
         val vertical = dir == "up" || dir == "down"
         val (sw, sh) = driver.screenSize()
@@ -1126,6 +1159,7 @@ class StepExecutor(
         val web = ScreenIndex.hasWebView || pkg0.contains("chrome") || pkg0.contains("browser") || pkg0.contains("firefox") || pkg0.contains("brave") || pkg0.contains("edge") || pkg0.contains("opera") || pkg0.contains("webview")
         val thumb0 = if (web && !runCatching { driver.visionBlocked() }.getOrDefault(true)) runCatching { driver.regionThumb(sw / 2, sh / 2) }.getOrNull() else null
         val moved = scrollOnceRaw(dir, amount, fast, container, slow)
+        if (lastPager) { if (moved) scrollSettle(400); return moved }   // short-video feed: the page swipe already checked that the reel changed
         if (!moved) {
             // A web page often scrolls without its tree changing: the picture decides.
             if (thumb0 != null) {
@@ -1176,6 +1210,22 @@ class StepExecutor(
         val sc = root?.let { mainScrollable(it, dir, container) }
         val before = root?.signature()
         val fwd = dir == "down" || dir == "right"
+        if (!slow && container == null && (dir == "up" || dir == "down") && reelFeed(root, pkg, w, h)) {
+            // Reels / Shorts: one quick full-page flick = one video. Judge by the reel's own texts changing, not by how far a list "moved".
+            lastPager = true
+            val t0r = textSet(root)
+            var ok = reelPage(dir, w, h, strong = amount != null)
+            driver.pause(420)
+            var r1 = driver.root()
+            var changed = ok && r1?.signature() != before && !sameContent(t0r, textSet(r1))
+            if (!changed) {
+                ok = reelPage(dir, w, h, strong = true)
+                driver.pause(420)
+                r1 = driver.root()
+                changed = ok && r1?.signature() != before && !sameContent(t0r, textSet(r1))
+            }
+            return changed
+        }
         if (sc != null && amount == null && !fast && !slow && !isWebUi) {
             val evScroll = driver.lastUiEventMs()
             if (sc.scrollDir(dir)) {
@@ -1263,6 +1313,14 @@ class StepExecutor(
             }
             else -> {
                 var moved = scrollOnce(dir, step.amount, mode == "fast", container, slow = mode == "slow")
+                val pager = lastPager
+                if (pager) {
+                    // Reels / Shorts: scrollOnce already tried a normal and a strong full-page flick. Say plainly what happened.
+                    val streakP = ScrollGuard.note(dir, moved, System.currentTimeMillis())
+                    if (!moved) throw StepFailure("The reel did not change after two full-page swipes (it may still be loading, or a comment sheet, ad or dialog is open). Do NOT say it worked: call read_screen first.")
+                    if (streakP >= 8) return "Moved to the next reel, but that is $streakP in a row. Stop and ask the user if they want more."
+                    return "Moved to the ${if (dir == "up") "previous" else "next"} reel (one full-page swipe, checked). Do not scroll again unless the user asks."
+                }
                 // Nothing moved on a plain scroll: one stronger try before calling it the end of the list.
                 if (!moved && step.amount == null && mode == null) moved = scrollOnce(dir, 0.92f, false, container)
                 val pct = lastScrollPct

@@ -16,21 +16,28 @@ object ReplyGuard {
 
     /** A tool result of this request. */
     @Volatile private var lastBad = false
-    private val CLAIM = Regex("(?i)\\b(?:has|have|had|i've|i have) (?:been )?(?:now )?(?:successfully )?(?:sent|played|opened|set|removed|liked|delivered|scrolled|moved|returned|turned|started|typed|entered|navigated|cleared|lowered|closed)\\b|\\bis (?:now )?(?:sent|playing|open|done|delivered)\\b")
-    private val HEDGE = Regex("(?i)\\b(?:could not|couldn'?t|can'?t|cannot|unable|failed|did not|didn'?t|not sure|unconfirmed|not confirmed|let me|trying|try again)\\b")
+    private val CLAIM = Regex("(?i)\\b(?:has|have|had|i've|i have) (?:been )?(?:now )?(?:successfully )?(?:sent|played|opened|set|removed|liked|delivered|scrolled|moved|returned|turned|started|typed|entered|navigated|cleared|lowered|closed)\\b|\\bis (?:now )?(?:sent|playing|open|done|delivered)\\b|\\b(?:kar|kara|kiya|ki)\\s*(?:diya|dia|di|liya)\\b|\\bbhej(?:a|\\s*diya)\\b|\\bho\\s*(?:gaya|gayi|chuka|cuka|ga)\\b|\\b(?:sampann|saphal|pura|puri)\\b|कर दिया|कर दी|भेज दिया|हो गया|हो चुका|पूरा|सफल")
+    private val HEDGE = Regex("(?i)\\b(?:could not|couldn'?t|can'?t|cannot|unable|failed|did not|didn'?t|not sure|unconfirmed|not confirmed|let me|trying|try again)\\b|\\b(?:nahi[nm]?|nhi)\\s+(?:ho|hua|hui|kar|bhej|mil|dikh|khul|kiya|bheja)|\\basaphal\\b|असफल|नहीं\\s+(?:हो|हुआ|कर|भेज|मिल)")
+    /** A FAILED/UNCONFIRMED result happened and no read_screen has proved anything since. */
+    @Volatile private var unverifiedBad = false
+    @Synchronized fun sawScreen() { unverifiedBad = false }
 
     /** True when the last tool result of this request failed or could not be confirmed, yet the reply says it was done. */
-    fun falseSuccess(reply: String): Boolean = lastBad && CLAIM.containsMatchIn(reply) && !HEDGE.containsMatchIn(reply)
+    /** More ways the model says "it worked" (English and Hinglish) that [CLAIM] misses: "successfully", "secured", "aa gaya", "maine scroll kiya". */
+    private val CLAIM2 = Regex("""(?i)\b(?:successfully|secured|captured|extracted|bypassed|accomplished|completed|all set|sorted)\b|\b(?:aa|a)\s*gay[ai]\b|\bmil\s*gay[ai]\b|\bkhul\s*gay[ai]\b|\bshuru\s*(?:ho|kar)\w*|\bchal\s*(?:rah|gay)\w*|\bsafalta\b|\bkar\s*(?:diya|di)\b|\b(?:maine|mainne|humne|maine)\b.*\bkiya\b|\bhazir\b|\bdekhiye\b|\blijiye\b""")
+
+    fun falseSuccess(reply: String): Boolean = (lastBad || unverifiedBad) && (CLAIM.containsMatchIn(reply) || CLAIM2.containsMatchIn(reply)) && !HEDGE.containsMatchIn(reply)
 
     @Synchronized fun record(text: String) {
         if (text.isBlank()) return
-        lastBad = text.trimStart().let { it.startsWith("FAILED") || it.startsWith("UNCONFIRMED") || it.startsWith("NEEDS CONFIRMATION") || it.startsWith("BLOCKED") }
+        lastBad = text.trimStart().let { it.startsWith("FAILED") || it.startsWith("UNCONFIRMED") || it.startsWith("NEEDS CONFIRMATION") || it.startsWith("BLOCKED") || it.startsWith("Skipped") }
+        if (lastBad) unverifiedBad = true
         evidence.append(text).append('\n')
         if (evidence.length > 24_000) evidence.delete(0, evidence.length - 16_000)
     }
 
     /** The user spoke again: a new request starts with no evidence. */
-    @Synchronized fun reset() { evidence.setLength(0); corrections = 0; lastBad = false; RetryBudget.reset() }
+    @Synchronized fun reset() { evidence.setLength(0); corrections = 0; lastBad = false; unverifiedBad = false; RetryBudget.reset() }
 
     @Synchronized fun evidence(): String = evidence.toString()
 
