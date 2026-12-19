@@ -38,3 +38,6 @@
   coach when goals, promises, studies, money or pending to-dos come up; drops all pressure when the user sounds low.
 - Coach (unlock check-ins, notebook, to-dos) is always on; the "Alfred mode" toggle is replaced by an info card. Check-in lines now sound like a friend, not a butler.
 - Buddy nudge after a long quiet spell can also be a light nudge about an open goal or promise.
+
+## v7
+- Fixed Kotlin compile errors in ChessTap.kt (nullable board smart cast, promotion piece name out of scope).

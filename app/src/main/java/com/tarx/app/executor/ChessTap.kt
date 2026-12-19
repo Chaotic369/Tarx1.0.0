@@ -137,11 +137,12 @@ object ChessTap {
         waitOpponentMs: Long,
     ): Result {
         var root = driver.root()
-        var board = read(root)
-        if (board == null && placement != null && rect != null && rect.size == 4) {
-            board = fromPlacement(placement, rect[0], rect[1], rect[2], rect[3], whiteAtBottomArg ?: true)
+        var board0 = read(root)
+        if (board0 == null && placement != null && rect != null && rect.size == 4) {
+            board0 = fromPlacement(placement, rect[0], rect[1], rect[2], rect[3], whiteAtBottomArg ?: true)
         }
-        if (board == null) return Result(false, "FAILED: this chess app does not label its squares, so the board cannot be read. Call look_screen, then call chess_play again with placement (the piece letters of the board from rank 8 down to rank 1, like rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR, capitals = white), board (x1,y1,x2,y2 of the board as 0..1 numbers from the edge rulers) and whiteAtBottom.")
+        if (board0 == null) return Result(false, "FAILED: this chess app does not label its squares, so the board cannot be read. Call look_screen, then call chess_play again with placement (the piece letters of the board from rank 8 down to rank 1, like rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR, capitals = white), board (x1,y1,x2,y2 of the board as 0..1 numbers from the edge rulers) and whiteAtBottom.")
+        var board: Board = board0
         val side: Boolean = when (color?.lowercase()) { "white" -> true; "black" -> false; else -> board.whiteAtBottom }
 
         // After our own move, wait until the opponent has answered before thinking again.
@@ -181,9 +182,9 @@ object ChessTap {
         if (!driver.tapAt(board.x(to), board.y(to))) return Result(false, "FAILED: the tap on ${ChessEngine.name(to)} was refused by the phone. The piece may be selected: tap it again to deselect.")
 
         val label = ChessEngine.uci(move)
+        val want = listOf("", "", "knight", "bishop", "rook", "queen")[pr]
         if (pr != 0) {
             // Pawn promotion: choose the piece in the picker the app shows.
-            val want = listOf("", "", "knight", "bishop", "rook", "queen")[pr]
             var picked = false
             val end = System.currentTimeMillis() + 1500
             while (System.currentTimeMillis() < end && !picked) {
