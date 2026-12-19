@@ -196,7 +196,7 @@ object Guards {
             val noEffect = note.contains("NOT confirmed")
             val ok = !(failed || unconfirmed || noEffect)
             val text = if (noEffect && !failed && !unconfirmed)
-                "UNCONFIRMED: the screen did not visibly change, so this probably did NOT work. Do not tell the user it worked. $note" else note
+                "UNCONFIRMED: the screen tree did not visibly change. Boards, games and drawn views never report a change even when the tap worked, so judge from the attached screen: do not claim success without seeing it, and do not repeat the same tap blindly. $note" else note
             return ok to text
         }
         fun failure(message: String?): String {

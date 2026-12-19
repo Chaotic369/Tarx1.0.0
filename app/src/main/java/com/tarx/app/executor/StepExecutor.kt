@@ -577,7 +577,8 @@ class StepExecutor(
                 it.contains("chrome") || it.contains("browser") || it.contains("firefox") || it.contains("brave") || it.contains("edge") || it.contains("opera") || it.contains("webview")
             }
             val screen = driver.screenSize()
-            val (ax, ay) = TapPlan.aim(rootNow, m, screen, kbBefore)
+            val exactTap = step.type == StepType.TAP && step.mode.equals("exact", true)   // tap_coordinates: the point asked for, never moved onto a neighbouring button
+            val (ax, ay) = TapPlan.aim(rootNow, m, screen, kbBefore, snap = !exactTap)
             SpeedLog.measure(SpeedLog.Stage.HIT_TEST, { r: String? -> if (r != null) "BLOCKED" else null }) { TapPlan.hitTest(rootNow, step.target, m, ax, ay, screen) }?.let { throw StepFailure(it) }
             val tGesture = System.nanoTime()
             val nodeFirst = step.type == StepType.TAP && !isDouble && TapPlan.method(isWebUi, m) == TapPlan.Method.NODE_CLICK
@@ -611,13 +612,14 @@ class StepExecutor(
             val checkLimit = minOf(step.timeoutMs, laneProfile?.stepTimeoutMs ?: 1500L)
             val webNoEffect = laneProfile?.webNoEffectMs ?: 700L
             // Fast lane never retries inside the lane; any no-effect stops and downshifts to Slow instead.
-            val canEscalateTap = !cheapFast && !isWebUi && !isDouble && step.type == StepType.TAP && !usedNodeClick && m.node != null && (m.how != "position" || m.node.clickable)
+            val canEscalateTap = !cheapFast && !exactTap && !isWebUi && !isDouble && step.type == StepType.TAP && !usedNodeClick && m.node != null && (m.how != "position" || m.node.clickable)
             val canEscalateHold = !cheapFast && !isWebUi && (step.type == StepType.LONG_PRESS || step.type == StepType.HOLD) && m.node != null && (m.how != "position" || m.node.longClickable)
             fun moved(now: UiNode?) = now?.signature() != before
             // Web pages get one short look. A page that is still sending UI events gets more time (in Slow).
             val firstLook = when {
                 isWebUi -> minOf(checkLimit, webNoEffect)
                 canEscalateTap || canEscalateHold || viaNodeFirst -> minOf(checkLimit, 850L)
+                m.how == "position" -> minOf(checkLimit, 350L)   // a tap at a point on a drawn surface (board, game, canvas) often changes nothing the tree can see: do not stand and wait
                 else -> checkLimit
             }
             val tVerify = System.nanoTime()
@@ -657,7 +659,7 @@ class StepExecutor(
                 waitFor(800) { AlreadyDone.switchState(driver.root(), step.target, screen) == wantOn } == null)
                 throw StepFailure("The switch did not end up ${if (wantOn) "ON" else "OFF"} after the tap.", acted = true)
             val lbl = if (isDouble) "Double-tap" else step.type.label
-            "$lbl on ${Guards.labelOf(m.node)} via ${m.how}" + if (changed == null) " (screen did not visibly change - NOT confirmed: do not tell the user it worked; check the attached screen or try another element/tap_coordinates)" else ""
+            "$lbl on ${Guards.labelOf(m.node)} via ${m.how}" + if (changed == null) (if (m.how == "position") " (screen did not visibly change - NOT confirmed. Boards, games and drawn views never report a change even when the tap worked, so judge from the attached screen; do not repeat the same tap blindly)" else " (screen did not visibly change - NOT confirmed: do not tell the user it worked; check the attached screen or try another element/tap_coordinates)") else ""
         }
         StepType.IF, StepType.ELSE, StepType.END_IF, StepType.LOOP, StepType.END_LOOP, StepType.END, StepType.SET_VAR -> "Control step"
         StepType.SUBMIT -> {

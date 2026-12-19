@@ -114,7 +114,7 @@ data class Prefs(
         /** Gemini instant mode: "live" (Gemini 4 Live thinks) or "transcribe" (3.5 Transcribe Live, the app acts). */
         val instantModel: String = "live",
         /** Gemini Live prebuilt voice name. */
-        val liveVoice: String = "Puck",
+        val liveVoice: String = "Buddy",
         /** Humour setting in percent, 0 (off) to 100 (extreme), see Humour.kt. */
         val humour: Int = 25,
     )
@@ -155,7 +155,7 @@ class SettingsRepo(private val ctx: Context) {
             p[K.wakeEngine] ?: "porcupine", p[K.owwThr] ?: 0.5f,
             p[K.oOpacity] ?: 96, p[K.oBg] ?: "#FFFFFF", p[K.oText] ?: 14.5f, p[K.oRadius] ?: 20, p[K.oOrb] ?: 60, p[K.oOutline] ?: false, p[K.voiceOut] ?: "speaker", p[K.autoSave] ?: true, p[K.accent] ?: "#18181B", p[K.oWidth] ?: 180,
             (p[K.liveEngine]?.let { if (it == "system") "local" else it } ?: "cloud"), p[K.localSpeak] ?: true, p[K.localOffline] ?: false, p[K.localTranscribe] ?: false, p[K.askSend] ?: false, p[K.autoRead] ?: true, p[K.searchBrowser] ?: "chrome", p[K.tarxFirst] ?: true, p[K.smartTranscribe] ?: true, p[K.turbo] ?: true,
-            ap, p[K.vaultPw] != null, rules, p[K.widgets] ?: "{}", p[K.instantModel] ?: "live", p[K.liveVoice] ?: "Puck", (p[K.humourPct] ?: p[K.humour]?.let { com.tarx.app.assistant.Humour.fromLegacy(it) } ?: 25).coerceIn(0, 100))
+            ap, p[K.vaultPw] != null, rules, p[K.widgets] ?: "{}", p[K.instantModel] ?: "live", "Buddy", (p[K.humourPct] ?: p[K.humour]?.let { com.tarx.app.assistant.Humour.fromLegacy(it) } ?: 25).coerceIn(0, 100))
     }
     suspend fun edit(f: (MutablePreferences) -> Unit) { ctx.store.edit { f(it) } }
     suspend fun setSilence(v: Float) = edit { it[K.silence] = v.coerceIn(0f, 10f) }
@@ -178,7 +178,7 @@ class SettingsRepo(private val ctx: Context) {
     suspend fun setLocalOffline(v: Boolean) = edit { it[K.localOffline] = v }
     suspend fun setLocalTranscribe(v: Boolean) = edit { it[K.localTranscribe] = v }
     suspend fun setSmartTranscribe(v: Boolean) = edit { it[K.smartTranscribe] = v }
-    suspend fun setLiveVoice(v: String) = edit { it[K.liveVoice] = v }
+    suspend fun setLiveVoice(v: String) = edit { it[K.liveVoice] = "Buddy" }   // Tarx has one voice only
     suspend fun setHumour(v: Int) = edit { it[K.humourPct] = v.coerceIn(0, 100) }
     suspend fun setInstantModel(v: String) = edit { it[K.instantModel] = if (v == "transcribe") "transcribe" else "live" }
     suspend fun setWidgets(v: String) = edit { it[K.widgets] = v.take(2000) }

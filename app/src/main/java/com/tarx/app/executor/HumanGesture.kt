@@ -155,7 +155,7 @@ object HumanGesture {
  */
 object HumanTap {
     /** Largest sideways miss of a tap, in pixels. */
-    const val MAX_MISS_PX = 4f
+    const val MAX_MISS_PX = 1.5f
 
     private fun rnd(seed: Long) = java.util.Random(seed * 0x9E3779B97F4A7C15uL.toLong() + 0x1234567L)
     /** Bell-shaped value in -1..1 (most values near 0), from the sum of three uniform draws. */
@@ -168,7 +168,7 @@ object HumanTap {
     }
 
     /** How long a normal tap touches the glass: 55..115 ms, most around 80. */
-    fun tapMs(seed: Long): Long = (85 + bell(rnd(seed xor 0x51)) * 30).toLong()
+    fun tapMs(seed: Long): Long = (50 + bell(rnd(seed xor 0x51)) * 12).toLong()
 
     /** A long press lasts as long as asked and a little longer (0..90 ms), like a thumb that does not count milliseconds. */
     fun longMs(requested: Long, seed: Long): Long = requested + (rnd(seed xor 0x77).nextDouble() * 90).toLong()

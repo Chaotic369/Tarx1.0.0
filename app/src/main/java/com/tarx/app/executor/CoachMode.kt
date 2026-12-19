@@ -32,10 +32,11 @@ import java.util.Locale
 /** On unlock, asks Gemini for one fresh line about the user's day, shows it and (if the phone is not on silent) says it. */
 object CoachMode {
     private fun prefs(c: Context) = c.getSharedPreferences("tarx_coach", Context.MODE_PRIVATE)
-    fun enabled(c: Context) = prefs(c).getBoolean("enabled", false)
+    /** Coach is part of Tarx itself now: always on. The card's "Leave me alone" and "Not feeling good" buttons are how the user quiets it. */
+    fun enabled(c: Context) = true
     fun setEnabled(c: Context, on: Boolean) {
-        prefs(c).edit().putBoolean("enabled", on).putLong("snooze", 0L).putLong("last", 0L).apply()
-        if (!on) main.post { cancel() }
+        if (!on) return   // Coach cannot be switched off any more; it is part of Tarx
+        prefs(c).edit().putBoolean("enabled", true).apply()
         scheduleCheckin(c)
     }
 
@@ -67,7 +68,7 @@ object CoachMode {
                 }
             } catch (e: TimeoutCancellationException) { null }
             catch (e: CancellationException) { throw e }
-            catch (e: Exception) { null } ?: "You asked me to check on you, sir. $topic"
+            catch (e: Exception) { null } ?: "Hey, you asked me to check on you. $topic"
             if (!enabled(s)) return@launch
             val p = prefs(s)
             p.edit().putLong("last", System.currentTimeMillis()).putString("day", today()).putString("lines", JSONArray(listOf(line)).toString()).apply()
@@ -201,7 +202,7 @@ object CoachMode {
                 addView(button("Reply") {
                     cancel()
                     val live = TarxApp.get(s).live
-                    if (!live.active.value) live.trigger("Alfred")
+                    if (!live.active.value) live.trigger("Tarx")
                 })
                 addView(button("Okay") { cancel() })
                 addView(button("Leave me alone") {

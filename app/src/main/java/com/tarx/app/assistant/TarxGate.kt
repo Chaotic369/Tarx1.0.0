@@ -36,6 +36,9 @@ object SearchGate {
         if (WORD.containsMatchIn(said)) return heard.any { it.length >= 2 && !FILLER.matches(it) }
         val real = TOK.findAll(query.lowercase()).map { it.value }.filter { it.length >= 2 && !FILLER.matches(it) }.toList()
         if (real.size < 2) return false
-        return real.all { w -> heard.any { s -> s == w || (s.length >= 4 && w.length >= 4 && (s.startsWith(w.take(4)) || w.startsWith(s.take(4)))) } }
+        // The model may translate or tidy words the user said ("bhada" -> "fare", "Kross" -> "Cross"), and the transcript can be spelled
+        // differently, so about half of the query words matching what was heard is enough; a made-up query out of noise still has far fewer.
+        val hit = real.count { w -> heard.any { s -> s == w || (s.length >= 3 && w.length >= 3 && (s.startsWith(w.take(3)) || w.startsWith(s.take(3)))) } }
+        return hit * 2 >= real.size || (hit >= 2 && real.size <= 6)
     }
 }

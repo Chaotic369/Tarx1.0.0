@@ -28,7 +28,7 @@ object TapPlan {
     }
 
     /** Where to tap: the centre of the visible, clickable part of the matched element. */
-    fun aim(root: UiNode?, m: Match, size: Pair<Int, Int>, kbTop: Int): Pair<Int, Int> {
+    fun aim(root: UiNode?, m: Match, size: Pair<Int, Int>, kbTop: Int, snap: Boolean = true): Pair<Int, Int> {
         val (w, h) = size
         var x = m.x; var y = m.y
         val n = m.node
@@ -50,7 +50,7 @@ object TapPlan {
             if (vr > vl && vb > vt) { x = (vl + vr) / 2; y = (vt + vb) / 2 }
         }
         // A position tap (coordinates from a picture) that lands on nothing pressable but just beside a button / link is moved onto that element.
-        if (root != null && m.how == "position") snapNear(root, x, y, w, h, kbTop)?.let { x = it.first; y = it.second }
+        if (snap && root != null && m.how == "position") snapNear(root, x, y, w, h, kbTop)?.let { x = it.first; y = it.second }
         return x.coerceIn(1, (w - 2).coerceAtLeast(1)) to y.coerceIn(1, (h - 2).coerceAtLeast(1))
     }
 
