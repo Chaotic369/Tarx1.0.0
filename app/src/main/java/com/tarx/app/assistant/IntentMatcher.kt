@@ -126,7 +126,9 @@ class IntentMatcher(
             for (phrase in listOf(a.name) + a.phrases) {
                 val p = norm(phrase)
                 if (p.isBlank()) continue
-                val (ok, inputs) = matchPhrase(p, c, cKeep, a, app)
+                var (ok, inputs) = matchPhrase(p, c, cKeep, a, app)
+                // Same words spelled differently by speech recognition: a saved phrase that needs no input still matches by sound.
+                if (!ok && a.inputs.isEmpty() && PhraseLearn.sameSound(p, c)) { ok = true; inputs = emptyMap() }
                 if (ok && (best == null || p.length > best.third)) best = Triple(a, inputs, p.length)
             }
         }

@@ -59,6 +59,7 @@ object TurnTimeline {
         val line = "think=${d(t.userEnd, t.serverFirst)} audio=${d(t.userEnd, t.audioIn)} play=${d(t.audioIn, t.play)} tools=${t.tools}ms" +
             (if (t.toolList.isNotEmpty()) " [${t.toolList.trim()}]" else "") + (if (t.interrupted) " interrupted" else "") + (if (t.typed) " typed" else "")
         Log.i(TAG, line)
+        Perf.log("turn", detail = line)
         synchronized(lock) { recent.add(line); if (recent.size > 40) recent.removeAt(0); Unit }
         if (dir != null) runCatching {
             val f = File(dir, "timeline.jsonl")

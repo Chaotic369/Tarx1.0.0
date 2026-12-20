@@ -127,7 +127,9 @@ object ScreenOcr {
     /** Runs one tiny recognition in the background at start, so the first real OCR (first sparse / web screen) does not load the model. */
     suspend fun warm() { runCatching { lines(Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)) } }
 
-    private suspend fun takeRaw(service: AccessibilityService): Pair<Bitmap?, Int> {
+    private suspend fun takeRaw(service: AccessibilityService): Pair<Bitmap?, Int> = com.tarx.app.assistant.Perf.span("shot.api", "takeScreenshot") { takeRawX(service) }
+
+    private suspend fun takeRawX(service: AccessibilityService): Pair<Bitmap?, Int> {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null to -1
             return suspendCancellableCoroutine { c ->
                 try {
@@ -180,7 +182,9 @@ object ScreenOcr {
         }
 
         /** Null when no picture can be had, including a secure screen (F24), which is also noted in [VisionState]. */
-        suspend fun screenshot(service: AccessibilityService): Bitmap? {
+        suspend fun screenshot(service: AccessibilityService): Bitmap? = com.tarx.app.assistant.Perf.span("shot.capture", "incl. overlay hide + settle") { screenshotRaw(service) }
+
+        suspend fun screenshotRaw(service: AccessibilityService): Bitmap? {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
             val ov = runCatching { TarxApp.get(service).overlay }.getOrNull()
             ov?.setHiddenForCapture(true)
@@ -204,7 +208,9 @@ object ScreenOcr {
          * Draws Set-of-Mark numbered bounding boxes (#1, #2...) and subtle 0.0..1.0 edge coordinate rulers on a scaled copy
          * so multimodal Gemini models can tap numbered nodes OR pinpoint exact coordinates on canvas/WebView/game UIs.
          */
-        fun annotate(bmp: Bitmap, nodes: List<IndexedNode>, screenW: Int, screenH: Int, maxSide: Int = 960): Bitmap {
+        fun annotate(bmp: Bitmap, nodes: List<IndexedNode>, screenW: Int, screenH: Int, maxSide: Int = 960): Bitmap = com.tarx.app.assistant.Perf.span("shot.annotate", "boxes+rulers") { annotateRaw(bmp, nodes, screenW, screenH, maxSide) }
+
+        fun annotateRaw(bmp: Bitmap, nodes: List<IndexedNode>, screenW: Int, screenH: Int, maxSide: Int = 960): Bitmap {
             val k = minOf(1f, maxSide.toFloat() / maxOf(bmp.width, bmp.height))
             val out = (if (k < 1f) Bitmap.createScaledBitmap(bmp, (bmp.width * k).toInt().coerceAtLeast(1), (bmp.height * k).toInt().coerceAtLeast(1), true) else bmp)
                 .copy(Bitmap.Config.ARGB_8888, true)
@@ -295,6 +301,13 @@ object ScreenOcr {
 
     /** Downscaled JPEG (base64) for sending the screen to a vision model. */
         fun jpegBase64(bmp: Bitmap, maxSide: Int = 960, quality: Int = 72): String {
+            val tJ = System.nanoTime()
+            val out = jpegBase64Raw(bmp, maxSide, quality)
+            com.tarx.app.assistant.Perf.logUs("shot.jpeg", (System.nanoTime() - tJ) / 1000, "${out.length * 3 / 4 / 1024}KB max${maxSide}px q$quality")
+            return out
+        }
+
+        fun jpegBase64Raw(bmp: Bitmap, maxSide: Int = 960, quality: Int = 72): String {
             val k = maxSide.toFloat() / maxOf(bmp.width, bmp.height)
             val small = if (k < 1f) Bitmap.createScaledBitmap(bmp, (bmp.width * k).toInt(), (bmp.height * k).toInt(), true) else bmp
             val bo = java.io.ByteArrayOutputStream()

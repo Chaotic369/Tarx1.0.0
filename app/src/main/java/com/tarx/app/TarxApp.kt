@@ -26,6 +26,7 @@ class TarxApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        runCatching { com.tarx.app.assistant.Perf.init(this); com.tarx.app.assistant.Perf.log("app.start") }
         runCatching { com.tarx.app.executor.FileTools.warm(this) }   // background file index: every file search after this is instant
         runCatching { com.tarx.app.assistant.MicFx.init(this) }   // saved noise / echo cleaning level
         runCatching { com.tarx.app.data.SpeedLog.attachFile(java.io.File(filesDir, "speed_log.jsonl")) }   // F18

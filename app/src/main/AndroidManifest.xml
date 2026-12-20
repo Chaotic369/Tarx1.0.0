@@ -6,6 +6,7 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"/>
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
     <uses-permission android:name="android.permission.READ_CONTACTS"/>
@@ -49,6 +50,7 @@
         <service android:name=".assistant.WakeWordService" android:exported="false" android:foregroundServiceType="microphone"/>
         <service android:name=".assistant.OpenWakeWordService" android:exported="false" android:foregroundServiceType="microphone"/>
                 <service android:name=".assistant.LiveService" android:exported="false" android:foregroundServiceType="microphone"/>
+        <service android:name=".assistant.ScreenStreamService" android:exported="false" android:foregroundServiceType="mediaProjection"/>
         <service android:name=".executor.TarxAccessibilityService" android:exported="true"
             android:label="Tarx automation" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter><action android:name="android.accessibilityservice.AccessibilityService"/></intent-filter>

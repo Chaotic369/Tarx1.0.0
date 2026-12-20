@@ -189,13 +189,25 @@ class WebBridge(private val a: MainActivity) {
         a.runOnUiThread {
             a.lifecycleScope.launch {
                 var ok = true
+                val tUi = System.nanoTime()
                 val out: JsonElement = try { handle(method, Json.parseToJsonElement(args).jsonObject) }
                 catch (e: CancellationException) { throw e }
                 catch (e: GeminiException) { ok = false; JsonPrimitive((e.message ?: "Gemini error") + (e.retryAfterSec?.let { " Retry in ${it}s." } ?: "")) }
                 catch (e: Exception) { ok = false; JsonPrimitive("${e.javaClass.simpleName}: ${e.message}") }
+                com.tarx.app.assistant.Perf.logUs("ui:$method", (System.nanoTime() - tUi) / 1000, uiDetail(method, args), ok)
                 a.web.evaluateJavascript("window.__tarx.res($id,$ok,${js(out)})", null)
             }
         }
+    }
+
+    /** Only setPref says what changed; secrets are never shown. */
+    private fun uiDetail(method: String, args: String): String {
+        if (method != "setPref") return ""
+        return runCatching {
+            val o = Json.parseToJsonElement(args).jsonObject
+            val k = o["key"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            if (Regex("(?i)key|pin|token|pass|secret").containsMatchIn(k)) k else k + "=" + o["value"]?.jsonPrimitive?.contentOrNull.orEmpty().take(24)
+        }.getOrDefault("")
     }
 
     private fun js(e: JsonElement) = e.toString().replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
@@ -208,7 +220,7 @@ class WebBridge(private val a: MainActivity) {
 
     // ---------- JSON builders ----------
     private fun prefsJson(p: Prefs) = buildJsonObject {
-        put("silenceSec", p.silenceSec); put("model", p.model); put("wakeEnabled", p.wakeEnabled); put("wakeSensitivity", p.wakeSensitivity)
+        put("perfLog", com.tarx.app.assistant.Perf.enabled); put("screenStream", com.tarx.app.assistant.ScreenStream.active); put("silenceSec", p.silenceSec); put("model", p.model); put("wakeEnabled", p.wakeEnabled); put("wakeSensitivity", p.wakeSensitivity)
         put("volumeDoubleDown", p.volumeDoubleDown); put("volumeUpDown", p.volumeUpDown); put("floatingButton", p.floatingButton); put("coachEnabled", com.tarx.app.executor.CoachMode.enabled(app))
         put("confirmRisky", p.confirmRisky); put("tarxFirst", p.tarxFirst); put("turboSteps", p.turboSteps); put("smartTranscribe", p.smartTranscribe); put("hasGeminiKey", p.hasGeminiKey); put("hasPicoKey", p.hasPicoKey); put("hasWakeModel", p.wakeModelPath.isNotBlank())
         put("externalTriggers", p.externalTriggers); put("liveModel", p.liveModel); put("instantModel", p.instantModel); put("liveVoice", p.liveVoice); put("humour", p.humour)
@@ -371,7 +383,7 @@ class WebBridge(private val a: MainActivity) {
         P("mic", "Microphone", "Listen for commands and the wake word.", "core") { has(Manifest.permission.RECORD_AUDIO) },
         P("notifications", "Notifications", "Required to show the wake-word service notification.", "core") { Build.VERSION.SDK_INT < 33 || has(Manifest.permission.POST_NOTIFICATIONS) },
         P("battery", "Battery optimisation exemption", "Keeps the wake-word service alive in the background.", "core") { (a.getSystemService(Context.POWER_SERVICE) as PowerManager).isIgnoringBatteryOptimizations(a.packageName) },
-        P("contacts", "Contacts", "Search your contacts to create spoken shortcuts.", "ondemand") { has(Manifest.permission.READ_CONTACTS) },
+        P("contacts", "Contacts", "Search your contacts to create spoken shortcuts.", "ondemand") { has(Manifest.permission.READ_CONTACTS) && has(Manifest.permission.WRITE_CONTACTS) },
         P("writesettings", "Modify system settings", "Lets Live mode change brightness, rotation and screen timeout.", "ondemand") { Settings.System.canWrite(a) },
         P("dnd", "Do Not Disturb access", "Lets Live mode switch Do Not Disturb on and off.", "ondemand") { (a.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager).isNotificationPolicyAccessGranted },
         P("secure", "Secure settings (adb grant)", "Optional power access: one-time command from a PC, adb shell pm grant com.tarx.app android.permission.WRITE_SECURE_SETTINGS. Unlocks writing secure/global settings.", "ondemand") { has(Manifest.permission.WRITE_SECURE_SETTINGS) },
@@ -407,7 +419,11 @@ class WebBridge(private val a: MainActivity) {
             "mic" -> rt(Manifest.permission.RECORD_AUDIO)
             "notifications" -> if (Build.VERSION.SDK_INT >= 33) rt(Manifest.permission.POST_NOTIFICATIONS)
             "battery" -> sys(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, true)
-            "contacts" -> rt(Manifest.permission.READ_CONTACTS)
+            "contacts" -> {
+                val missing = arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS).filter { !has(it) }
+                if (missing.isEmpty()) a.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${a.packageName}")))
+                else a.permsLauncher.launch(missing.toTypedArray())
+            }
             "phone" -> rt(Manifest.permission.CALL_PHONE)
             "sms_send" -> rt(Manifest.permission.SEND_SMS)
             "sms_read" -> rt(Manifest.permission.READ_SMS)
@@ -756,6 +772,8 @@ class WebBridge(private val a: MainActivity) {
     private suspend fun setPref(k: String, v: JsonPrimitive) {
         val s = app.settings
         when (k) {
+            "perfLog" -> com.tarx.app.assistant.Perf.setEnabled(app, v.boolean)
+            "screenStream" -> if (v.boolean) a.requestProjection() else com.tarx.app.assistant.ScreenStreamService.stop(app)
             "silenceSec" -> s.setSilence(v.float)
             "wakeSensitivity" -> s.setSens(v.float)
             "volumeDoubleDown" -> s.setVolDD(v.boolean)

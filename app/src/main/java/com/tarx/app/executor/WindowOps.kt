@@ -116,13 +116,10 @@ object WindowOps {
 
         // ColorOS is now waiting for the second app in the bottom slot
         launchNormal(ctx, bottomApp.pkg)
-        delay(1000L)
-
-        var snap = snapshot(ctx, svc)
+        var snap = awaitSplit(ctx, svc)
         if (!snap.isSplit) {
             launchAdjacent(ctx, bottomApp.pkg)
-            delay(900L)
-            snap = snapshot(ctx, svc)
+            snap = awaitSplit(ctx, svc)
         }
 
         Log.i(TAG, "openSplitPackages isSplit=${snap.isSplit} top=${snap.top?.label} bottom=${snap.bottom?.label}")
@@ -154,12 +151,10 @@ object WindowOps {
         delay(800L)
 
         launchNormal(ctx, target.pkg)
-        delay(1000L)
-        var after = snapshot(ctx, svc)
+        var after = awaitSplit(ctx, svc)
         if (!after.isSplit) {
             launchAdjacent(ctx, target.pkg)
-            delay(900L)
-            after = snapshot(ctx, svc)
+            after = awaitSplit(ctx, svc)
         }
 
         return if (after.isSplit) {
@@ -521,6 +516,14 @@ object WindowOps {
         runCatching { svc.windows }.getOrDefault(emptyList()).forEach { it.root?.let(roots::add) }
         svc.rootInActiveWindow?.let { if (it !in roots) roots.add(it) }
         return roots
+    }
+
+    /** Split screen on ColorOS settles slowly: poll up to [ms] for both panes instead of judging one early snapshot (an early FAILED made the model relaunch the app and break a split that had worked). */
+    private suspend fun awaitSplit(ctx: Context, svc: AccessibilityService, ms: Long = 3200L): LayoutSnapshot {
+        var snap = snapshot(ctx, svc)
+        var waited = 0L
+        while (!snap.isSplit && waited < ms) { delay(300L); waited += 300L; snap = snapshot(ctx, svc) }
+        return snap
     }
 
     private fun launchNormal(ctx: Context, pkg: String): Boolean {

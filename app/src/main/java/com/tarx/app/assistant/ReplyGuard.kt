@@ -13,6 +13,18 @@ object ReplyGuard {
     private val SIZE = Regex("""(\d+(?:\.\d+)?)\s*(kb|mb|gb)\b""", RegexOption.IGNORE_CASE)
     private val COUNT = Regex("""\b(\d{1,6})\s+(?:existing\s+|new\s+|changed\s+)?(?:files?|items?|folders?)\b""", RegexOption.IGNORE_CASE)
 
+    private val CJK = Regex("[\\u3040-\\u30FF\\u3400-\\u4DBF\\u4E00-\\u9FFF\\uAC00-\\uD7AF]+")
+    private val META = Regex("(?i)\\b(?:i need to acknowledge|the user(?:'s| wants| said| is)|the prompt (?:also )?(?:mentions|says)|i must keep it in mind|i will reply stating|`?window_manage`?|returned failed)\\b")
+
+    /**
+     * Cleans the words Tarx shows in the chat: drops stray Chinese/Japanese/Korean characters the model sometimes slips into
+     * Hindi or English, and drops a fragment that is the model thinking out loud about the user or its prompt instead of talking to them.
+     */
+    fun cleanSpoken(t: String): String {
+        val noCjk = CJK.replace(t, "")
+        return if (META.containsMatchIn(noCjk)) "" else noCjk
+    }
+
     private val evidence = StringBuilder()
     private var corrections = 0
 
@@ -22,7 +34,31 @@ object ReplyGuard {
     private val HEDGE = Regex("(?i)\\b(?:could not|couldn'?t|can'?t|cannot|unable|failed|did not|didn'?t|not sure|unconfirmed|not confirmed|let me|trying|try again)\\b|\\b(?:nahi[nm]?|nhi)\\s+(?:ho|hua|hui|kar|bhej|mil|dikh|khul|kiya|bheja)|\\basaphal\\b|असफल|नहीं\\s+(?:हो|हुआ|कर|भेज|मिल)")
     /** A FAILED/UNCONFIRMED result happened and no read_screen has proved anything since. */
     @Volatile private var unverifiedBad = false
-    @Synchronized fun sawScreen() { unverifiedBad = false; lookedSince = true }
+    @Synchronized fun sawScreen() { unverifiedBad = false; lookedSince = true; lookCount++ }
+
+    /** read_screen / look_screen calls since the user last spoke, and how many times we pushed the model to look. */
+    @Volatile private var lookCount = 0
+    @Volatile private var lookNudges = 0
+    private val LOOK_ASK = Regex("(?i)\\b(?:read|check|look(?:\\s+at)?|see|verify|dekh\\w*|rida|ceka|cek|jamca)\\s+(?:\\w+\\s+)?(?:the\\s+|my\\s+)?(?:screen|skrina|sakrina|skrin)\\b|\\b(?:screen|skrina|sakrina)\\s+(?:read|check|rida|ceka|dekh\\w*)|what(?:'s|\\s+is)\\s+(?:on|open|showing)|\\bkya\\s+(?:hai|dikha\\w*|khula\\w*)\\b.*\\b(?:screen|skrina|pe|para|upara|nice)\\b|\\babhi\\s+kya\\s+(?:hai|dikha\\w*)|\\bcheck\\s+(?:it|karo|kar|after)\\b|\\bdekh\\w*\\s+kya\\b|स्क्रीन\\s*(?:पढ़|देख|चेक)|(?:पढ़|देख|चेक)\\w*\\s*स्क्रीन")
+
+    /** Teaching: the user gave something to keep ("yaad rakho", "from now on", "jab bhi X to Y") and nothing was saved yet in this request. */
+    @Volatile private var kept = 0
+    @Volatile private var teachNudges = 0
+    @Synchronized fun persisted() { kept++ }
+    private val TEACH = Regex("(?i)\\b(?:remember|from now on|whenever|when i say|always|never|keep in mind|yaa?d\\s*rakh\\w*|yada\\s*rakh\\w*|seva\\s*kar\\w*|save\\s*kar\\w*|jab\\s*bhi|jaba\\s*bhi|aage\\s*se|age\\s*se|hamesha|hamesa|aba\\s*se)\\b|याद\\s*रख|जब\\s*भी|आगे\\s*से|हमेशा")
+    private val TEACH_ANNOUNCE = Regex("(?i)(?:going|want|about|will|ready)\\s+to\\s+teach|teach\\s+you\\s+(?:things|something|a few)|sikhane\\s+vale|kucha\\s+(?:aura\\s+)?ciza|\\?\\s*$")
+    fun teachMissing(userText: String): Boolean {
+        val t = userText.trim()
+        return t.length >= 18 && kept == 0 && TEACH.containsMatchIn(t) && !TEACH_ANNOUNCE.containsMatchIn(t)
+    }
+    @Synchronized fun mayNudgeTeach(): Boolean = if (teachNudges >= 1) false else { teachNudges++; true }
+
+    /** True when the user asked Tarx to look/check, and no fresh read_screen/look_screen has happened since that request (or since its last action). */
+    fun lookMissing(userText: String): Boolean =
+        userText.isNotBlank() && LOOK_ASK.containsMatchIn(userText) && (lookCount == 0 || (actions > 0 && !lookedSince))
+
+    /** Up to two pushes per request, so a stuck screen can never cause a loop. */
+    @Synchronized fun mayNudgeLook(): Boolean = if (lookNudges >= 2) false else { lookNudges++; true }
 
     /** Completion audit: how many real actions this request made, and whether the screen was read after the last one. */
     @Volatile private var actions = 0
@@ -33,6 +69,8 @@ object ReplyGuard {
     fun unauditedDone(reply: String): Boolean = actions >= 3 && !lookedSince && (CLAIM.containsMatchIn(reply) || CLAIM2.containsMatchIn(reply)) && !HEDGE.containsMatchIn(reply)
 
     fun actionCount(): Int = actions
+    /** No failed or unproven step in this request. */
+    fun cleanRun(): Boolean = !lastBad && !unverifiedBad
 
     /** True when the last tool result of this request failed or could not be confirmed, yet the reply says it was done. */
     /** More ways the model says "it worked" (English and Hinglish) that [CLAIM] misses: "successfully", "secured", "aa gaya", "maine scroll kiya". */
@@ -49,7 +87,7 @@ object ReplyGuard {
     }
 
     /** The user spoke again: a new request starts with no evidence. */
-    @Synchronized fun reset() { evidence.setLength(0); corrections = 0; lastBad = false; unverifiedBad = false; actions = 0; lookedSince = true; RetryBudget.reset() }
+    @Synchronized fun reset() { evidence.setLength(0); corrections = 0; kept = 0; teachNudges = 0; lookCount = 0; lookNudges = 0; lastBad = false; unverifiedBad = false; actions = 0; lookedSince = true; RetryBudget.reset() }
 
     @Synchronized fun evidence(): String = evidence.toString()
 

@@ -138,6 +138,7 @@ class RealNode(private val n: AccessibilityNodeInfo, private val ctx: Context? =
         override fun onDestroy() { if (instance === this) { instance = null; CoachMode.detach() }; TarxHealth.stopped(this); super.onDestroy() }
         override fun onInterrupt() {}
         override fun onAccessibilityEvent(e: AccessibilityEvent) {
+            com.tarx.app.assistant.Perf.log("a11y.event")
             val nowMs = System.currentTimeMillis()
             if (nowMs - lastBeatMs >= 30_000L) {
                 lastBeatMs = nowMs
@@ -335,7 +336,7 @@ class RealNode(private val n: AccessibilityNodeInfo, private val ctx: Context? =
                     val sy = fy2 - dy * t
                     return withPassThrough {
                         val move = GestureDescription.StrokeDescription(Path().apply { moveTo(fx1, fy1); lineTo(sx, sy) }, 0, dur, true)
-                        if (!dispatchStrokesRaw(listOf(move))) return@withPassThrough false
+                        if (!dispatchFresh(listOf(move))) return@withPassThrough false
                         val tail = move.continueStroke(Path().apply { moveTo(sx, sy); lineTo(fx2, fy2) }, 0, 200L, false)
                         dispatchStrokesRaw(listOf(tail))
                         true   // the list has already moved: never report failure, or the caller swipes a second time
@@ -570,6 +571,13 @@ class RealNode(private val n: AccessibilityNodeInfo, private val ctx: Context? =
             if (!ok && c.isActive) c.resume(false)
         }
 
+        /** A fresh (not continued) gesture that Android cancels before anything moved is tried once more after a short pause (busy window, overlay not yet transparent to touches). */
+        private suspend fun dispatchFresh(strokes: List<GestureDescription.StrokeDescription>): Boolean {
+            if (dispatchStrokesRaw(strokes)) return true
+            delay(160)
+            return dispatchStrokesRaw(strokes.map { st -> GestureDescription.StrokeDescription(st.path, 0, st.duration, st.willContinue()) })
+        }
+
         private suspend fun withPassThrough(block: suspend () -> Boolean): Boolean {
             val ov = runCatching { TarxApp.get(this).overlay }.getOrNull()
             if (ov?.setGesturePassThrough(true) == true) delay(20)
@@ -590,17 +598,18 @@ class RealNode(private val n: AccessibilityNodeInfo, private val ctx: Context? =
                     val path = Path().apply { moveTo(pts[0].first, pts[0].second); for (j in 1 until pts.size) lineTo(pts[j].first, pts[j].second) }
                     prev?.get(k)?.continueStroke(path, 0, fr.ms, more) ?: GestureDescription.StrokeDescription(path, 0, fr.ms, more)
                 }
-                if (!dispatchStrokesRaw(strokes)) return@withPassThrough i > 0
+                val sent = if (i == 0) dispatchFresh(strokes) else dispatchStrokesRaw(strokes)
+                if (!sent) return@withPassThrough i > 0
                 prev = strokes
             }
             true
         }
 
         private suspend fun gestureMulti(paths: List<Path>, durMs: Long): Boolean = withPassThrough {
-            dispatchStrokesRaw(paths.map { GestureDescription.StrokeDescription(it, 0, durMs) })
+            dispatchFresh(paths.map { GestureDescription.StrokeDescription(it, 0, durMs) })
         }
 
         private suspend fun gesture(path: Path, durMs: Long): Boolean = withPassThrough {
-            dispatchStrokesRaw(listOf(GestureDescription.StrokeDescription(path, 0, durMs)))
+            dispatchFresh(listOf(GestureDescription.StrokeDescription(path, 0, durMs)))
         }
 }

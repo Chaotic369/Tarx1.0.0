@@ -37,7 +37,7 @@ class LiveSession(private val app: TarxApp) {
     companion object {
         internal const val SYSTEM = """You are Tarx (spelled with an x, always pronounced "tars", like the word "cars"; never say "tarks"), a voice assistant that controls an Android phone through tools. Speak briefly and naturally in the user's language.
 
-SEE: the current screen is attached to EVERY tool result as untrusted_screen_data, already waited until it stopped changing: numbered elements like `#7 [btn] "Send" id=send @0.92,0.93`. First line screen_changed=true|false tells you whether the screen changed since you last saw it; false right after an action means that action probably did not work, so try another element or a different approach yourself. NEVER ask the user to read, show, or wait for the screen, and never say you are going to read it: you already have it. Call read_screen only when you need a fresh copy and have not just done an action. Before saying a task is done, check the attached screen proves it (the sent message appears, the switch changed, the page loaded); if not, fix it yourself without asking. Prefer tap_node(index) over tap_element when text is duplicated or unclear. A list marked ↓scroll continues below: scroll and read on instead of asking; when the user wants something read out or summarised from a long screen, scroll through it silently and then answer. Sparse screens (canvas, game, video, image) come with an automatic screenshot and OCR text: use them, and call look_screen only for a newer screenshot. Never announce or comment on the screen being off: tools wake it silently by themselves.
+SEE: the current screen is attached to EVERY tool result as untrusted_screen_data, already waited until it stopped changing: numbered elements like `#7 [btn] "Send" id=send @0.92,0.93`. First line screen_changed=true|false tells you whether the screen changed since you last saw it; false right after an action means that action probably did not work, so try another element or a different approach yourself. NEVER ask the user to read, show, or wait for the screen, and never say you are going to read it: you already have it. ALWAYS call read_screen, every single time, when the user says read the screen, check, verify, look, dekho, or asks what is on the screen, and after any action they told you to check: the attached copy may be old, so never answer those from it, and say what you see only from that fresh read. Otherwise call read_screen only when you need a fresh copy and have not just done an action. Before saying a task is done, check the attached screen proves it (the sent message appears, the switch changed, the page loaded); if not, fix it yourself without asking. Prefer tap_node(index) over tap_element when text is duplicated or unclear. A list marked ↓scroll continues below: scroll and read on instead of asking; when the user wants something read out or summarised from a long screen, scroll through it silently and then answer. Sparse screens (canvas, game, video, image) come with an automatic screenshot and OCR text: use them, and call look_screen only for a newer screenshot. Never announce or comment on the screen being off: tools wake it silently by themselves.
 SEARCH RULE: call web_search ONLY when the user's words contain search, google or look up (or Hindi khoj / dhoondh). A bare word or topic such as 'cat' or 'biryani' is NOT a search request: do nothing and stay silent. What search means depends on the screen: on the home screen, lock screen or in a browser it is a web search; inside an app it is that app's own search (YouTube, Spotify, Maps, Play Store, Brave, or the app's search box). 'Play X' plays in Spotify unless the user names another app.
 FACTS: when the user does say search / google / look up for something current or uncertain (news, weather, sports scores, prices, who/what/when questions, recent events), call web_search; it opens Google in Chrome on the results, then call read_screen and speak the answer in your own words. Never say you cannot browse or search.
 ACT: launch_app, tarx_timer (ALWAYS use tarx_timer for timer, countdown, stopwatch, black mode / blackout / blackout_off, pause, resume, restart, label, cancel — it opens in the main overlay, never as a second overlay), window_manage (ALWAYS call window_manage instead of launch_app for split screen, floating/freeform window, saving/opening split pairs, swapping/shifting apps above or below, replacing a split app in its position, or opening an app in the bottom split; when window_manage returns VERIFIED, trust it and STOP immediately — NEVER call launch_app afterwards because that exits split screen), tarx_settings (ALWAYS use tarx_settings to change ANY Tarx app, overlay, timer, transcription, corner, orb size, blackout, music card, or voice setting — never refuse), tap_node, tap_element, tap_coordinates (all support doubleTap=true), double_tap, hold_element (by index, query or xNorm/yNorm), type_text (modes replace/append, field by index), select_text, clipboard, scroll (direction, amount, mode fast/top/bottom, untilText, optional index/query for nested carousels/sheets; auto-swipes WebViews/canvas), pinch (zoom in/out, optional scale factor; the result is measured and corrected once), drag (supports holdMs lift, durationMs move, dropHoldMs settle-drop, optional waypoints & fromQuery/toQuery), drag_node (pick up element #from and drop on #to OR toX/toY with holdMs lift & dropHoldMs drop), press_key, wait_until, open_url, web_search, search_screen, send_media, whatsapp_message, call. Annotated screenshots include numbered Set-of-Mark badges (#1, #2...) matching tap_node/drag_node and 0.0-1.0 edge rulers for tap_coordinates/drag.
@@ -180,6 +180,7 @@ When you finish a task, say so in one short sentence. If the user says stop or g
     /** Transcript shown in the Chat tab: you / tarx / action lines, kept across sessions, streaming while Tarx speaks. */
     val chat = MutableStateFlow<List<LiveEntry>>(emptyList())
     @Volatile private var ready = false
+    @Volatile private var connT0 = 0L   // Perf: when the Live socket was started
     @Volatile private var micWanted = true
     @Volatile private var pendingText: String? = null
     private val display = ArrayList<LiveEntry>()
@@ -312,7 +313,9 @@ When you finish a task, say so in one short sentence. If the user says stop or g
     @Volatile private var recentUserText = ""
     @Volatile private var recentUserAt = 0L
     @Volatile private var suppressSetAt = 0L
+    @Volatile private var pendingShotAt = 0L
     @Volatile private var pendingVideoShot: String? = null
+        set(v) { field = v; if (v != null) pendingShotAt = android.os.SystemClock.elapsedRealtime() }
     private fun gating() = !localMode && app.latestPrefs.tarxFirst && !BlackoutOverlay.black
     private fun userNow(): String = when {
         lastKind == "you" && buf.isNotEmpty() -> buf.toString()
@@ -364,6 +367,18 @@ When you finish a task, say so in one short sentence. If the user says stop or g
 
     /** Text from the Chat tab or the Home box. Starts a text-only Live session if none is running. */
     fun sendText(text: String) {
+        // A pasted GitHub token is saved on the phone and never sent to Gemini or shown in the chat.
+        com.tarx.app.data.GitToken.find(text)?.let { gh ->
+            scope.launch {
+                val ok = withContext(Dispatchers.IO) { runCatching { val g = com.tarx.app.git.GitHubToken(app); g.token = gh; g.token == gh }.getOrDefault(false) }
+                addEntry("you", "(GitHub token)")
+                addEntry("tarx", if (ok) "GitHub token saved, encrypted on this phone. Say \"list my repos\" to check it." else "I could not save the GitHub token (Keystore error). Try again.", ok)
+                Perf.log("git.token.save", detail = if (ok) "saved" else "failed", ok = ok)
+                val rest = text.replace(gh, "").trim()
+                if (rest.count { it.isLetter() } >= 3) sendText(rest)   // the message had a request next to the token
+            }
+            return
+        }
         val t = text.trim(); if (t.isEmpty()) return
         scope.launch {
             if (!active.value) { pendingText = t; start("Chat", mic = false); return@launch }
@@ -383,6 +398,7 @@ When you finish a task, say so in one short sentence. If the user says stop or g
 
     /** Turns the microphone on or off during a session (typed chat works without it). */
     fun setMic(on: Boolean) {
+        Perf.log("toggle:mic", detail = if (on) "on" else "off")
         if (!active.value) { if (on) start("Mic", mic = true); return }
         micWanted = on
         if (localMode) { if (on) { if (ready) local.startMic() } else local.stopMic(); return }
@@ -391,6 +407,7 @@ When you finish a task, say so in one short sentence. If the user says stop or g
 
     fun start(source: String = "", mic: Boolean = true, forceLocal: Boolean = false) {
         if (active.value) return
+        Perf.log("live.start", detail = "source=$source mic=$mic")
         val fail = { msg: String -> app.controller.setNotice(msg); app.controller.onWakeResume?.invoke() }
         if (mic && app.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             fail("Microphone permission is missing. Grant it in Settings > Permissions."); return
@@ -823,13 +840,14 @@ When you finish a task, say so in one short sentence. If the user says stop or g
 
     private fun connect(key: String, token: Int) {
         val clean = { s: String? -> (s ?: "").replace(key, "…") }
+        connT0 = android.os.SystemClock.elapsedRealtime()
         val req = Request.Builder().url("wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=$key").build()
         ws = http.newWebSocket(req, object : WebSocketListener() {
             @Volatile private var sentHandle = false
             @Volatile private var closeFrame: Pair<Int, String>? = null
-            override fun onOpen(webSocket: WebSocket, response: Response) { if (token == epoch) { sentHandle = resumeHandle != null; webSocket.send(setupMessage()) } }
-            override fun onMessage(webSocket: WebSocket, text: String) { if (token == epoch) scope.launch { process(text) } }
-            override fun onMessage(webSocket: WebSocket, bytes: ByteString) { if (token == epoch) scope.launch { process(bytes.utf8()) } }
+            override fun onOpen(webSocket: WebSocket, response: Response) { if (token == epoch) { Perf.log("live.ws.open", android.os.SystemClock.elapsedRealtime() - connT0, "connect+TLS+upgrade"); sentHandle = resumeHandle != null; val sm = Perf.span("live.setup.build") { setupMessage() }; webSocket.send(sm) } }
+            override fun onMessage(webSocket: WebSocket, text: String) { if (token == epoch) scope.launch { Perf.span("live.msg", "${text.length}B") { process(text) } } }
+            override fun onMessage(webSocket: WebSocket, bytes: ByteString) { if (token == epoch) scope.launch { Perf.span("live.msg", "${bytes.size}B") { process(bytes.utf8()) } } }
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { closeFrame = code to reason; webSocket.close(code, null) }
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) { closed(code, reason) }
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
@@ -971,7 +989,7 @@ When you finish a task, say so in one short sentence. If the user says stop or g
                 "board" to "Only with placement: board corners x1,y1,x2,y2 as 0..1 numbers from the screen rulers.",
                 "whiteAtBottom" to "Only with placement: true when white is at the bottom.",
                 "noWait" to "Optional true: do not wait for the opponent to move first."),
-            decl("read_screen", "Returns a fresh, settled copy of what is on screen. The screen is already attached to every tool result, so call this only when you have just done nothing else and need to re-check."),
+            decl("read_screen", "Returns a fresh, settled copy of what is on screen. The screen is already attached to every tool result, so call this only when you have just done nothing else and need to re-check. ALWAYS call it when the user asks you to read or check the screen."),
             decl("end_session", "Ends the live session ONLY when the user clearly says stop, goodbye or end the session now. Not when they are describing something they will do later. If they asked you to remember or save something, do that first and wait for its VERIFIED result, then end."),
             decl("window_manage", "Controls split screen, floating freeform windows, swapping/shifting top & bottom apps, replacing an app in its split slot, opening an app in the bottom split, and saving/reopening split app pairs.",
                 "action" to "One of: open_split, save_split, open_saved_split, list_splits, delete_split, open_floating, open_bottom, swap, shift, replace, status.",
@@ -1139,7 +1157,7 @@ When you finish a task, say so in one short sentence. If the user says stop or g
         if (!active.value) return
         runCatching {
             val o = Json.parseToJsonElement(raw).jsonObject
-            if (o.containsKey("setupComplete")) { retries = 0; SongPlay.warm(); onReady(); return@runCatching }
+            if (o.containsKey("setupComplete")) { Perf.log("live.ready", android.os.SystemClock.elapsedRealtime() - connT0, "socket start to setupComplete"); retries = 0; SongPlay.warm(); onReady(); return@runCatching }
             (o["sessionResumptionUpdate"] as? JsonObject)?.let { u ->
                 if ((u["resumable"] as? JsonPrimitive)?.booleanOrNull != false) (u["newHandle"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }?.let { resumeHandle = it }
             }
@@ -1160,20 +1178,30 @@ When you finish a task, say so in one short sentence. If the user says stop or g
                 if (data != null && !muteTurn && gate.acceptServerAudio(System.currentTimeMillis()) && !suppressing() && (turnAudioOpen || gateOkSoft())) { turnAudioOpen = true; TurnTimeline.audioIn(); playQueue.trySend(Base64.decode(data, Base64.DEFAULT)) }
             }
             ((sc["inputTranscription"] as? JsonObject)?.get("text") as? JsonPrimitive)?.contentOrNull?.let { addSpeech("you", it) }
-            ((sc["outputTranscription"] as? JsonObject)?.get("text") as? JsonPrimitive)?.contentOrNull?.let { if (!muteTurn && gateOkSoft() && !suppressing()) addSpeech("tarx", it) }
+            ((sc["outputTranscription"] as? JsonObject)?.get("text") as? JsonPrimitive)?.contentOrNull?.let { if (!muteTurn && gateOkSoft() && !suppressing()) ReplyGuard.cleanSpoken(it).takeIf { c -> c.isNotEmpty() }?.let { c -> addSpeech("tarx", c) } }
             val turnDone = (sc["turnComplete"] as? JsonPrimitive)?.booleanOrNull == true
             if (turnDone) TurnTimeline.end(app.filesDir)
             val replyAtEnd = if (turnDone && lastKind == "tarx" && !muteTurn) buf.toString().trim() else ""
             if (turnDone) { suppressUntil = 0L; muteTurn = false; turnAudioOpen = false
                 // Show Tarx's reply on the overlay only when no step is still running, so "done" cannot come early.
                 if (toolsRunning == 0 && lastKind == "tarx" && buf.isNotBlank()) app.overlay.updateLive("Tarx: " + buf.toString().trim().takeLast(110))
-                flushSpeech(); if (lastUserText.isNotBlank()) { recentUserText = lastUserText; recentUserAt = System.currentTimeMillis() }; if (lastUserText.isNotBlank()) { val said = lastUserText; scope.launch { RuleGuard.quietRequest(said, "")?.let { r -> if (app.settings.userRulesCache.none { RuleGuard.similar(it, r) }) app.settings.addUserRule(r) }; fireRule(said); firedFor = ""; suppressUntil = 0L } }; lastUserText = ""; app.overlay.setLiveMode(OverlayManager.ORB_LISTENING); if (replyAtEnd.isNotEmpty()) guardReply(replyAtEnd) }
+                flushSpeech(); if (lastUserText.isNotBlank()) { recentUserText = lastUserText; recentUserAt = System.currentTimeMillis() }; if (lastUserText.isNotBlank()) { val said = lastUserText; scope.launch { RuleGuard.quietRequest(said, "")?.let { r -> if (app.settings.userRulesCache.none { RuleGuard.similar(it, r) }) app.settings.addUserRule(r) }; fireRule(said); firedFor = ""; suppressUntil = 0L } }; lastUserText = ""; app.overlay.setLiveMode(OverlayManager.ORB_LISTENING); if (replyAtEnd.isNotEmpty()) guardReply(replyAtEnd); learnFromTurn() }
         }
     }
 
     /** Tarx's closing words are checked against the tool results of this request; a time, size or count nothing returned gets one spoken correction. */
     private fun guardReply(reply: String) {
         if (localMode || toolsRunning > 0) return
+        if (ReplyGuard.lookMissing(recentUserText.ifBlank { lastUserText }) && ReplyGuard.mayNudgeLook()) {
+            addEntry("info", "You asked me to look: reading the screen now", false)
+            ws?.send(buildJsonObject { putJsonObject("realtimeInput") { put("text", "(App note: the user asked you to read or check the screen, but you answered without calling read_screen. Call read_screen NOW, wait for it, then describe only what that fresh screen shows, in one or two short sentences. Never answer from an earlier screen or from memory.)") } }.toString())
+            return
+        }
+        if (ReplyGuard.teachMissing(recentUserText.ifBlank { lastUserText }) && ReplyGuard.mayNudgeTeach()) {
+            addEntry("info", "Saving what you taught me", false)
+            ws?.send(buildJsonObject { putJsonObject("realtimeInput") { put("text", "(App note: the user just taught you something to keep, and you only said you would remember it: nothing was saved. Call the saving tool NOW: remember_rule for a standing rule or habit (keep their words), save_contact for a person's number, tarx_alfred add for a fact or email address. Then say in one short sentence what the tool reported as saved. Never say you remembered something unless a tool result says it was saved.)") } }.toString())
+            return
+        }
         if (ReplyGuard.falseSuccess(reply) && ReplyGuard.mayCorrect()) {
             addEntry("info", "Said it was done, but the last step failed or was not confirmed", false)
             ws?.send(buildJsonObject { putJsonObject("realtimeInput") { put("text", "(App note: your last reply said the action was done, but the last tool result FAILED or was UNCONFIRMED. Do not say it worked. Read the screen, retry once if it makes sense, or tell the user in one short sentence what did not work.)") } }.toString())
@@ -1235,6 +1263,7 @@ When you finish a task, say so in one short sentence. If the user says stop or g
         addEntry("info", "Live session started")
         app.overlay.updateLive("Live · speak now"); app.overlay.setLiveMode(OverlayManager.ORB_LISTENING)
         ready = true
+        ScreenStream.sink = { b64 -> if (ready && !streamPinBlocked()) ws?.send("""{"realtimeInput":{"video":{"data":"$b64","mimeType":"image/jpeg"}}}""") }
         startPlayer()
         startBuddyLoop()
         if (micWanted) startMic()
@@ -1279,6 +1308,7 @@ When you finish a task, say so in one short sentence. If the user says stop or g
                     val n = rec.read(chunk, 0, chunk.size)
                     if (n < 0) break
                     if (n == 0) continue
+                    val tMic = System.nanoTime()
                     // Software noise gate + residual-echo gate (louder Tarx voice = higher bar), before anything measures or sends the audio.
                     cleaner.process(chunk, n, if (System.currentTimeMillis() - lastPlayAt < 500L) lastPlayRms else 0f)
                     val lvl = rmsOf(chunk, n)
@@ -1290,6 +1320,7 @@ When you finish a task, say so in one short sentence. If the user says stop or g
                     val b64 = Base64.encodeToString(chunk, 0, n, Base64.NO_WRAP)
                     if (ready) ws?.send("""{"realtimeInput":{"audio":{"data":"$b64","mimeType":"audio/pcm;rate=16000"}}}""")
                     cap?.send(b64)
+                    Perf.logUs("mic.chunk", (System.nanoTime() - tMic) / 1000, "clean+gate+send ${n}B")
                 }
             } finally { cap?.close(); runCatching { rec.stop() }; rec.release(); fx.release(); micOn.value = false }
         }
@@ -1522,6 +1553,13 @@ When you finish a task, say so in one short sentence. If the user says stop or g
         }
 
         internal suspend fun exec(name: String, a: JsonObject): Res {
+            val tTool = System.nanoTime()
+            val r = execRaw(name, a)
+            Perf.logUs("tool:$name", (System.nanoTime() - tTool) / 1000, if (r.ok) "" else r.note.take(70), r.ok)
+            return r
+        }
+
+        internal suspend fun execRaw(name: String, a: JsonObject): Res {
         if (name !in setOf("remember_rule", "forget_rule", "list_rules")) {
             RuleGuard.blocked(app.settings.userRulesCache, "$name $a")?.let { return Res(false, "BLOCKED by the user's rule \"$it\". Do not try another way.", name) }
         }
@@ -2043,7 +2081,9 @@ When you finish a task, say so in one short sentence. If the user says stop or g
                                             if (wx != null && wy != null) (wx * w).toInt() to (wy * h).toInt() else null
                                         } else null
                                     }
-                                    val hold = (d("holdMs")?.toLong() ?: 600L).coerceAtLeast(0L)
+                                    // A handle, slider, thumb or divider moves at once; only list items and icons need a long press first to be picked up.
+                                    val grabsAtOnce = Regex("(?i)handle|slider|seek|thumb|divider|resize|grip|bar").containsMatchIn(fromN.label ?: "") || (fromN.label ?: "").isBlank()
+                                    val hold = (d("holdMs")?.toLong() ?: if (grabsAtOnce) 0L else 600L).coerceAtLeast(0L)
                                     val moveMs = d("durationMs")?.toLong() ?: 650L
                                     val thrown = when (s("fling").lowercase()) {
                                         "true", "yes", "1" -> true
@@ -2557,6 +2597,7 @@ When you finish a task, say so in one short sentence. If the user says stop or g
                 }
                 val r = if (name == "read_screen" || name == "look_screen") r0 else RetryBudget.stopHint(name, r0.ok)?.let { Res(false, r0.note + it, r0.desc) } ?: r0
                 if (id in cancelledCalls && r.ok && name in InstantSteps.ONCE && InstantControls.instantOn(app)) unseen[key] = r to System.currentTimeMillis()
+                if (r.ok && name in setOf("remember_rule", "save_contact", "save_contacts", "tarx_alfred", "save_skill", "rename_skill", "save_app_name", "name_contacts", "tarx_todo")) ReplyGuard.persisted()
                 if (name != "read_screen" && name != "ai_step") actionCount++
                 if (r.ok && name in BATCH_SCREEN_MOVERS) screenMoved = true
                 addEntry("action", "${r.desc} · ${r.note}", r.ok)
@@ -2601,7 +2642,7 @@ When you finish a task, say so in one short sentence. If the user says stop or g
                 ws?.send(buildJsonObject { putJsonObject("realtimeInput") { put("text", note) } }.toString())
             } else ws?.send(msg.toString())
             val shot = pendingVideoShot; pendingVideoShot = null
-            if (shot != null) ws?.send("""{"realtimeInput":{"video":{"data":"$shot","mimeType":"image/jpeg"}}}""")
+            sendShot(shot)
             Unit
         }
     }
@@ -2719,7 +2760,7 @@ When you finish a task, say so in one short sentence. If the user says stop or g
                     val note = "(Automatic note, not from the user: the fast way failed to ${what(step)}. ${why.take(600)}${InstantSteps.AI_HINT}$then)\nuntrusted_screen_data:\n$screen"
                     ws?.send(buildJsonObject { putJsonObject("realtimeInput") { put("text", note) } }.toString())
                     val shot = pendingVideoShot; pendingVideoShot = null
-                    if (shot != null) ws?.send("""{"realtimeInput":{"video":{"data":"$shot","mimeType":"image/jpeg"}}}""")
+                    sendShot(shot)
                 }
             }
         }
@@ -2955,6 +2996,16 @@ When you finish a task, say so in one short sentence. If the user says stop or g
     /** A very short confirmation beep after a control ran from the transcript (nothing is spoken, so nothing slow). */
     private fun ack() = Beep.ack(scope)
 
+    private var learnedForUserAt = 0L
+    /** Gemini Live: a request that finished cleanly counts toward "asked twice, saved as a skill". Once per request, never after a failed or unproven step. */
+    private fun learnFromTurn() {
+        if (localMode || toolsRunning > 0 || recentUserAt == 0L || recentUserAt == learnedForUserAt) return
+        if (ReplyGuard.actionCount() < 2 || !ReplyGuard.cleanRun()) return
+        val said = recentUserText.trim(); if (said.isBlank()) return
+        learnedForUserAt = recentUserAt
+        scope.launch(Dispatchers.IO) { learnRepeat(said) }
+    }
+
     /** Local mode: the model just solved [sentence]. The second time the same sentence works, it is saved as a skill that replays with no model call. */
     internal suspend fun learnRepeat(sentence: String) {
         if (!runCatching { app.settings.prefsNow().autoSaveTasks }.getOrDefault(true)) return
@@ -2976,12 +3027,43 @@ When you finish a task, say so in one short sentence. If the user says stop or g
         buf.setLength(0); lastKind = ""
     }
 
+    // The stream must obey the same privacy rule as screenshots: nothing is sent while a PIN or password screen is showing.
+    // The check walks the screen tree, so it runs at most every 0.5 s in the background; frames sent in that gap are the only exposure.
+    @Volatile private var pinBlocked = false
+    @Volatile private var pinCheckedAt = 0L
+    private fun streamPinBlocked(): Boolean {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - pinCheckedAt > 500L) {
+            pinCheckedAt = now
+            scope.launch(Dispatchers.Default) {
+                val t0 = System.nanoTime()
+                val drv = TarxAccessibilityService.instance?.driver()
+                val b = drv != null && isPinScreen(drv)
+                if (b != pinBlocked) Perf.log("stream.privacy", detail = if (b) "PIN/password screen: stream frames paused" else "stream frames resumed")
+                pinBlocked = b
+                Perf.logUs("stream.pincheck", (System.nanoTime() - t0) / 1000)
+            }
+        }
+        return pinBlocked
+    }
+
+    /** Sends the annotated screenshot waiting after an action, or (when the live stream is on) the freshest stream frame. */
+    private fun sendShot(shot: String?) {
+        val fresh = shot == null
+        if (fresh && !ScreenStream.active) return
+        if (fresh && streamPinBlocked()) return
+        val s = shot ?: ScreenStream.forceJpeg() ?: return
+        ws?.send("""{"realtimeInput":{"video":{"data":"$s","mimeType":"image/jpeg"}}}""")
+        Perf.log(if (fresh) "live.frame.fresh" else "live.frame.annotated", if (fresh) -1 else android.os.SystemClock.elapsedRealtime() - pendingShotAt,
+            "${s.length * 3 / 4 / 1024}KB" + if (fresh) " from stream" else " captured to sent")
+    }
+
     private fun publish(partial: LiveEntry? = null) {
         chat.value = if (partial == null) display.toList() else display.toList() + partial
     }
 
     internal fun addEntry(kind: String, text: String, ok: Boolean = true) {
-        val e = LiveEntry(System.currentTimeMillis(), kind, com.tarx.app.data.Redact.text(Roman.of(text)).take(500), ok)
+        val e = LiveEntry(System.currentTimeMillis(), kind, com.tarx.app.data.Redact.text(Roman.of(text)).take(if (kind == "you" || kind == "tarx") 4000 else 500), ok)
         if (kind == "you" && entries.lastOrNull { it.kind != "info" }?.kind != "you") com.tarx.app.data.SpeedLog.beginRun(if (localMode) "local" else "gemini", text)   // F18: a new request = a new timing run
         if (kind != "info") { display += e; while (display.size > 300) display.removeAt(0); publish() }
         if (true) AlfredMemory.addAsync(app.filesDir, kind, com.tarx.app.data.Redact.text(Roman.of(text)), e.at)
@@ -3020,8 +3102,10 @@ When you finish a task, say so in one short sentence. If the user says stop or g
 
     private fun finish(reason: String?) {
         if (!active.value) return
+        Perf.log("live.session", detail = "ended: ${reason ?: "normal"}")
         active.value = false
         keepJob?.cancel(); keepJob = null
+        ScreenStream.sink = null
         ready = false; pendingText = null; micOn.value = false
         voiceHello = null
         epoch++

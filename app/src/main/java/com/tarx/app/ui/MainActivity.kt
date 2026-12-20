@@ -34,9 +34,29 @@ class MainActivity : ComponentActivity() {
     private lateinit var bridge: WebBridge
 
     val permLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { bridge.emit("resume", JsonNull) }
+    val permsLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { bridge.emit("resume", JsonNull) }
     val ppnLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { u -> if (u != null) bridge.onPpn(u) }
     val exportLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { u -> if (u != null) bridge.onExport(u) }
     val importLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { u -> if (u != null) bridge.onImport(u) }
+
+    private var consentT0 = 0L
+    val projLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val d = r.data
+        val ms = android.os.SystemClock.elapsedRealtime() - consentT0
+        if (r.resultCode == RESULT_OK && d != null) {
+            com.tarx.app.assistant.Perf.log("stream.consent", ms, "granted")
+            com.tarx.app.assistant.ScreenStreamService.start(this, r.resultCode, d)
+        } else com.tarx.app.assistant.Perf.log("stream.consent", ms, "denied", ok = false)
+        bridge.emit("resume", JsonNull)
+        web.postDelayed({ bridge.emit("resume", JsonNull) }, 900)   // the stream starts a moment after the dialog closes
+    }
+
+    /** Android's screen-capture dialog (needed once per stream session on Android 14+). */
+    fun requestProjection() {
+        consentT0 = android.os.SystemClock.elapsedRealtime()
+        val mpm = getSystemService(android.media.projection.MediaProjectionManager::class.java)
+        projLauncher.launch(if (Build.VERSION.SDK_INT >= 34) mpm.createScreenCaptureIntent(android.media.projection.MediaProjectionConfig.createConfigForDefaultDisplay()) else mpm.createScreenCaptureIntent())
+    }
 
     val customUi: File get() = File(getExternalFilesDir("ui"), "index.html")
     val isDark: Boolean get() = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
@@ -81,6 +101,7 @@ class MainActivity : ComponentActivity() {
                 launch { app.settings.prefs.map { pr -> runCatching { org.json.JSONObject(pr.widgets.ifBlank { "{}" }).let { it.optBoolean("appDark", it.optBoolean("bdark", false)) } }.getOrDefault(false) }.distinctUntilChanged().collect { applyChrome(it) } }
                 launch { app.recorder.review.collect { pkg -> if (pkg != null) { bridge.emit("recording", bridge.recordingJson(pkg)); app.recorder.review.value = null } } }
                                 launch { app.live.active.collect { bridge.emit("live", kotlinx.serialization.json.JsonPrimitive(it)) } }
+                launch { com.tarx.app.assistant.Perf.json.collect { bridge.emit("perf", kotlinx.serialization.json.Json.parseToJsonElement(it)); kotlinx.coroutines.delay(250) } }
                 launch { app.live.micOn.collect { bridge.emit("liveMic", kotlinx.serialization.json.JsonPrimitive(it)) } }
                 launch { app.live.chat.collect { bridge.emit("liveChat", com.tarx.app.assistant.LiveHistory.chatJson(it)) } }
                 launch { com.tarx.app.executor.LiveStatus.text.collect { bridge.emit("liveStatus", kotlinx.serialization.json.JsonPrimitive(it)) } }

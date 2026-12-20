@@ -61,8 +61,11 @@ object AlfredStore {
     }
 
     fun summary(all: List<Item>, today: LocalDate): String = buildString {
-        all.filter { !it.done && it.kind != "spent" }.takeLast(60).forEach { i ->
-            append("#${i.id} [${i.kind}] ${i.text}")
+        val open = all.filter { !it.done && it.kind != "spent" }
+        // What the user taught (notes, lessons) is always kept; only the newest of the other kinds fill the rest, so old facts are not silently dropped.
+        val keep = open.filter { it.kind == "note" || it.kind == "lesson" }.takeLast(80) + open.filter { it.kind != "note" && it.kind != "lesson" }.takeLast(60)
+        keep.sortedBy { it.id }.forEach { i ->
+            append("#${i.id} [${i.kind}] ${i.text.take(600)}")
             if (i.amount > 0) append(" | amount ${fmt(i.amount)}")
             if (i.whenText.isNotBlank()) append(" | when: ${i.whenText}")
             if (i.why.isNotBlank()) append(" | why it matters to them: ${i.why}")

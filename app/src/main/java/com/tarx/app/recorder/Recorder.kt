@@ -112,7 +112,8 @@ class Recorder(private val ownPackage: String) {
             }
             return
         }
-        if (targetPackage != null && pkg != targetPackage) return
+        val sideTask = pkg.contains("permissioncontroller") || pkg.contains("packageinstaller") || pkg.contains("documentsui") || pkg.contains("android.intent.chooser")
+        if (targetPackage != null && pkg != targetPackage && !sideTask) return
         val svc = TarxAccessibilityService.instance ?: return
         val (sw, sh) = realScreenSize(svc)
         val src = e.source
@@ -150,9 +151,13 @@ class Recorder(private val ownPackage: String) {
                 pendingText = t to typed   // keep only the latest value
             }
             AccessibilityEvent.TYPE_VIEW_SCROLLED -> {
-                val now = System.currentTimeMillis(); if (now - lastScroll < 800) return; lastScroll = now; flushText()
-                if (e.scrollDeltaY == 0) return   // ignore horizontal and zero-movement scroll events (they are noise)
-                val dir = if (e.scrollDeltaY < 0) "up" else "down"
+                val now = System.currentTimeMillis()
+                val dir = when {
+                    e.scrollDeltaY != 0 -> if (e.scrollDeltaY < 0) "up" else "down"
+                    e.scrollDeltaX != 0 -> if (e.scrollDeltaX < 0) "left" else "right"
+                    else -> return   // zero-movement scroll events are noise
+                }
+                if (now - lastScroll < 800) return; lastScroll = now; flushText()
                 add(Step(StepType.SCROLL, value = dir))
             }
         }

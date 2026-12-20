@@ -1278,6 +1278,10 @@ class StepExecutor(
             if (i == 0) ok = r else if (!r) break
             if (i < power.flings - 1) driver.pause(35)   // the second fling lands while the list is still moving, which stacks the speed
         }
+        if (!ok && sc != null && sc.scrollDir(dir)) {
+            // The swipe was refused by the system: the app's own scroll action still moves the list.
+            ok = true
+        }
         if (!ok) throw StepFailure("Nothing could be scrolled $dir")
         if (root == null) { react(350); return true }
         return waitFor(if (fast) 900 else if (slow) 1500 else 1100) { driver.root()?.signature() != before } != null
@@ -1385,6 +1389,16 @@ class StepExecutor(
             if (tries >= 2 || PinchMeasure.judge(spec, total) == PinchMeasure.Verdict.REACHED) break
             g = PinchMeasure.correction(spec, g, reading.scale, total) ?: break
             curRoot = afterRoot ?: break
+        }
+        run {
+            val v = PinchMeasure.judge(spec, total)
+            if (zoomIn && (v == PinchMeasure.Verdict.NO_EFFECT || (v == PinchMeasure.Verdict.UNMEASURED && !changed && !blind))) {
+                // Maps, browsers and photo viewers zoom in on a double tap when they ignore a two-finger pinch.
+                val sigB = driver.root()?.signature()
+                driver.doubleTapAt(centre.first, centre.second)
+                settleWait(700)
+                if (driver.root()?.signature() != sigB) return "Zoomed in with a double tap because the pinch did not register; the screen changed but the zoom amount was not measured - NOT confirmed: read_screen before telling the user."
+            }
         }
         val dir = if (zoomIn) "in" else "out"
         val asked = spec.target?.let { " (asked ${PinchMeasure.fmt(it)})" } ?: ""

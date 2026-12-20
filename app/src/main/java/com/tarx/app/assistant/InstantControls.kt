@@ -531,7 +531,8 @@ object InstantControls {
         if (nr.isEmpty()) return null
         val defined = actions.filter { it.isDefined }
         defined.firstOrNull { norm(it.name) == nr }?.let { return it }
-        return defined.firstOrNull { a -> a.phrases.any { norm(it) == nr } }
+        defined.firstOrNull { a -> a.phrases.any { norm(it) == nr } }?.let { return it }
+        return defined.filter { a -> (a.phrases + a.name).any { PhraseLearn.sameSound(it, nr) } }.singleOrNull()
     }
 
     fun json(ctx: Context, savedApps: List<AppDef> = emptyList(), actions: List<ActionDef> = emptyList()): JsonObject {

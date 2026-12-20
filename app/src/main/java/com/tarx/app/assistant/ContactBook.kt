@@ -180,18 +180,44 @@ object ContactBook {
     }
 
     /** "Mom=9876543210" or "Mom=+919876543210,wa=+919811111111,tg=+919822222222", entries separated by | , ; or new lines. */
-    fun parseBulk(text: String): List<BookContact> = text.split('|', '\n', ';').mapNotNull { row ->
-        val i = row.indexOf('=')
-        if (i <= 0) return@mapNotNull null
-        val name = row.substring(0, i).trim()
-        val parts = row.substring(i + 1).split(',')
-        var wa = ""; var tg = ""
-        for (p in parts.drop(1)) {
-            val m = EXTRA.find(p.trim()) ?: continue
-            if (m.groupValues[1].lowercase().startsWith("w")) wa = m.groupValues[2].trim() else tg = m.groupValues[2].trim()
+    fun parseBulk(text: String): List<BookContact> {
+        val strict = text.split('|', '\n', ';').mapNotNull { row ->
+            val i = row.indexOf('=')
+            if (i <= 0) return@mapNotNull null
+            val name = row.substring(0, i).trim()
+            val parts = row.substring(i + 1).split(',')
+            var wa = ""; var tg = ""
+            for (p in parts.drop(1)) {
+                val m = EXTRA.find(p.trim()) ?: continue
+                if (m.groupValues[1].lowercase().startsWith("w")) wa = m.groupValues[2].trim() else tg = m.groupValues[2].trim()
+            }
+            val num = parts[0].trim()
+            if (name.isEmpty() || (num.isEmpty() && wa.isEmpty() && tg.isEmpty())) null else BookContact(name, num, wa, tg)
         }
-        val num = parts[0].trim()
-        if (name.isEmpty() || (num.isEmpty() && wa.isEmpty() && tg.isEmpty())) null else BookContact(name, num, wa, tg)
+        return if (strict.isNotEmpty()) strict else parseLoose(text)
+    }
+
+    /**
+     * Free-form lists as people speak them: "92885 61140 - Raja call  62046 36609 - Shekher bhaiya ...".
+     * A number is 10+ digits (spaces or dashes inside allowed); the name is the words after it up to the next number.
+     * Also handles "Raja 9288561140" (name first) when no number comes first.
+     */
+    private val LOOSE_NUM = Regex("(?<![\\d])(?:\\+?91[\\s-]*)?\\d{5}[\\s-]?\\d{5}(?![\\d])")
+    fun parseLoose(text: String): List<BookContact> {
+        val t = text.replace('\n', ' ')
+        val hits = LOOSE_NUM.findAll(t).toList()
+        if (hits.isEmpty()) return emptyList()
+        fun clean(s: String) = s.replace(Regex("^[\\s,;:=\\-–—.]+|[\\s,;:=\\-–—.]+$"), "").replace(Regex("\\s+"), " ")
+        val out = ArrayList<BookContact>()
+        val numberFirst = clean(t.substring(0, hits[0].range.first)).isEmpty()
+        for ((k, h) in hits.withIndex()) {
+            val num = h.value.filter { it.isDigit() || it == '+' }
+            val name = if (numberFirst) clean(t.substring(h.range.last + 1, if (k + 1 < hits.size) hits[k + 1].range.first else t.length))
+                       else clean(t.substring(if (k == 0) 0 else hits[k - 1].range.last + 1, h.range.first))
+            val nm = name.replace(Regex("\\s+\\d{4,}$"), "").trim()
+            if (nm.isNotEmpty()) out += BookContact(nm, num, "", "")
+        }
+        return out
     }
 
     fun describe(b: BookContact): String =

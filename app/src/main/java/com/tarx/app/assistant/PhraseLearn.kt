@@ -14,6 +14,15 @@ object PhraseLearn {
     /** A sentence with several jobs in it describes the whole chain, not this one skill. */
     private val CONNECTORS = setOf("and", "then", "also", "after", "before", "aur", "phir", "fir", "uske", "baad", "plus")
 
+    /** Sound-alike key: Hindi written in Roman letters is spelled differently by speech recognition each time ("kola karo" / "call kro"). Consonant skeleton per word. */
+    fun key(s: String): String = norm(s).split(' ').filter { it.isNotEmpty() }.joinToString(" ") { w ->
+        val t = w.replace("ph", "f").replace("x", "ks").replace("c", "k").replace("q", "k").replace("w", "v").replace("z", "s")
+        val sb = StringBuilder(); var prev = ' '
+        for (ch in t) { if (ch in "aeiouyh") { prev = ch; continue }; if (ch != prev) sb.append(ch); prev = ch }
+        if (sb.isEmpty()) w else sb.toString()
+    }
+    fun sameSound(a: String, b: String): Boolean = norm(a) == norm(b) || (key(a).isNotEmpty() && key(a) == key(b))
+
     private fun norm(s: String) = s.lowercase().replace(Regex("[^\\p{L}\\p{N} ]"), " ").replace(Regex("\\s+"), " ").trim()
 
     /**

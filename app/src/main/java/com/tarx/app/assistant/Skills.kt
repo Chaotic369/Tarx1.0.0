@@ -245,6 +245,7 @@ class SkillEngine(private val app: TarxApp) {
         val n = norm(q)
         actions.firstOrNull { norm(it.name) == n }?.let { return it }
         actions.firstOrNull { a -> a.phrases.any { norm(it) == n } }?.let { return it }
+        actions.filter { a -> (a.phrases + a.name).any { PhraseLearn.sameSound(it, q) } }.singleOrNull()?.let { return it }
         (IntentMatcher(apps, actions, aliases).match(q) as? LocalIntent.RunAction)?.let { return it.action }
         // loose match only when it is long enough and points at exactly one action
         if (n.length <= 3) return null

@@ -96,6 +96,9 @@ object RuleGuard {
         fun w(s: String) = plain(s).split(" ").filter { it.length > 2 }.toSet()
         val x = w(a); val y = w(b)
         if (x.isEmpty() || y.isEmpty()) return false
+        // Two rules about different numbers are different rules (call Raja on 111 / call Papa on 222), never one replacing the other.
+        val dx = x.filter { t -> t.any(Char::isDigit) }.toSet(); val dy = y.filter { t -> t.any(Char::isDigit) }.toSet()
+        if (dx != dy) return false
         return x.intersect(y).size.toDouble() / x.union(y).size >= 0.7
     }
 

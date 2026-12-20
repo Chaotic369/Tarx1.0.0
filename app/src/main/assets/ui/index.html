@@ -60,6 +60,7 @@ nav button.on{color:var(--red)}nav b{font-size:20px;line-height:22px;font-weight
 .m{max-width:86%;padding:10px 13px;border-radius:16px;white-space:pre-wrap}
 .m.u{align-self:flex-end;background:var(--pr);color:#fff;border-bottom-right-radius:4px}
 .m.a{align-self:flex-start;background:var(--card);border-bottom-left-radius:4px}
+#msgs .tm{align-self:flex-start;max-width:94%;font:10.5px/1.35 ui-monospace,Menlo,monospace;color:#8a8a8e;opacity:.8;padding:0 8px;word-break:break-word}#msgs .tm.bad{color:#d62f3b;opacity:1}
 pre{background:rgba(0,0,0,.35);color:#e8e8e8;border-radius:10px;padding:10px;overflow:auto;font-size:11px;line-height:16px;margin-top:6px}
 .inp{display:flex;gap:8px;padding:8px 12px;align-items:center}
 .inp input{flex:1;background:var(--card);border-radius:999px;padding:11px 16px}
@@ -1130,6 +1131,25 @@ body{-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
 @keyframes sgb{0%{transform:scale(.92);opacity:.9}100%{transform:scale(1.35);opacity:0}}
 @media(prefers-reduced-motion:reduce){#chat *,#chat *::before,#chat *::after{animation:none!important}}
 </style>
+<style id="chat-clean">
+/* ===== Chat: plain, clean, minimal. Loaded last so it wins over every earlier chat/theme style. ===== */
+#chat::before{display:none!important}
+#chat .bar h1::after{display:none!important}
+#chat #chsub{font-family:inherit!important;font-size:12px!important;letter-spacing:0!important;text-transform:none!important;opacity:.6!important}
+#chat #msgs{padding:12px 14px!important;gap:8px!important;background:none!important}
+#chat #msgs .m{font-size:15px!important;line-height:21px!important;border-radius:18px!important;box-shadow:none!important;clip-path:none!important;border:0!important;max-width:82%!important;padding:9px 14px!important}
+#chat #msgs .m::before,#chat #msgs .m::after{display:none!important;content:none!important}
+#chat #msgs .m.u{background:var(--pr)!important;color:#fff!important;border-bottom-right-radius:5px!important;font-weight:400!important}
+#chat #msgs .m.a{background:var(--sf)!important;color:var(--on)!important;border-bottom-left-radius:5px!important;max-width:88%!important}
+#chat .wv i{background:var(--on2)!important}
+#chat .em{margin:auto!important;padding:0!important;gap:0!important}
+#chat .em span{font-size:15px!important;opacity:.55!important}
+#chat>.chips{display:none!important}
+#chat .inp{border-top:1px solid var(--line)!important;box-shadow:none!important;background:transparent!important}
+#chat .inp input{border-radius:22px!important;box-shadow:none!important}
+#chat .wbtn{display:none!important}
+</style>
+
 </head><body>
 <div id="ph" data-tab="home">
  <div id="banner">Browser preview · sample data. The real app talks to your phone.</div>
@@ -1580,20 +1600,22 @@ function renderHtx(){
   el.innerHTML='<div class="cap '+(e.kind==='you'?'hu':'hv')+'" aria-live="polite">'+esc(txt)+'</div>';
   htxT=setTimeout(()=>{const c=el.firstChild;if(c)c.classList.add('off')},e.kind==='you'?5000:7000);
 }
-function renderChat(){
+function renderChat(soft){
   renderHtx();
-  const box=$('msgs');let h='';const L=S.lchat||[];
-  if(!L.length)h='<div class="em"><div class="emo"></div><b>TARX</b><span>Doer · Buddy · Coach</span><span>Say it or type it.</span></div>';
+  const box=$('msgs');if(!box)return;const nb=box.scrollHeight-box.scrollTop-box.clientHeight<90;let h='';const L=S.lchat||[];const PP=S.perf||[];let pi=0;const flushP=t=>{while(pi<PP.length&&PP[pi].at<=t){h+='<div class="tm'+(PP[pi].ok===false?' bad':'')+'">'+esc(PP[pi].t)+'</div>';pi++}};
+  if(!L.length)h='<div class="em"><span>How can I help?</span></div>';
   let turn=0,pk='';
   L.forEach(e=>{
+    flushP(e.at);
     if(e.kind==='you'){if(pk!=='you')turn=e.at;pk='you';h+='<div class="m u" data-time="">'+esc(e.text)+'</div>';return}
     if(!turn||pk==='')turn=e.at;pk=e.kind;
-    if(e.kind==='tarx')h+='<div class="m a" data-time="">'+esc(e.text)+wrongBtn(e.at,turn)+'</div>';
-    else if(e.kind==='action')h+='<div class="mut mono" style="padding:2px 14px">'+(e.ok?'✓ ':'✕ ')+esc(e.text)+wrongBtn(e.at,turn)+'</div>';
+    if(e.kind==='tarx')h+='<div class="m a" data-time="">'+esc(e.text)+'</div>';
+    /* tool/action lines are hidden in the clean chat; they stay in the Live history */
   });
+  flushP(Infinity);
   if(S.live&&L.length&&L[L.length-1].kind==='you')h+='<div class="m a" data-time=""><span class="wv"><i></i><i></i><i></i><i></i><i></i></span></div>';
-  box.innerHTML=h;box.scrollTop=box.scrollHeight;
-  const sub=$('chsub');if(sub)sub.textContent=S.live?(S.liveMic?'Live · Listening':'Live · Text only'):'Offline';
+  box.innerHTML=h;if(!soft||nb)box.scrollTop=box.scrollHeight;
+  const sub=$('chsub');if(sub)sub.textContent=S.live?(S.liveMic?'Listening':'Text only'):'';
   const ch=$('chat');if(ch){ch.classList.toggle('lv',!!S.live);ch.classList.toggle('mic',!!(S.live&&S.liveMic))}
   const mb=$('cmic');if(mb)mb.style.opacity=S.liveMic?'1':'.6';
 }
@@ -1835,7 +1857,7 @@ function renderSettings(){
     +'</div>'
     +trow('Offline only','Run only saved actions, app launches, and calls without calling Gemini.','localOffline',!!p.localOffline)
     +'<div class="mut">Say “stop” anytime to cancel a running task.</div>',engVal);
-  g1+=sec('Voice','mic','<div class="row"><div class="sp"><div>Continuous listening</div><div class="mut">Gemini Live only. Executes commands back-to-back and replies after a short pause.</div></div><button class="sw'+(INS.chain?' on':'')+'" role="switch" aria-checked="'+!!INS.chain+'" data-a="insChain"></button></div>'+trow('Allow fast lane','Proven actions run with shorter waits (also speeds up Live steps). Off: every saved action runs Slow.','turboSteps',p.turboSteps)+'<button class="chip" data-a="resetLanes">Reset all lanes to Slow</button>'+trow('Require “Tarx” prefix','Only act when a spoken command starts with “Tarx”.','tarxFirst',p.tarxFirst)+'<div class="row"><span class="sp">Silence timeout</span><span class="mut" id="silv">'+(p.silenceSec<0.05?'Instant':Number(p.silenceSec).toFixed(1)+' s')+'</span></div><input type="range" min="0" max="10" step="0.1" value="'+p.silenceSec+'" data-in="sil" aria-label="Silence before action in seconds" style="width:100%"><div class="mut">Wait time after you finish speaking before acting. Slide all the way left for Instant.</div>',silVal);
+  g1+=sec('Voice','mic','<div class="row"><div class="sp"><div>Continuous listening</div><div class="mut">Gemini Live only. Executes commands back-to-back and replies after a short pause.</div></div><button class="sw'+(INS.chain?' on':'')+'" role="switch" aria-checked="'+!!INS.chain+'" data-a="insChain"></button></div>'+trow('Allow fast lane','Proven actions run with shorter waits (also speeds up Live steps). Off: every saved action runs Slow.','turboSteps',p.turboSteps)+'<button class="chip" data-a="resetLanes">Reset all lanes to Slow</button>'+trow('Require “Tarx” prefix','Only act when a spoken command starts with “Tarx”.','tarxFirst',p.tarxFirst)+trow('Timing logs in chat','Small grey lines in the chat showing how long every action, toggle and background step takes.','perfLog',p.perfLog)+trow('Live screen stream','Sends your screen to Gemini up to 3 times a second while it changes. Android asks permission each time and shows a sharing notice.','screenStream',p.screenStream)+'<div class="row"><span class="sp">Silence timeout</span><span class="mut" id="silv">'+(p.silenceSec<0.05?'Instant':Number(p.silenceSec).toFixed(1)+' s')+'</span></div><input type="range" min="0" max="10" step="0.1" value="'+p.silenceSec+'" data-in="sil" aria-label="Silence before action in seconds" style="width:100%"><div class="mut">Wait time after you finish speaking before acting. Slide all the way left for Instant.</div>',silVal);
   g1+=sec('Voice','vol','<div class="mut">Tarx: one friendly voice, always on. Casual Hinglish, jokes, remembers past talks, plays games and speaks first after a long quiet spell.</div>','Tarx');
   g1+=sec('Humour','mic','<div class="row"><span class="sp">Humour setting</span><span class="mut" id="humv">'+HP(p)+'%</span></div><input type="range" min="0" max="100" step="5" value="'+HP(p)+'" data-in="hum" aria-label="Humour setting" style="width:100%"><div class="chips">'+[['0','Off'],['25','Mild'],['50','Funny'],['75','Very funny'],['100','Extreme']].map(h=>'<button class="chip'+(String(HP(p))===h[0]?' p':'')+'" data-a="humour" data-id="'+h[0]+'">'+h[1]+'</button>').join('')+'</div><div class="mut">Like TARS in Interstellar: set it from 0 to 100%. Say “humour 75 percent”, “humour extreme”, “more humour” or “be serious” any time. Messages Tarx sends for you stay in your own tone.</div>',HP(p)+'%');
   g1+=sec('Voice output','vol','<span class="albl">Audio route</span><div class="chips"><button class="chip'+(p.voiceOutput==='earpiece'?'':' p')+'" data-a="vout" data-id="speaker">Speaker</button><button class="chip'+(p.voiceOutput==='earpiece'?' p':'')+'" data-a="vout" data-id="earpiece">Earpiece</button></div><div class="mut">Switch to Earpiece if Tarx hears its own replies. Connected headphones or Bluetooth are used automatically.</div>',p.voiceOutput==='earpiece'?'Earpiece':'Speaker');
@@ -2236,6 +2258,7 @@ function syncHomeCap(d){
 EV.liveMode=d=>{S.liveMode=Number(d)||0;const rep=S.live&&S.liveMode===2;if(rep)clearTimeout(spT);$('ph').classList.toggle('speaking',rep);syncOrbMic()};EV.live=d=>{const was=S.live;S.live=!!d;if(!S.live){S.liveMode=0;setGlow(0);if($('hcap')&&$('hcap').classList.contains('has')){clearTimeout(hcapT);hcapT=setTimeout(()=>setHomeCap('','',0),2400)}}renderLive();renderChat();renderSettings();if(was&&!S.live)loadLive()};
 EV.liveMic=d=>{S.liveMic=!!d;renderChat()};
 EV.liveChat=d=>{d=d||[];tarxGlow(d);S.lchat=d;syncHomeCap(d);renderChat()};
+EV.perf=d=>{S.perf=d||[];renderChat(true)};
 EV.liveStatus=d=>{S.lstat=d||'';const w=$('lstat');if(w){w.hidden=!(S.live&&S.lstat);const t=$('lstxt');if(t)t.textContent=S.lstat}};
 ACT.live=async()=>{try{await native(S.live?'liveStop':'liveStart')}catch(e){fail(e)}};
 ACT.clearLive=async()=>{try{await native('clearLive')}catch(e){fail(e)}loadLive()};

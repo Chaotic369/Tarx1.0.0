@@ -151,6 +151,7 @@ object SpeedLog {
 
     /** Records one stage. A negative [ms] is stored as 0. */
     fun record(stage: String, ms: Long, result: String? = null) = synchronized(lock) {
+        com.tarx.app.assistant.Perf.log("step.$stage", ms, result.orEmpty())
         if (!enabled) return@synchronized
         val now = clock()
         if (runId.isEmpty() || now - lastAt > RUN_GAP_MS) { newRun(now); step = 0 }
