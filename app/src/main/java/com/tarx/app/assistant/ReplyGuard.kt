@@ -1,5 +1,7 @@
 package com.tarx.app.assistant
 
+import com.tarx.app.executor.Outcome
+
 /**
  * Compares what Tarx SAID with what its tools RETURNED in the same request.
  * A time, a size or a count in the reply that no tool result (and nothing the user said) contains is "unbacked":
@@ -20,7 +22,17 @@ object ReplyGuard {
     private val HEDGE = Regex("(?i)\\b(?:could not|couldn'?t|can'?t|cannot|unable|failed|did not|didn'?t|not sure|unconfirmed|not confirmed|let me|trying|try again)\\b|\\b(?:nahi[nm]?|nhi)\\s+(?:ho|hua|hui|kar|bhej|mil|dikh|khul|kiya|bheja)|\\basaphal\\b|असफल|नहीं\\s+(?:हो|हुआ|कर|भेज|मिल)")
     /** A FAILED/UNCONFIRMED result happened and no read_screen has proved anything since. */
     @Volatile private var unverifiedBad = false
-    @Synchronized fun sawScreen() { unverifiedBad = false }
+    @Synchronized fun sawScreen() { unverifiedBad = false; lookedSince = true }
+
+    /** Completion audit: how many real actions this request made, and whether the screen was read after the last one. */
+    @Volatile private var actions = 0
+    @Volatile private var lookedSince = true
+    @Synchronized fun acted() { actions++; lookedSince = false }
+
+    /** A longer task (3+ actions) was announced as finished, but nothing has looked at the screen since its last action. */
+    fun unauditedDone(reply: String): Boolean = actions >= 3 && !lookedSince && (CLAIM.containsMatchIn(reply) || CLAIM2.containsMatchIn(reply)) && !HEDGE.containsMatchIn(reply)
+
+    fun actionCount(): Int = actions
 
     /** True when the last tool result of this request failed or could not be confirmed, yet the reply says it was done. */
     /** More ways the model says "it worked" (English and Hinglish) that [CLAIM] misses: "successfully", "secured", "aa gaya", "maine scroll kiya". */
@@ -30,14 +42,14 @@ object ReplyGuard {
 
     @Synchronized fun record(text: String) {
         if (text.isBlank()) return
-        lastBad = text.trimStart().let { it.startsWith("FAILED") || it.startsWith("UNCONFIRMED") || it.startsWith("NEEDS CONFIRMATION") || it.startsWith("BLOCKED") || it.startsWith("Skipped") }
+        lastBad = Outcome.bad(text) || text.trimStart().startsWith("Skipped")
         if (lastBad) unverifiedBad = true
         evidence.append(text).append('\n')
         if (evidence.length > 24_000) evidence.delete(0, evidence.length - 16_000)
     }
 
     /** The user spoke again: a new request starts with no evidence. */
-    @Synchronized fun reset() { evidence.setLength(0); corrections = 0; lastBad = false; unverifiedBad = false; RetryBudget.reset() }
+    @Synchronized fun reset() { evidence.setLength(0); corrections = 0; lastBad = false; unverifiedBad = false; actions = 0; lookedSince = true; RetryBudget.reset() }
 
     @Synchronized fun evidence(): String = evidence.toString()
 

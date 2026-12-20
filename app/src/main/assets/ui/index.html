@@ -1086,6 +1086,50 @@ input{min-height:44px}
 body{-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
 @media (prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
 </style>
+<style id="chat-signal">
+/* ===== Chat: "Signal Thread" - cut-glass shards hung on a glowing thread ===== */
+#chat{isolation:isolate}
+#chat::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:
+ radial-gradient(120% 55% at 100% 0%,rgba(236,59,70,.16),transparent 62%),
+ radial-gradient(90% 45% at 0% 100%,rgba(179,32,43,.12),transparent 62%),
+ radial-gradient(var(--line) 1px,transparent 1.4px) 0 0/20px 20px}
+#chat .bar h1{letter-spacing:.5px}
+#chat.lv .bar h1::after{content:"";display:inline-block;width:8px;height:8px;margin-left:9px;border-radius:50%;background:var(--grn);box-shadow:0 0 10px var(--grn);animation:sgp 2s ease-in-out infinite}
+#chat #chsub{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;letter-spacing:.8px;text-transform:uppercase;opacity:.7}
+#chat #msgs{padding:10px 14px 14px 40px;gap:12px;background:linear-gradient(to bottom,transparent,var(--red) 8%,var(--red) 92%,transparent) 19px 0/2px 100% no-repeat;background-attachment:local}
+#chat #msgs .m{position:relative;border-radius:0;font-size:15px;line-height:21px;box-shadow:none}
+#chat #msgs .m::after{display:none}
+#chat #msgs .m.a{max-width:94%;padding:11px 15px 11px 14px;color:var(--on);border:1px solid transparent;
+ background:linear-gradient(var(--sf),var(--sf)) padding-box,linear-gradient(135deg,var(--red),rgba(236,59,70,0) 55%) border-box;
+ clip-path:polygon(0 0,calc(100% - 15px) 0,100% 15px,100% 100%,15px 100%,0 calc(100% - 15px))}
+#chat #msgs .m.a::before{content:"";display:block;position:absolute;left:-28px;top:12px;width:12px;height:12px;margin:0;border-radius:50%;background:var(--bg);box-shadow:0 0 0 2px var(--red),0 0 12px var(--red);clip-path:none}
+#chat #msgs .m.a:last-child::before{animation:sgp 2.2s ease-in-out infinite}
+#chat #msgs .m.u{align-self:flex-end;max-width:84%;padding:10px 16px;font-weight:500;color:#fff;
+ background:linear-gradient(135deg,#ff4d5a,var(--pr));
+ clip-path:polygon(15px 0,100% 0,100% calc(100% - 15px),calc(100% - 15px) 100%,0 100%,0 15px)}
+#chat .wv{display:inline-flex;align-items:flex-end;gap:4px;height:22px;padding:2px 2px}
+#chat .wv i{width:4px;height:100%;border-radius:2px;background:var(--red);transform-origin:bottom;animation:sgw 1s ease-in-out infinite}
+#chat .wv i:nth-child(2){animation-delay:.12s}#chat .wv i:nth-child(3){animation-delay:.24s}#chat .wv i:nth-child(4){animation-delay:.36s}#chat .wv i:nth-child(5){animation-delay:.48s}
+#chat .em{margin:auto;display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;padding:30px 0}
+#chat .em b{font-size:22px;letter-spacing:3px}
+#chat .em span{font-size:13px;opacity:.7}
+#chat .emo{width:84px;height:84px;border-radius:50%;margin-bottom:8px;background:radial-gradient(circle at 36% 32%,#fff6,transparent 38%),radial-gradient(circle,var(--red),var(--pr) 70%);box-shadow:0 0 40px rgba(236,59,70,.55);position:relative}
+#chat .emo::after{content:"";position:absolute;inset:-9px;border-radius:50%;border:2px dashed var(--red);opacity:.55;animation:sgr 14s linear infinite}
+#chat .chips{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding:8px 14px}
+#chat .chips::-webkit-scrollbar{display:none}
+#chat .chip{background:transparent;border-color:var(--red);color:var(--on)}
+#chat .inp{margin:4px 12px 10px;padding:6px;gap:6px;border-radius:999px;background:var(--sf);box-shadow:0 0 0 1px var(--line),0 12px 32px rgba(0,0,0,.38)}
+#chat .inp input{background:transparent;padding:10px 6px;font-size:15px}
+#chat .inp .btn{width:44px;height:44px;border-radius:50%;padding:0;flex:none;display:grid;place-items:center}
+#chat .inp .btn:last-child{background:linear-gradient(135deg,#ff4d5a,var(--pr));color:#fff;box-shadow:0 0 18px rgba(236,59,70,.5)}
+#chat #cmic{position:relative}
+#chat.mic #cmic::after{content:"";position:absolute;inset:-3px;border-radius:50%;border:2px solid var(--grn);animation:sgb 1.8s ease-out infinite}
+@keyframes sgp{0%,100%{box-shadow:0 0 0 2px var(--red),0 0 8px var(--red)}50%{box-shadow:0 0 0 2px var(--red),0 0 20px 4px var(--red)}}
+@keyframes sgw{0%,100%{transform:scaleY(.25)}50%{transform:scaleY(1)}}
+@keyframes sgr{to{transform:rotate(360deg)}}
+@keyframes sgb{0%{transform:scale(.92);opacity:.9}100%{transform:scale(1.35);opacity:0}}
+@media(prefers-reduced-motion:reduce){#chat *,#chat *::before,#chat *::after{animation:none!important}}
+</style>
 </head><body>
 <div id="ph" data-tab="home">
  <div id="banner">Browser preview · sample data. The real app talks to your phone.</div>
@@ -1132,7 +1176,7 @@ body{-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
     <button class="chip" data-a="sug" data-t="What did I do earlier?"><i data-ic="book"></i> Recent</button>
    </div>
    <div id="lstat" class="workbar" hidden role="status" aria-live="polite"><span class="bar" aria-hidden="true"></span><span id="lstxt"></span></div>
-   <div class="inp"><button class="btn g" id="cmic" data-a="chatMic" aria-label="Microphone"><i data-ic="mic"></i></button><input id="ci" placeholder="Ask…" aria-label="Message Tarx" enterkeyhint="send"><button class="btn" data-a="chatSend" aria-label="Send"><i data-ic="send"></i></button></div>
+   <div class="inp"><button class="btn g" id="cmic" data-a="chatMic" aria-label="Microphone"><i data-ic="mic"></i></button><input id="ci" placeholder="Tell Tarx anything…" aria-label="Message Tarx" enterkeyhint="send"><button class="btn" data-a="chatSend" aria-label="Send"><i data-ic="send"></i></button></div>
   </section>
   <section class="scr" id="set">
    <div class="bar"><h1>Settings</h1><button class="chip icbtn" id="setFold" data-a="setFold" aria-label="Collapse all" hidden><i data-ic="up"></i></button></div>
@@ -1539,7 +1583,7 @@ function renderHtx(){
 function renderChat(){
   renderHtx();
   const box=$('msgs');let h='';const L=S.lchat||[];
-  if(!L.length)h='<div class="mut" style="padding:4px 2px">Ask or run tasks.</div>';
+  if(!L.length)h='<div class="em"><div class="emo"></div><b>TARX</b><span>Doer · Buddy · Coach</span><span>Say it or type it.</span></div>';
   let turn=0,pk='';
   L.forEach(e=>{
     if(e.kind==='you'){if(pk!=='you')turn=e.at;pk='you';h+='<div class="m u" data-time="">'+esc(e.text)+'</div>';return}
@@ -1547,9 +1591,10 @@ function renderChat(){
     if(e.kind==='tarx')h+='<div class="m a" data-time="">'+esc(e.text)+wrongBtn(e.at,turn)+'</div>';
     else if(e.kind==='action')h+='<div class="mut mono" style="padding:2px 14px">'+(e.ok?'✓ ':'✕ ')+esc(e.text)+wrongBtn(e.at,turn)+'</div>';
   });
-  if(S.live&&L.length&&L[L.length-1].kind==='you')h+='<div class="m a" data-time=""><span class="typing"><i></i><i></i><i></i></span></div>';
+  if(S.live&&L.length&&L[L.length-1].kind==='you')h+='<div class="m a" data-time=""><span class="wv"><i></i><i></i><i></i><i></i><i></i></span></div>';
   box.innerHTML=h;box.scrollTop=box.scrollHeight;
   const sub=$('chsub');if(sub)sub.textContent=S.live?(S.liveMic?'Live · Listening':'Live · Text only'):'Offline';
+  const ch=$('chat');if(ch){ch.classList.toggle('lv',!!S.live);ch.classList.toggle('mic',!!(S.live&&S.liveMic))}
   const mb=$('cmic');if(mb)mb.style.opacity=S.liveMic?'1':'.6';
 }
 const nowT=()=>new Date().toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
@@ -1583,9 +1628,8 @@ function ovGallery(){
   const item=(name,icon,title,sub,btn)=>'<span class="albl">'+name+'</span><div class="gp"><i class="gpi">'+icon+'</i><div class="gpt"><b>'+title+'</b><small>'+sub+'</small></div>'+(btn?'<span class="gpb">'+btn+'</span>':'')+'</div>';
   return '<div class="card">'
     +item('Status pill',pick('spark','mic'),'Opening YouTube','Working','Stop')
-    +item('System setting (design only)',pick('bluetooth','power'),'Bluetooth','Turned on','Undo')
     +item('Recorder bubble',pick('mic','power'),'Recording','3 steps','Stop')
-    +item('File results (design only)',pick('file','folder','box'),'report.pdf','Downloads','Open')+'</div>';
+    +'</div>';
 }
 function galleryPrev(){const p=S.prefs,bg=p.overlayBg||'#ffffff',h=bg.replace('#',''),lum=parseInt(h.slice(0,2),16)*.3+parseInt(h.slice(2,4),16)*.6+parseInt(h.slice(4,6),16)*.1;
   document.querySelectorAll('.gp').forEach(e=>{e.style.setProperty('--gpbg',bg);e.style.setProperty('--gpfg',lum<140?'#f2f4f8':'#111827');Object.assign(e.style,{background:bg,color:lum<140?'#fff':'#111827',opacity:(p.overlayOpacity==null?96:p.overlayOpacity)/100,borderRadius:(p.overlayRadius==null?20:p.overlayRadius)+'px',fontSize:(p.overlayText||14.5)+'px',border:p.overlayOutline?'2px solid '+(p.accent||'#18181b'):'none'})});}
@@ -1810,6 +1854,7 @@ function renderSettings(){
     +'<div class="row"><span class="sp">Sensitivity</span><span class="mut" id="sensv">'+Number(p.wakeSensitivity).toFixed(2)+'</span></div><input type="range" min="0" max="1" step="0.05" value="'+p.wakeSensitivity+'" data-in="sens" style="width:100%">'
     +'<div class="mut">Train a custom “Tarx” Android (.ppn) keyword at console.picovoice.ai and import it here.</div>'+(p.wakeEngine==='oww'?'</div>':''),p.wakeEnabled?'On':'Off');
   g2+=sec('Tarx check-ins','power','<div class="mut">Tarx is your assistant, buddy and coach at once and adapts to the moment. After you unlock, it may say one short line (at most every 30 min, 7am to 11pm) about your day, goals and promises, and it remembers what you tell it. Your to-dos and notebook are sent to Gemini. Use Leave me alone or Not feeling good on the card to quiet it. Requires Accessibility.</div>','On');
+  g2+=sec('Speed report','wave','<div class="mut">Where the time goes in each spoken turn: you stop talking, the server answers, the sound reaches the speaker, and tools run.</div><div class="row"><button class="chip" data-a="spd">Show last turns</button></div><pre id="spd" class="mono" style="white-space:pre-wrap;font-size:11px;margin:0"></pre>');
   g2+=sec('Triggers','power',trow('Volume Down ×2','Double-press Volume Down to start. Requires Accessibility.','volumeDoubleDown',p.volumeDoubleDown)+trow('Volume Up + Down','Press Volume Up then Down to start. Requires Accessibility.','volumeUpDown',p.volumeUpDown)+trow('Floating mic button','Keep a draggable mic button over other apps.','floatingButton',p.floatingButton)
     +'<button class="btn g" data-a="assist">Set as default assistant</button><div class="mut">Also available as a Quick Settings tile. Set Tarx as default assistant to enable the system power-hold gesture.</div>',esc(trigVal));
   g3+=themePanel();
@@ -1841,7 +1886,7 @@ function renderSettings(){
     +'<span class="albl">Custom rules</span>'
     +((p.userRules&&p.userRules.length)?p.userRules.map((r,idx)=>'<div class="row"><span class="sp" style="font-size:12.5px">'+esc(r)+'</span><button class="chip icbtn" data-a="delRule" data-r="'+esc(r)+'" aria-label="Remove rule">'+ic('x')+'</button></div>').join(''):'<div class="mut">No custom rules yet. Add one below or say “remember that …”.</div>')
     +'<div class="row"><input class="f sp" id="ruleIn" placeholder="e.g. Never ask before checking balance"><button class="chip p" data-a="addRule">Add</button></div>'
-    +trow('Confirm risky actions','Ask before delete, send, pay, uninstall, or clear data actions.','confirmRisky',p.confirmRisky)
+    +trow('Confirm risky actions','Tarx asks first before it taps Delete, Uninstall, Erase, Reset or Log out when you did not ask for it (words you said are never questioned), and before saved actions that contain them.','confirmRisky',p.confirmRisky)
     +'<div class="mut">Screen content is treated strictly as data. Passwords are never recorded.</div>',p.hasSavedPin?'PIN saved':'Standard');
   g4+=sec('Control blocks','code','<span class="albl">Action logic reference</span>'
     +'<div class="mut"><span class="mono">If / Else / End if</span> — branch on screen text (<span class="mono">!text</span> for absent) or <span class="mono">var=value</span>.</div>'
@@ -2103,6 +2148,7 @@ document.addEventListener('input',e=>{const t=e.target,k=t.dataset.wd;if(!k)retu
 document.addEventListener('change',e=>{const t=e.target,k=t.dataset.wd;if(k)wdgSet(k,t.type==='range'?+t.value:t.value,true)});
 ACT.appTheme=async d=>{const dark=d.v==='dark',o=wdg();o.appDark=dark;o.bdark=dark;o.time=dark?'#ffffff':'#111827';o.label=dark?'#787e8a':'#64748b';o.cap=dark?'#f2f4f8':'#111827';const ovBg=dark?'#000000':'#ffffff';S.prefs.widgets=JSON.stringify(o);S.prefs.overlayBg=ovBg;applyTheme(dark);ovPrev();wdgPrev();renderSettings();await Promise.all([sp('widgets',S.prefs.widgets),sp('overlayBg',ovBg)])};
 ACT.appOnlyTheme=d=>{const dark=d.v==='dark',o=wdg();o.appDark=dark;S.prefs.widgets=JSON.stringify(o);applyTheme(dark);renderSettings();sp('widgets',S.prefs.widgets)};
+ACT.spd=async()=>{try{const r=await native('timelineReport',{});const e=$('spd');if(e)e.textContent=String(r)}catch(e){fail(e)}};
 ACT.ovTheme=async d=>{const bg=d.v==='dark'?'#000000':'#ffffff';S.prefs.overlayBg=bg;ovAutoContrast(bg,false);ovPrev();wdgPrev();renderSettings();await Promise.all([sp('overlayBg',bg),sp('widgets',S.prefs.widgets)])};
 ACT.blkTheme=d=>{const dark=d.v==='dark',o=wdg();o.bdark=dark;o.time=dark?'#ffffff':'#111827';o.label=dark?'#787e8a':'#64748b';o.cap=dark?'#f2f4f8':'#111827';S.prefs.widgets=JSON.stringify(o);wdgPrev();renderSettings();sp('widgets',S.prefs.widgets)};
 ACT.wdPreviewTheme=d=>{if(S.wdBlack)ACT.blkTheme(d);else ACT.ovTheme(d)};

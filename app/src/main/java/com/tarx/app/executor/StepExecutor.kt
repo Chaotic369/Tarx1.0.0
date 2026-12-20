@@ -659,7 +659,7 @@ class StepExecutor(
                 waitFor(800) { AlreadyDone.switchState(driver.root(), step.target, screen) == wantOn } == null)
                 throw StepFailure("The switch did not end up ${if (wantOn) "ON" else "OFF"} after the tap.", acted = true)
             val lbl = if (isDouble) "Double-tap" else step.type.label
-            "$lbl on ${Guards.labelOf(m.node)} via ${m.how}" + if (changed == null) (if (m.how == "position") " (screen did not visibly change - NOT confirmed. Boards, games and drawn views never report a change even when the tap worked, so judge from the attached screen; do not repeat the same tap blindly)" else " (screen did not visibly change - NOT confirmed: do not tell the user it worked; check the attached screen or try another element/tap_coordinates)") else ""
+            "$lbl on ${Guards.labelOf(m.node)} via ${m.how}" + if (changed == null) (if (m.how == "position") " (screen ${Outcome.NO_CHANGE} - ${Outcome.NOT_CONFIRMED}. Boards, games and drawn views never report a change even when the tap worked, so judge from the attached screen; do not repeat the same tap blindly)" else " (screen ${Outcome.NO_CHANGE} - ${Outcome.NOT_CONFIRMED}: do not tell the user it worked; check the attached screen or try another element/tap_coordinates)") else ""
         }
         StepType.IF, StepType.ELSE, StepType.END_IF, StepType.LOOP, StepType.END_LOOP, StepType.END, StepType.SET_VAR -> "Control step"
         StepType.SUBMIT -> {

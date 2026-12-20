@@ -5,6 +5,7 @@ import android.os.Build
 import com.tarx.app.TarxApp
 import com.tarx.app.data.*
 import com.tarx.app.executor.AlreadyDone
+import com.tarx.app.executor.Outcome
 import com.tarx.app.executor.LaneProfile
 import com.tarx.app.executor.ScreenDriver
 import com.tarx.app.executor.StepEvent
@@ -311,7 +312,7 @@ class LaneEngine(
                     val elapsed = (clock() - began).coerceAtLeast(0L)
                     if (limit > 0 && elapsed > limit) clean = false   // too close to the timeout
                     val skipped = e.note.startsWith(AlreadyDone.PREFIX)
-                    if (!skipped && listOf("NOT confirmed", "did not visibly change", "unverified", "fallback", "OCR").any { e.note.contains(it, true) }) {
+                    if (!skipped && (Outcome.noEffect(e.note) || listOf("unverified", "fallback", "OCR").any { e.note.contains(it, true) })) {
                         clean = false
                     }
                     stepLogs += SpeedLog.recordStep(

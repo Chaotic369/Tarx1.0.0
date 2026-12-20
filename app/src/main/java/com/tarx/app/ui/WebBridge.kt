@@ -659,6 +659,7 @@ class WebBridge(private val a: MainActivity) {
         "liveSkillDelete" -> { val id = q.str("id").toLongOrNull(); if (id != null) { app.repo.deleteAction(id); SkillStore.forget(app, id); app.live.refreshCatalog() }; JsonNull }
         "stop" -> { app.controller.stop(); JsonNull }
         "command" -> { app.live.sendText(q.str("text")); JsonNull }
+        "timelineReport" -> JsonPrimitive(com.tarx.app.assistant.TurnTimeline.report(app.filesDir))
         "liveSend" -> { app.live.sendText(q.str("text")); JsonNull }
         "liveMic" -> { app.live.setMic(!app.live.micOn.value); JsonNull }
         "liveChat" -> LiveHistory.chatJson(app.live.chat.value)

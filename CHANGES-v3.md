@@ -41,3 +41,31 @@
 
 ## v7
 - Fixed Kotlin compile errors in ChessTap.kt (nullable board smart cast, promotion piece name out of scope).
+
+## v8
+- Removed the pop-up panel that appeared when Tarx toggled a system setting (or listed files), and its two preview rows in Settings > Overlays.
+- Chat redesigned ("Signal Thread"): glowing thread down the left with pulsing nodes for Tarx, cut-glass shard messages (mirrored corners for you), waveform
+  "thinking" indicator instead of dots, floating capsule composer with a breathing green ring while the mic is live, live dot in the header, scrolling chip row,
+  new empty state. Light and dark themes both work; reduced-motion respected.
+
+## v9: measure first, one source of truth for results
+- TurnTimeline (assistant/TurnTimeline.kt): one line per turn with think / audio / play / tools times, saved to timeline.jsonl and shown in Settings > Speed report.
+  Hooks: first server reply, first audio in, first sample played, each tool's run time, interruptions, turn complete.
+- Outcome (executor/Outcome.kt): one place that decides VERIFIED / UNCONFIRMED / FAILED / NOT confirmed. LiveSession, Guards, Lanes, ReplyGuard and the tap/step
+  notes now use Outcome and its constants instead of searching result text for phrases. Remaining text checks (SkillQuality, LocalBrain, FastPaths) still work
+  because the wording did not change; move them to Outcome next.
+
+## v10: completion audit ("done" must be seen)
+- If Tarx finishes a task of 3 or more actions and says it is done, but the screen was not read after the last action, the app asks it once to call read_screen
+  and name what it sees that proves the goal. Short tasks (1-2 actions) are not slowed. Works beside the existing check for FAILED/UNCONFIRMED results.
+
+## v11: one audio state machine
+- AudioGate.java replaces ~10 loose variables (playingUntil, lastLoudMicAt, lastVoiceMicAt, dropAudioUntil, loudFrames, ...) with one class that answers three questions:
+  send this mic frame? is the user barging in? is a server "interrupted" real or Tarx's echo? Unit tested on a plain JVM (tools/AudioGateTest.java, 15 checks).
+- Behaviour is the same as v3-v10 (barge-in after 80 ms of steady voice, 0.9 s drop of the cut reply) but now in one testable place.
+
+## v12: safety net for hard-to-undo taps
+- riskGuard: if Tarx is about to tap Delete / Remove / Uninstall / Erase / Reset / Clear data / Log out and your own words did not ask for it
+  (no delete/hata/mita/reset/clear... in what you said), the tap waits: Tarx asks one short question and taps after a clear yes.
+  If you said it ("delete this", "ye hata do") nothing is asked, so there is no slowdown. Setting: Confirm risky actions (on by default; "confirm risky off" by voice).
+- Prompt exception added: only a NEEDS CONFIRMATION result makes Tarx ask; everything else still runs at once.

@@ -192,8 +192,8 @@ object Guards {
     object Honesty {
         /** (ok, text). ok is true only for a clean result. Wording is front-loaded so it cannot be skimmed past. */
         fun finalize(note: String): Pair<Boolean, String> {
-            val failed = note.startsWith("FAILED"); val unconfirmed = note.startsWith("UNCONFIRMED")
-            val noEffect = note.contains("NOT confirmed")
+            val st = Outcome.of(note); val failed = st == Outcome.Status.FAILED; val unconfirmed = st == Outcome.Status.UNCONFIRMED
+            val noEffect = Outcome.noEffect(note)
             val ok = !(failed || unconfirmed || noEffect)
             val text = if (noEffect && !failed && !unconfirmed)
                 "UNCONFIRMED: the screen tree did not visibly change. Boards, games and drawn views never report a change even when the tap worked, so judge from the attached screen: do not claim success without seeing it, and do not repeat the same tap blindly. $note" else note
