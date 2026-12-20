@@ -229,6 +229,16 @@ object ContactOps {
     fun run(c: Context, op: String, a: (String) -> String): String = when (op.lowercase().trim()) {
         "find", "search", "show", "get", "details" -> { need(c); val r = find(c, a("name")); if (r.isEmpty()) "No contact matches \"${a("name")}\"." else r.take(5).joinToString("\n") { describe(c, it) } }
         "add", "create", "new", "save" -> add(c, a("name"), a("number"), a("email"), a("company"), a("note"))
+        "add_many", "bulk", "import" -> {
+            need(c)
+            val pairs = a("entries").split(Regex("[;\\n]")).mapNotNull { line ->
+                val i = line.lastIndexOf('='); if (i < 1) null else line.substring(0, i).trim() to line.substring(i + 1).trim()
+            }.filter { it.first.isNotBlank() && it.second.isNotBlank() }
+            if (pairs.isEmpty()) throw StepFailure("I found no Name=number pairs in that list.")
+            var ok = 0; val bad = ArrayList<String>()
+            for ((n, num) in pairs) { try { add(c, n, num); ok++ } catch (e: Exception) { bad += n } }
+            "VERIFIED: saved $ok of ${pairs.size} contacts on the phone." + if (bad.isEmpty()) "" else " FAILED for: " + bad.joinToString()
+        }
         "edit", "update", "change", "modify" -> edit(c, a("name"), a("field"), a("value"))
         "add_number" -> addNumber(c, a("name"), a("value").ifBlank { a("number") }, a("label"))
         "remove_number" -> removeNumber(c, a("name"), a("value").ifBlank { a("number") })

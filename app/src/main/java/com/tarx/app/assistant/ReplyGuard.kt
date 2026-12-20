@@ -53,6 +53,12 @@ object ReplyGuard {
     }
     @Synchronized fun mayNudgeTeach(): Boolean = if (teachNudges >= 1) false else { teachNudges++; true }
 
+    /** A refusal said out loud before any tool was tried in this request. */
+    @Volatile private var refuseNudges = 0
+    private val REFUSAL = Regex("""(?i)\b(?:cannot|can'?t|unable to|not able to|no permission|don'?t have (?:the )?permission|do not have (?:the )?permission|permission (?:nahi|nhi)|system restrictions?|security (?:restrictions?|boundar\w+|reasons?)|nahi kar (?:sakta|paunga|pa raha|sakte)|nahim kara (?:sakata|pa raha))\b""")
+    fun refusedUntried(reply: String): Boolean = actionCount() == 0 && REFUSAL.containsMatchIn(reply)
+    @Synchronized fun mayNudgeRefusal(): Boolean = if (refuseNudges >= 2) false else { refuseNudges++; true }
+
     /** True when the user asked Tarx to look/check, and no fresh read_screen/look_screen has happened since that request (or since its last action). */
     fun lookMissing(userText: String): Boolean =
         userText.isNotBlank() && LOOK_ASK.containsMatchIn(userText) && (lookCount == 0 || (actions > 0 && !lookedSince))
@@ -87,7 +93,7 @@ object ReplyGuard {
     }
 
     /** The user spoke again: a new request starts with no evidence. */
-    @Synchronized fun reset() { evidence.setLength(0); corrections = 0; kept = 0; teachNudges = 0; lookCount = 0; lookNudges = 0; lastBad = false; unverifiedBad = false; actions = 0; lookedSince = true; RetryBudget.reset() }
+    @Synchronized fun reset() { evidence.setLength(0); corrections = 0; kept = 0; teachNudges = 0; refuseNudges = 0; lookCount = 0; lookNudges = 0; lastBad = false; unverifiedBad = false; actions = 0; lookedSince = true; RetryBudget.reset() }
 
     @Synchronized fun evidence(): String = evidence.toString()
 
