@@ -390,7 +390,7 @@ object BlackoutOverlay {
             "show_timer", "timer_view" -> {
                 preferOrb = false; hideTimer = false
                 TarxApp.get(s).overlay.setOverlayFace(false)
-                if (hasTimer && !black) TarxApp.get(s).overlay.ensureMainOverlayForTimer { close() }
+                if (hasTimer && !black) { TarxApp.get(s).overlay.ensureMainOverlayForTimer { close() }; startTicker() }
                 if (black) runWeb("setLayer('timer',true)")
                 if (hasTimer) "Showing timer" else "No active timer"
             }

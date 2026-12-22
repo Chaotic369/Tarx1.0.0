@@ -143,7 +143,7 @@ object FileTools {
                 FileManagerOverlay.results(fo, if (l.isEmpty()) "Nothing found" else "${l.size}${if (l.size >= 60) "+" else ""} found · $q", l)
                 if (l.isEmpty()) "No files found for \"$q\"." + (if (fo.truncated) " The scan was cut short, so a file may exist that I could not reach." else "") else "${l.size} found$where2: " + l.take(15).joinToString("; ") { fo.displayPath(it) + (if (it.isDirectory) "/" else " (" + FileOps.human(it.length()) + ")") } + if (l.size > 15) "; ...and ${l.size - 15} more" else ""
             }
-            "read" -> res(path).let { f -> FileManagerOverlay.reveal(fo, f); fo.readText(f) }
+            "read" -> res(path).let { f -> FileManagerOverlay.reveal(fo, f); fo.readText(f, part = a("part").toDoubleOrNull()?.toInt() ?: 1) }
             "mkdir", "create_folder", "folder" -> {
                 // The model often puts the new folder's name in path ("Downloads/test zone") and leaves name empty: take it from there instead of asking again.
                 if (name.isNotBlank()) fo.mkdir(fo.dirFor(path, true, base), name)

@@ -416,15 +416,23 @@ class FileOps(val root: File, val trash: File) {
         return c.delete() && !c.exists()
     }
 
-    fun readText(f: File, max: Int = 1500): String {
+    fun readText(f: File, max: Int = 1500, part: Int = 1): String {
         if (!f.isFile) throw FileFailure("FAILED: ${rel(f)} is not a file.")
         // PDF / Word / Excel / PowerPoint: read the real text, never the raw bytes (the model used to invent content from them).
         val ext = f.extension.lowercase()
         if (ext in setOf("pdf", "docx", "xlsx", "pptx", "odt", "ods", "odp") && TextExtract.supports(f)) {
-            val cap = 8000
-            val txt = TextExtract.extract(f, cap + 1).trim()
-            if (txt.isBlank()) throw FileFailure("FAILED: ${rel(f)} has no readable text (a scanned picture?). Do NOT guess its contents; tell the user you could not read it.")
-            return if (txt.length > cap) txt.take(cap) + "... (cut after $cap characters; the file is ${human(f.length())}. Do not guess the rest; say it was cut.)" else txt
+            // The whole document in parts of 40000 characters, so a long syllabus is never silently cut after its first pages.
+            val size = 40_000
+            val txt = TextExtract.extract(f, 400_000).trim()
+            if (txt.isBlank()) throw FileFailure("FAILED: ${rel(f)} has no readable text (a scanned picture?). Do NOT guess its contents; use tarx_alfred op=ask_notes for this file.")
+            val parts = (txt.length + size - 1) / size
+            val p = part.coerceIn(1, parts)
+            val body = txt.substring((p - 1) * size, minOf(p * size, txt.length))
+            return when {
+                parts == 1 -> "WHOLE FILE:\n$body"
+                p < parts -> "PART $p of $parts:\n$body\n(NOT the end: call files op=read with part=${p + 1} before you answer or say something is missing.)"
+                else -> "PART $p of $parts (last):\n$body"
+            }
         }
         val t = f.bufferedReader().use { r -> val b = CharArray(max + 1); val n = r.read(b); if (n <= 0) "" else String(b, 0, n) }
         if (t.take(512).any { it == '\u0000' }) throw FileFailure("FAILED: ${rel(f)} is not a text file (${human(f.length())}). Use open or share for it.")

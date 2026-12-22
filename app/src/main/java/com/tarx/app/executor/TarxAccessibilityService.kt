@@ -440,10 +440,14 @@ class RealNode(private val n: AccessibilityNodeInfo, private val ctx: Context? =
             return gestureMulti(listOf(a, b), durationMs.coerceIn(150, 2000))
         }
         override suspend fun global(action: String): Boolean {
+            when (action.trim().lowercase().replace(' ', '_')) {
+                // ColorOS refuses the system toggle: fall back to the recents card menu.
+                "split_screen" -> return performGlobalAction(GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN) || WindowOps.splitCurrent(this@TarxAccessibilityService)
+                "clear_recents" -> return RecentsCleaner.run(this@TarxAccessibilityService)
+            }
             val a = when (action.trim().lowercase().replace(' ', '_')) {
                 "home" -> GLOBAL_ACTION_HOME; "back" -> GLOBAL_ACTION_BACK; "recents" -> GLOBAL_ACTION_RECENTS
                 "notifications" -> GLOBAL_ACTION_NOTIFICATIONS; "quick_settings" -> GLOBAL_ACTION_QUICK_SETTINGS; "power_dialog" -> GLOBAL_ACTION_POWER_DIALOG
-                "split_screen" -> GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN
                 "lock_screen", "screen_off" -> if (Build.VERSION.SDK_INT >= 28) GLOBAL_ACTION_LOCK_SCREEN else return false
                 "screenshot" -> if (Build.VERSION.SDK_INT >= 28) GLOBAL_ACTION_TAKE_SCREENSHOT else return false
                 "dismiss_shade" -> if (Build.VERSION.SDK_INT >= 31) GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE else return false

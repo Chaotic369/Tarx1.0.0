@@ -5,7 +5,7 @@ object TarxGate {
     /** After "Tarx" (or tars / tarz) the conversation stays open: no need to repeat the name until this much silence. */
     const val WINDOW_MS = 40_000L
 
-    private val rx = Regex("""^[\s\p{P}]*(?:(?:hey|ok|okay|hi|hello)[\s,]+)?(?:alfred|tars|tarz|taars|taarz|tarrs|tarus|tarx|tarks|tarcs|taarx|टार्स|टारस|तार्स|टार्ज़|टार्क्स|टारक्स)(?![\p{L}\p{M}\p{N}])[\s,.:;!?\-]*""", RegexOption.IGNORE_CASE)
+    private val rx = Regex("""^[\s\p{P}]*(?:(?:hey|ok|okay|hi|hello)[\s,]+)?(?:alfred|tars|tarz|taars|taarz|tarrs|tarus|taurus|tauras|towers|tarx|tarks|tarcs|taarx|टार्स|टारस|तार्स|टार्ज़|टार्क्स|टारक्स)(?![\p{L}\p{M}\p{N}])[\s,.:;!?\-]*""", RegexOption.IGNORE_CASE)
 
     /** The sentence without the leading "Tarx" (empty if only "Tarx" was said), or null when it did not start with Tarx. */
     fun strip(t: String): String? {

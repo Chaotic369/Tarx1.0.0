@@ -67,6 +67,8 @@ object LocalControls {
     private val rx7 = Regex("""^(?:lock(?: the)?(?: phone| screen)?|screen off|turn off(?: the)? screen|sleep|screen band(?: karo)?)$""")
     private val rx8 = Regex("""^(?:take (?:a )?)?screen ?shot(?: lo| le)?$""")
     private val rx9 = Regex("""^(?:split screen|split the screen)$""")
+    private val rxClearRecents = Regex("""^(?:(?:clear|close|remove|cut) (?:all )?(?:the )?(?:recents|recent apps|recent tabs|recent tasks)|recent(?: apps)? (?:clear|saaf|band) (?:karo|kar do))$""")
+    private val rxSplitTwo = Regex("""^split screen (?:of |with )?(.+?) (?:and|aur) (.+)$""")
     private val rx10 = Regex("""^(?:all apps|app drawer|open app drawer|show all apps)$""")
     private val rx11 = Regex("""^(copy|cut|paste)(?: this| it| that| text)?$""")
     private val rx12 = Regex("""^select all$""")
@@ -203,7 +205,7 @@ object LocalControls {
      */
     fun earlyDelayMs(spoken: String, c: LocalIntent.Control): Int? {
         val key = c.args["key"]
-        if (c.tool == "tarx_timer" || c.tool.startsWith("save_") || c.tool == "type_password" || c.tool == "set_auto_pin_pay" || c.tool == "remember_rule" || c.tool == "forget_rule" || c.tool == "call" || c.tool == "send_sms" || c.tool == "tap_element" || c.tool == "hold_element" || c.tool == "web_search" || c.tool == "open_url") return null
+        if (c.tool == "tarx_timer" || c.tool == "window_manage" || c.tool.startsWith("save_") || c.tool == "type_password" || c.tool == "set_auto_pin_pay" || c.tool == "remember_rule" || c.tool == "forget_rule" || c.tool == "call" || c.tool == "send_sms" || c.tool == "tap_element" || c.tool == "hold_element" || c.tool == "web_search" || c.tool == "open_url") return null
         if (c.tool == "system_action" && key == "say") return null
         val toks = spoken.lowercase().replace(rxNonWord, " ").replace(rxSpaces, " ").trim().split(" ").filter { it.isNotEmpty() && it !in FILLER }
         if (toks.isEmpty()) return null
@@ -243,8 +245,11 @@ object LocalControls {
             rx7.matches(c) -> return glob("lock_screen", "Screen off.")
             rx8.matches(c) -> return glob("screenshot", "Screenshot taken.")
             rx9.matches(c) -> return glob("split_screen", "Split screen.")
+            rxClearRecents.matches(c) -> return glob("clear_recents", "Recent apps cleared.")
             rx10.matches(c) -> return glob("all_apps", "All apps.")
         }
+
+        rxSplitTwo.find(c)?.let { return LocalIntent.Control("window_manage", mapOf("action" to "open_split", "app1" to it.groupValues[1], "app2" to it.groupValues[2]), "Split screen.") }
 
         // ---- text and scrolling
         rx11.find(c)?.let { return LocalIntent.Control("clipboard", mapOf("action" to it.groupValues[1]), "Done.") }

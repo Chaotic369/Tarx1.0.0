@@ -404,6 +404,13 @@ object WindowOps {
     }
 
     // ------------------------------------------------------------------ ColorOS Recents Center-Card Menu Engine
+    /** Splits the app in front through the recents card menu. */
+    suspend fun splitCurrent(svc: AccessibilityService): Boolean {
+        val overlay = runCatching { TarxApp.get(svc).overlay }.getOrNull()
+        overlay?.setGesturePassThrough(true)
+        return try { enterSplitViaColorOsRecents(svc) } finally { overlay?.setGesturePassThrough(false) }
+    }
+
     private suspend fun enterSplitViaColorOsRecents(svc: AccessibilityService): Boolean {
         return openViaCenterRecentsMenu(svc, listOf("split screen", "split view", "split top", "split"))
     }

@@ -290,9 +290,9 @@
               "slow",
               "fast",
               "top",
-              "bottom"
+              "bottom", "auto"
             ],
-            "description": "Optional intensity: slow = gentle controlled drag, fast = strong fling, top/bottom = jump to the end"
+            "description": "Optional intensity: slow = gentle controlled drag, fast = strong fling, top/bottom = jump to the end, auto = keep scrolling until the user says stop"
           },
           "untilText": {
             "type": "STRING",
@@ -449,6 +449,7 @@
             "lock_screen",
             "screenshot",
             "split_screen",
+"clear_recents",
             "all_apps",
             "dismiss_shade"
           ],
