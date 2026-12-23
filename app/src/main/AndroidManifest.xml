@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+﻿<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />
     <uses-permission android:name="android.permission.INTERNET"/>
@@ -44,6 +44,8 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.Tarx">
         <activity android:name=".SafeRecoveryActivity" android:exported="false"/>
+        <activity android:name=".dev.DevActivity" android:exported="true"/>
+        <service android:name=".dev.DevService" android:exported="false"/>
         <activity android:name=".ui.MainActivity" android:exported="true" android:windowSoftInputMode="adjustResize">
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
             <intent-filter><action android:name="android.intent.action.ASSIST"/><category android:name="android.intent.category.DEFAULT"/></intent-filter>
@@ -92,3 +94,4 @@
         </provider>
     </application>
 </manifest>
+
