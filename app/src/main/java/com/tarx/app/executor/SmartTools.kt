@@ -270,7 +270,8 @@ object SmartTools {
                 // What is on the clipboard right now, read from Android itself (not from the saved history).
                 val cm = app.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 val live = runCatching { cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(app)?.toString() }.getOrNull()
-                if (live.isNullOrBlank()) "UNCONFIRMED: Android would not let Tarx read the clipboard right now (it only allows that while Tarx is on screen). Do NOT say what is on it. Tell the user to open Tarx and ask again, or to paste it into the chat."
+                    ?.takeIf { it.isNotBlank() } ?: ClipPeek.read()
+                if (live.isNullOrBlank()) "UNCONFIRMED: Android would not let Tarx read the clipboard right now or it is empty. Do NOT say what is on it. Tell the user to open Tarx and ask again, or to paste it into the chat."
                 else { h.add(live.take(ClipHistory.MAX_CHARS)); "VERIFIED: the clipboard right now holds (${live.length} characters): " + live.take(1500) + if (live.length > 1500) " ... (cut after 1500 characters)" else "" }
             }
             "last", "list", "history", "recent" -> h.last(int(a("count"), 10)).let { l -> if (l.isEmpty()) "The clipboard history is empty. Tarx only records copies made while it is running." else "VERIFIED: " + h.speak(l) + "\nThe FIRST entry in full: " + l[0].text.take(1500) + "\nNOTE: this is only the saved history, and Tarx can miss a copy made in another app. If the user says they copied something newer, call op=now instead of repeating this." }

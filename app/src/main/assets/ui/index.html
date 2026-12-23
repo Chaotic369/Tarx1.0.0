@@ -3254,6 +3254,7 @@ function draw(force){
   g.querySelector('.slist').appendChild(d)}
 new MutationObserver(()=>draw()).observe(setb,{childList:true,subtree:true});
 new MutationObserver(apply).observe(root,{attributes:true,attributeFilter:['data-theme']});
+setb.addEventListener('click',e=>{const b=e.target.closest('[data-wp]');if(!b)return;b.dataset.wp==='add'?file.click():pick(b.dataset.wp)});
 apply();draw();
 })();
 </script>
