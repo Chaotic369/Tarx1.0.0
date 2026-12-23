@@ -86,6 +86,11 @@ object DevVoice {
                 }
                 return true
             }
+            has("(?:open|show|launch) (?:tarx )?dev(?: mode| screen| settings)?") -> {
+                c.startActivity(Intent(c, DevActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                reply("Opening Tarx Dev.")
+                return true
+            }
             has("(?:dev|patch|self[- ]?patch) status") -> {
                 reply(run(c, "status", ""))
                 return true
@@ -127,4 +132,5 @@ object DevVoice {
         tts = TextToSpeech(c.applicationContext) { if (it == TextToSpeech.SUCCESS) tts?.speak(text, TextToSpeech.QUEUE_ADD, null, text) }
     }
 }
+
 
