@@ -140,7 +140,7 @@ class OrbView(ctx: Context) : View(ctx) {
             else -> sin(t * 1.4f) * 0.02f
         }
         val grow = 1f + swell * 0.035f + pulse
-        val half = size * SPILL * grow / 2f
+        val half = size * SPILL * grow * 0.8f / 2f
         dst.set(width / 2f - half, height / 2f - half, width / 2f + half, height / 2f + half)
 
         // Blend neighbouring frames so the motion stays smooth at any speed.
