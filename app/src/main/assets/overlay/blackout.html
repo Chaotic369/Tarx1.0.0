@@ -205,7 +205,10 @@ body.bdark .sys-tile.warn .sys-sub{color:#9a5b5b;background:transparent}
 #nav{position:fixed;left:50%;bottom:max(env(safe-area-inset-bottom,0px) + 52px,58px);transform:translateX(-50%);display:none;align-items:center;gap:16px;padding:8px 20px;border-radius:999px;background:var(--nav-bg);box-shadow:var(--nav-sh);z-index:9999}
 #nav.open{display:flex}
 #nav button{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;color:var(--on)}#nav svg{width:19px;height:19px}
-</style></head><body class="hide-task-title hide-task-date">
+</style><style>
+/* video orb, same frames as the floating overlay */
+#orbWrap canvas#orb{background:url('file:///android_asset/ui/orb.webp') center/125% no-repeat;filter:hue-rotate(var(--orbhue,0deg));transition:transform .3s}
+</style></head><body class="bdark hide-task-title hide-task-date">
 <div id="dim"></div>
 <div id="glow"></div>
 <div id="stage"><div id="stack">
@@ -226,7 +229,8 @@ var $=function(i){return document.getElementById(i)},B=document.body,w=$('w'),m=
 var T=null,md=null,dis='',loop=false,looped=0,aiT=0,capT=0,uiT=0,aiHold=false,tickId=0,pollId=0;
 var acHex='#18181b',lastWJson='{}',baseTimeSize=48;
 function uiShow(on){clearTimeout(uiT);w.classList.toggle('ui',on);if(on)uiT=setTimeout(function(){if(w.classList.contains('edit'))uiShow(true);else w.classList.remove('ui')},7000)}
-function accent(c){acHex=/^#[0-9a-f]{6}$/i.test(c||'')?c:'#18181b';document.documentElement.style.setProperty('--ac',acHex)}
+function orbHue(h){var n=parseInt(h.slice(1),16),r=(n>>16)/255,g=(n>>8&255)/255,b=(n&255)/255,x=Math.max(r,g,b),m=Math.min(r,g,b),d=x-m,l=(x+m)/2,s=d?d/(1-Math.abs(2*l-1)):0,u=0;if(d)u=60*(x===r?((g-b)/d+6)%6:x===g?(b-r)/d+2:(r-g)/d+4);document.documentElement.style.setProperty('--orbhue',(s<.25||l<.15||l>.9?0:Math.round(u-211))+'deg')}
+function accent(c){acHex=/^#[0-9a-f]{6}$/i.test(c||'')?c:'#18181b';document.documentElement.style.setProperty('--ac',acHex);orbHue(acHex)}
 function syncLayout(){
   var solo=B.classList.contains('solo');
   var hasT=!!T&&!B.classList.contains('hide-timer');
@@ -335,7 +339,7 @@ syncLayout()}catch(e){}}
 $('tdcard').onclick=function(e){if(blkMoved)return;var r=e.target.closest('[data-tid]');if(!r||!N.toggleTodo)return;e.stopPropagation();bTing(!r.classList.contains('done'));syncTodos(N.toggleTodo(r.dataset.tid))};
 function setShowOrb(on){B.classList.toggle('hide-orb',!on);if(on){uiShow(false);startOrb()}syncLayout()}
 function setSolo(on){B.classList.toggle('solo',!!on);if(on)uiShow(false);syncLayout()}
-function setTheme(dark){var o={};try{o=JSON.parse(lastWJson||'{}')}catch(e){}o.bdark=!!dark;wstyle(JSON.stringify(o))}
+function setTheme(dark){var o={};try{o=JSON.parse(lastWJson||'{}')}catch(e){}o.bdark=true;wstyle(JSON.stringify(o))}
 var ALL_LAYERS=['hud','orb','caption','notes','stats','music','timer'];
 var SUB_LAYERS=['task-title','task-date','battery','storage','ram','screentime'];
 function setLayer(name,on){
@@ -535,7 +539,7 @@ $('sk').onpointerup=function(){if(!seek)return;seek=false;this.classList.remove(
 $('sk').onpointercancel=function(){seek=false;this.classList.remove('drag')};
 var ocv=$('orb'),octx=ocv.getContext('2d'),oN=48,obx=new Float32Array(oN),oby=new Float32Array(oN),ot=0,olast=0,owL=0,owS=0,owW=0;
 function hexRgb(h){h=String(h||'#18181b').replace('#','');if(h.length!==6)return[24,24,27];return[parseInt(h.slice(0,2),16),parseInt(h.slice(2,4),16),parseInt(h.slice(4,6),16)]}
-function drawOrb(dt){octx.setTransform(2,0,0,2,0,0);octx.clearRect(0,0,110,110);
+function drawOrb(dt){return;octx.setTransform(2,0,0,2,0,0);octx.clearRect(0,0,110,110);
 olvl+=(olvlT-olvl)*Math.min(1,dt*6);olvlT*=Math.exp(-dt*3.2);
 var k=Math.min(1,dt*3.2);owL+=((omode===1?1:0)-owL)*k;owS+=((omode===2?1:0)-owS)*k;owW+=((omode===3?1:0)-owW)*k;
 var wI=Math.max(0,1-owL-owS-owW),act=Math.min(1,owL+owS+owW);
@@ -599,13 +603,13 @@ if(olast&&now-olast<minMs){oRaf=requestAnimationFrame(orbLoop);return}
 var dt=olast?Math.min(.05,(now-olast)/1000):.016;olast=now;ot+=dt;
 if(!B.classList.contains('solo')&&!B.classList.contains('hide-orb')&&!B.classList.contains('orb-pref-off'))drawOrb(dt);
 oRaf=requestAnimationFrame(orbLoop)}
-function startOrb(){if(!oRaf){olast=0;oRaf=requestAnimationFrame(orbLoop)}}
+function startOrb(){return;if(!oRaf){olast=0;oRaf=requestAnimationFrame(orbLoop)}}
 function stopOrb(){if(oRaf){cancelAnimationFrame(oRaf);oRaf=0}}
 drawOrb(.016);
 function lumOf(hx){var h=String(hx||'').replace('#','');if(h.length!==6)return 128;return(parseInt(h.slice(0,2),16)*299+parseInt(h.slice(2,4),16)*587+parseInt(h.slice(4,6),16)*114)/1000}
 function wstyle(j){lastWJson=j||'{}';var o={};try{o=JSON.parse(lastWJson)}catch(e){}
-var v=Object.assign({time:'#111827',label:'#64748b',size:44,dim:100,orb:true,glow:false,music:true,mop:7,mrad:22,cap:'#111827',bdark:false},o);
-var dark=!!v.bdark;
+var v=Object.assign({time:'#111827',label:'#64748b',size:44,dim:100,orb:true,glow:false,music:true,mop:7,mrad:22,cap:'#f2f4f8',bdark:true},o);
+var dark=true;
 B.classList.toggle('bdark',dark);
 B.classList.toggle('orb-pref-off',!v.orb);
 B.classList.toggle('music-pref-off',!v.music);
@@ -631,4 +635,33 @@ navEl.onclick=function(e){var b=e.target.closest('button');if(!b)return;e.stopPr
 document.addEventListener('pointerdown',function(e){if(!B.classList.contains('black'))return;if(e.clientY>=innerHeight-84)navSy=e.clientY;else{navSy=-1;if(navEl.classList.contains('open')&&!e.target.closest('#nav,#navh'))showNav(false)}});
 document.addEventListener('pointermove',function(e){if(navSy>=0&&navSy-e.clientY>22){navSy=-1;showNav(true)}});
 document.addEventListener('pointerup',function(){navSy=-1});
-</script></body></html>
+</script><script>
+/* orb states, drawn from the orb's own frames (same looks as the Home screen) */
+(function(){var B=document.body,o=document.getElementById('orb'),wrap=document.getElementById('orbWrap');if(!o||!wrap)return;
+var cv=document.createElement('canvas');cv.id='orbfr';cv.setAttribute('aria-hidden','true');
+cv.style.cssText='position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);pointer-events:none;filter:hue-rotate(var(--orbhue,0deg))';wrap.appendChild(cv);
+var g=cv.getContext('2d'),N=49,fr=[],got=0;
+function ready(){if(++got===N)o.style.setProperty('background','none','important')}
+for(var i=0;i<N;i++){var im=new Image();im.onload=ready;im.src='../orb/'+String(i).padStart(3,'0')+'.webp';fr.push(im)}
+/* speed, size, opacity, spin (rad/s), echo */
+var LOOK={idle:[.6,1,.9,0,0],listening:[1.1,1.08,1,0,0],thinking:[3,.94,1,2.6,.55],speaking:[2,1.08,1,0,.4]};
+var cur=LOOK.idle.slice(),pos=0,ang=0,t=0,last=0,lv=0,calm=matchMedia('(prefers-reduced-motion:reduce)');
+function frame(c,p,size,alpha){var i=Math.floor(p)%N,f=p%1;g.globalAlpha=alpha*(1-f);g.drawImage(fr[i],-size/2,-size/2,size,size);
+  g.globalCompositeOperation='lighter';g.globalAlpha=alpha*f;g.drawImage(fr[(i+1)%N],-size/2,-size/2,size,size)}
+function draw(now){requestAnimationFrame(draw);
+  if(last&&now-last<32)return;var dt=Math.min(.05,(now-(last||now))/1000);last=now;
+  if(got<N||document.hidden||!B.classList.contains('black')||!o.offsetWidth){g.clearRect(0,0,cv.width,cv.height);return}
+  var box=o.offsetWidth*1.8,w=Math.round(box*(devicePixelRatio||1));
+  if(cv.width!==w){cv.width=cv.height=w;cv.style.width=cv.style.height=box+'px'}
+  var c=B.classList,n=(c.contains('speak')||omode===2)?'speaking':omode===3?'thinking':(omode===1||c.contains('ai'))?'listening':'idle';
+  var to=LOOK[n],k=Math.min(1,dt*4);for(var j=0;j<5;j++)cur[j]+=(to[j]-cur[j])*k;
+  var move=calm.matches?0:1;t+=dt*move;pos=(pos+dt*12*cur[0]*move)%N;lv+=(olvlT-lv)*k;
+  ang=to[3]?ang+dt*cur[3]*move:ang+(Math.round(ang/(2*Math.PI))*2*Math.PI-ang)*k;
+  var beat=!move?0:n==='speaking'?.07*Math.sin(t*9)+.035*Math.sin(t*5.3):n==='listening'?.035*Math.sin(t*3):n==='thinking'?.015*Math.sin(t*5):.02*Math.sin(t*1.4);
+  var size=w/1.8*1.25*(cur[1]+beat+lv*.08);
+  g.clearRect(0,0,w,w);g.save();g.translate(w/2,w/2);g.rotate(ang);frame(g,pos,size,cur[2]);g.restore();
+  if(cur[4]>.02){g.save();g.translate(w/2,w/2);g.rotate(n==='thinking'?-ang*.7:0);g.globalCompositeOperation='lighter';g.globalAlpha=cur[4];
+    var z=size*(n==='speaking'?1.02+beat:.82);g.drawImage(fr[Math.floor(pos+N/2)%N],-z/2,-z/2,z,z);g.restore()}}
+requestAnimationFrame(draw)})();
+</script>
+</body></html>

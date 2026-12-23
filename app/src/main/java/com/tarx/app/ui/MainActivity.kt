@@ -37,6 +37,10 @@ class MainActivity : ComponentActivity() {
     val permsLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { bridge.emit("resume", JsonNull) }
     val ppnLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { u -> if (u != null) bridge.onPpn(u) }
     val exportLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { u -> if (u != null) bridge.onExport(u) }
+    private var fileCallback: android.webkit.ValueCallback<Array<android.net.Uri>>? = null
+    private val imageLauncher = registerForActivityResult(ActivityResultContracts.GetContent()) { u ->
+        fileCallback?.onReceiveValue(if (u != null) arrayOf(u) else null); fileCallback = null
+    }
     val importLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { u -> if (u != null) bridge.onImport(u) }
 
     private var consentT0 = 0L
@@ -59,13 +63,14 @@ class MainActivity : ComponentActivity() {
     }
 
     val customUi: File get() = File(getExternalFilesDir("ui"), "index.html")
-    val isDark: Boolean get() = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+    val isDark: Boolean get() = true
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
                 if (Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(true); setTurnScreenOn(true) }
                 else @Suppress("DEPRECATION") window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
                 super.onCreate(savedInstanceState)
+        window.attributes = window.attributes.apply { preferredRefreshRate = 120f }
         if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true)   // chrome://inspect to edit the UI live
         val bg = if (isDark) Color.parseColor("#050505") else Color.parseColor("#F6F3F4")
         window.decorView.setBackgroundColor(bg)
@@ -76,14 +81,26 @@ class MainActivity : ComponentActivity() {
         web = WebView(this).apply {
             settings.javaScriptEnabled = true; settings.domStorageEnabled = true; settings.allowFileAccess = true
             setBackgroundColor(bg); overScrollMode = WebView.OVER_SCROLL_NEVER
-            webViewClient = WebViewClient(); webChromeClient = WebChromeClient()
+            webViewClient = WebViewClient(); webChromeClient = object : WebChromeClient() {
+                override fun onShowFileChooser(view: WebView?, callback: android.webkit.ValueCallback<Array<android.net.Uri>>?, params: FileChooserParams?): Boolean {
+                    fileCallback?.onReceiveValue(null); fileCallback = callback
+                    imageLauncher.launch("image/*"); return true
+                }
+            }
         }
+        if (Build.VERSION.SDK_INT >= 35) web.requestedFrameRate = android.view.View.REQUESTED_FRAME_RATE_CATEGORY_HIGH
         bridge = WebBridge(this)
         web.addJavascriptInterface(bridge, "TarxNative")
-        setContentView(web)
-        ViewCompat.setOnApplyWindowInsetsListener(web) { v, i ->
+        // A WebView ignores its own padding for page content, so a frame around it holds the system-bar spacing.
+        val frame = android.widget.FrameLayout(this).apply { addView(web) }
+        setContentView(frame)
+        // ask for the panel's highest refresh rate at the current resolution
+        @Suppress("DEPRECATION") val screen = windowManager.defaultDisplay
+        screen.supportedModes.filter { it.physicalWidth == screen.mode.physicalWidth && it.physicalHeight == screen.mode.physicalHeight }
+            .maxByOrNull { it.refreshRate }?.let { best -> window.attributes = window.attributes.apply { preferredDisplayModeId = best.modeId } }
+        ViewCompat.setOnApplyWindowInsetsListener(frame) { v, i ->
             val b = i.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())
-            v.setPadding(b.left, b.top, b.right, b.bottom); i
+            v.setPadding(b.left, b.top, b.right, b.bottom); WindowInsetsCompat.CONSUMED
         }
         loadUi()
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -98,7 +115,7 @@ class MainActivity : ComponentActivity() {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch { app.controller.state.map { bridge.assistantJson(it) }.distinctUntilChanged().collect { bridge.emit("assistant", it) } }
                 // The window behind the page (status / navigation bar areas) follows the Tarx theme live, not the phone's dark mode.
-                launch { app.settings.prefs.map { pr -> runCatching { org.json.JSONObject(pr.widgets.ifBlank { "{}" }).let { it.optBoolean("appDark", it.optBoolean("bdark", false)) } }.getOrDefault(false) }.distinctUntilChanged().collect { applyChrome(it) } }
+                launch { app.settings.prefs.map { pr -> runCatching { org.json.JSONObject(pr.widgets.ifBlank { "{}" }).let { it.optBoolean("appDark", it.optBoolean("bdark", isDark)) } }.getOrDefault(isDark) }.distinctUntilChanged().collect { applyChrome(it) } }
                 launch { app.recorder.review.collect { pkg -> if (pkg != null) { bridge.emit("recording", bridge.recordingJson(pkg)); app.recorder.review.value = null } } }
                                 launch { app.live.active.collect { bridge.emit("live", kotlinx.serialization.json.JsonPrimitive(it)) } }
                 launch { com.tarx.app.assistant.Perf.json.collect { bridge.emit("perf", kotlinx.serialization.json.Json.parseToJsonElement(it)); kotlinx.coroutines.delay(250) } }
@@ -114,7 +131,7 @@ class MainActivity : ComponentActivity() {
 
     /** Paints everything behind the web page for the Tarx theme (black / white). */
     private fun applyChrome(dark: Boolean) {
-        val c = if (dark) Color.BLACK else Color.WHITE
+        val c = if (dark) Color.BLACK else Color.parseColor("#F7F7F8")
         window.decorView.setBackgroundColor(c)
         if (::web.isInitialized) web.setBackgroundColor(c)
         val ic = WindowCompat.getInsetsController(window, window.decorView)
@@ -126,7 +143,7 @@ class MainActivity : ComponentActivity() {
     private fun hideBars() {
         val c = WindowCompat.getInsetsController(window, window.decorView)
         c.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        c.hide(WindowInsetsCompat.Type.systemBars())
+        c.show(WindowInsetsCompat.Type.systemBars())
     }
     override fun onWindowFocusChanged(hasFocus: Boolean) { super.onWindowFocusChanged(hasFocus); if (hasFocus) hideBars() }
     override fun onResume() { super.onResume(); hideBars(); if (::bridge.isInitialized) bridge.emit("resume", JsonNull) }

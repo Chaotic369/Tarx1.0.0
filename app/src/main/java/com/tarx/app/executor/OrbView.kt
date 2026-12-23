@@ -1,95 +1,107 @@
 package com.tarx.app.executor
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
-import android.graphics.Path
-import android.graphics.RadialGradient
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.RectF
-import android.graphics.Shader
 import android.view.View
 import androidx.core.graphics.ColorUtils
-import kotlin.math.PI
-import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.min
 import kotlin.math.sin
 
 /**
- * Sculpted liquid-core orb with smooth orbital rings for the floating Live overlay:
- * morphs seamlessly between Idle, Listening, Working, and Speaking states.
+ * The floating Live orb: a seamless loop of rendered frames (assets/orb), so it looks exactly like the artwork.
+ * Idle, listening, speaking and working change its speed and size; voice level makes it swell.
  */
 class OrbView(ctx: Context) : View(ctx) {
+    private companion object {
+        const val SPILL = 1.3f   // the glow reaches past the view; parents don't clip it
+        @Volatile var frames: List<Bitmap>? = null
+        private var loading = false
+
+        /** Decodes once, off the main thread; every orb shares the result. */
+        @Synchronized fun load(ctx: Context) {
+            if (frames != null || loading) return
+            loading = true
+            val assets = ctx.applicationContext.assets
+            Thread {
+                frames = runCatching {
+                    assets.list("orb")!!.sorted().map { n -> assets.open("orb/$n").use { BitmapFactory.decodeStream(it)!!.apply { setHasMipMap(true) } } }
+                }.getOrNull()?.takeIf { it.isNotEmpty() }
+                synchronized(this) { loading = false }
+            }.start()
+        }
+    }
+
     var accent = 0xFF18181B.toInt()
-        set(v) {
-            if (field != v) {
-                field = v
-                postInvalidate()
-            }
-        }
-
+        set(v) { if (field != v) { field = v; recolor(); postInvalidate() } }
     var onLight = true
-        set(v) {
-            if (field != v) {
-                field = v
-                postInvalidate()
-            }
-        }
-
     var deepBlack = false
-        set(v) {
-            if (field != v) {
-                field = v
-                postInvalidate()
-            }
-        }
 
     /** 0 idle, 1 listening, 2 speaking, 3 working. */
     @Volatile var mode = 0
-        set(v) {
-            if (field != v) {
-                field = v
-                postInvalidate()
-            }
-        }
+        set(v) { if (field != v) { field = v; postInvalidate() } }
 
     @Volatile var liveActive = false
     @Volatile var strokeMul = 1f
     @Volatile private var level = 0f
+    private var swell = 0f   // the voice level, eased, so the orb breathes instead of jumping
     fun push(l: Float) { if (l > level) level = l.coerceIn(0f, 1f) }
 
-    private val still = false
-    private val darkInk = Color.parseColor("#111827")
-    private val lightInk = Color.parseColor("#F2F4F8")
-    private val corePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val auraPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val sheenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = Color.WHITE }
-    private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeCap = Paint.Cap.ROUND
-    }
-    private val idleTick = Runnable { if (isAttachedToWindow && visibility == VISIBLE) invalidate() }
-
-    private val segCount = 44
-    private val bx = FloatArray(segCount)
-    private val by = FloatArray(segCount)
-    private val blobPath = Path()
-    private val arcRect = RectF()
-    private val sheenRect = RectF(-7.2f, -3.7f, 7.2f, 3.7f)
-    private val gradStops = floatArrayOf(0f, 0.58f, 1f)
-    private val auraStops = floatArrayOf(0f, 1f)
-
-    private var lastInk = 0
-    private var lastActiveInk = 0
-    private var lastLight = true
-    private var lastAuraAlpha = -1
-
+    private val base = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val next = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.ADD) }
+    private val dst = RectF()
+    // Android 13+: the orb is computed per pixel on the GPU at full resolution, every display frame. Older phones use the frames.
+    private val shader: android.graphics.RuntimeShader? = if (android.os.Build.VERSION.SDK_INT >= 33) runCatching {
+        val src = ctx.assets.open("shader/orb.js").bufferedReader().use { it.readText() }.substringAfter('`').substringBeforeLast('`')
+        android.graphics.RuntimeShader("uniform float2 uC; uniform float uH; uniform float uT; uniform float uL;\n" + src +
+            "\nhalf4 main(float2 f){ return half4(orb((f-uC)/uH,uT,uL)); }")
+    }.onFailure { android.util.Log.e("OrbView", "shader", it) }.getOrNull() else null
+    private val live = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var flow = 0f
+    private val echo = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.ADD) }
+    private var spin = 0f
+    private var pos = 0f
+    private var speed = 1f
     private var t = 0f
     private var last = 0L
-    private var wL = 0f
-    private var wS = 0f
-    private var wW = 0f
+
+    init {
+        if (shader == null) load(ctx) else live.shader = shader
+        recolor()
+        if (android.os.Build.VERSION.SDK_INT >= 35) requestedFrameRate = View.REQUESTED_FRAME_RATE_CATEGORY_HIGH
+    }
+
+    /** The artwork is blue. A coloured accent turns its hue; black, white and grey accents keep the blue. */
+    private fun recolor() {
+        val hsl = FloatArray(3)
+        ColorUtils.colorToHSL(accent, hsl)
+        val filter = if (hsl[1] < 0.25f || hsl[2] < 0.15f || hsl[2] > 0.9f) null else {
+            val from = FloatArray(3).also { ColorUtils.colorToHSL(Color.rgb(30, 136, 255), it) }
+            ColorMatrixColorFilter(hueTurn(hsl[0] - from[0]))
+        }
+        base.colorFilter = filter; next.colorFilter = filter; echo.colorFilter = filter; live.colorFilter = filter
+    }
+
+    private fun hueTurn(deg: Float): ColorMatrix {
+        val a = Math.toRadians(deg.toDouble())
+        val c = kotlin.math.cos(a).toFloat(); val s = kotlin.math.sin(a).toFloat()
+        val r = 0.213f; val g = 0.715f; val b = 0.072f
+        return ColorMatrix(floatArrayOf(
+            r + c * (1 - r) - s * r, g - c * g - s * g, b - c * b + s * (1 - b), 0f, 0f,
+            r - c * r + s * 0.143f, g + c * (1 - g) + s * 0.140f, b - c * b - s * 0.283f, 0f, 0f,
+            r - c * r - s * (1 - r), g - c * g + s * g, b + c * (1 - b) + s * b, 0f, 0f,
+            0f, 0f, 0f, 1f, 0f,
+        ))
+    }
 
     override fun onDraw(c: Canvas) {
         val size = min(width, height).toFloat()
@@ -97,125 +109,65 @@ class OrbView(ctx: Context) : View(ctx) {
         val now = System.nanoTime()
         val dt = if (last == 0L) 0.016f else min(0.05f, (now - last) / 1_000_000_000f)
         last = now
-        if (!still) t += dt
+        t += dt
         level *= exp(-dt * 3.4f)
+        swell += (level - swell) * min(1f, dt * 6f)
 
-        val k = min(1f, dt * 3.0f)
-        wL += ((if (mode == 1) 1f else 0f) - wL) * k
-        wS += ((if (mode == 2) 1f else 0f) - wS) * k
-        wW += ((if (mode == 3) 1f else 0f) - wW) * k
-        val wI = (1f - wL - wS - wW).coerceAtLeast(0f)
-        val act = (wL + wS + wW).coerceIn(0f, 1f)
-
-        val baseInk = when {
-            onLight && deepBlack -> Color.BLACK
-            onLight -> darkInk
-            else -> lightInk
+        val gpu = shader
+        if (gpu != null && android.os.Build.VERSION.SDK_INT >= 33) {
+            speed += ((when (mode) { 1 -> 1.3f; 2 -> 1.7f; 3 -> 3f; else -> 0.7f }) - speed) * min(1f, dt * 3f)
+            flow = (flow + dt * speed) % 628.318f
+            val h = size * SPILL / 2f
+            gpu.setFloatUniform("uC", width / 2f, height / 2f)
+            gpu.setFloatUniform("uH", h)
+            gpu.setFloatUniform("uT", flow)
+            gpu.setFloatUniform("uL", swell)
+            c.drawRect(width / 2f - h, height / 2f - h, width / 2f + h, height / 2f + h, live)
+            if (isAttachedToWindow && visibility == VISIBLE) postInvalidateOnAnimation()
+            return
         }
-        val acLum = (Color.red(accent) * 299 + Color.green(accent) * 587 + Color.blue(accent) * 114) / 1000
-        val activeInk = if ((onLight && acLum > 155) || (!onLight && acLum < 85)) baseInk else accent
-        val ink = ColorUtils.blendARGB(baseInk, activeInk, act * (if (onLight && deepBlack) 0.45f else if (onLight) 0.72f else 0.48f))
+        val all = frames
+        if (all == null) { load(context); postInvalidateDelayed(50L); return }
 
-        val s = size / 100f
-        val cx = 50f + sin(t * 0.7f) * 1.0f
-        val cy = 50f + cos(t * 0.6f) * 1.0f
+        val target = when (mode) { 1 -> 1.2f; 2 -> 1.4f; 3 -> 3f; else -> 0.8f } + swell * 0.5f
+        speed += (target - speed) * min(1f, dt * 3f)
+        pos = (pos + dt * 12f * speed) % all.size   // the frames are 1/12 s apart
 
+        val pulse = when (mode) {
+            1 -> sin(t * 3.5f) * 0.03f
+            2 -> sin(t * 3.2f) * 0.01f
+            3 -> -0.04f + sin(t * 4.5f) * 0.015f
+            else -> sin(t * 1.4f) * 0.02f
+        }
+        val grow = 1f + swell * 0.035f + pulse
+        val half = size * SPILL * grow / 2f
+        dst.set(width / 2f - half, height / 2f - half, width / 2f + half, height / 2f + half)
+
+        // Blend neighbouring frames so the motion stays smooth at any speed.
+        val i = pos.toInt() % all.size
+        val f = ((pos - pos.toInt()) * 255).toInt()
+        // Working swirls the artwork; other states settle back upright.
+        spin = if (mode == 3) (spin + dt * 150f) % 360f else spin + ((if (spin > 180f) 360f else 0f) - spin) * min(1f, dt * 4f)
+        val layer = c.saveLayer(dst, null)
         c.save()
-        c.translate((width - size) / 2f, (height - size) / 2f)
-        c.scale(s, s)
-
-        // ambient halo
-        val auraAl = (((if (onLight) 0.10f else 0.16f) + act * 0.18f + level * 0.12f).coerceIn(0f, 0.55f) * 255).toInt()
-        if (activeInk != lastActiveInk || auraAl != lastAuraAlpha || onLight != lastLight) {
-            lastActiveInk = activeInk; lastAuraAlpha = auraAl
-            auraPaint.shader = RadialGradient(
-                50f, 50f, 48f,
-                intArrayOf(ColorUtils.setAlphaComponent(activeInk, auraAl), Color.TRANSPARENT),
-                auraStops, Shader.TileMode.CLAMP
-            )
-        }
-        c.drawCircle(cx, cy, 48f, auraPaint)
-
-        // orbital track & counter-rotating arcs
-        val rOrb = 38.5f + sin(t * 1.6f) * 0.8f + wS * 2.0f + wL * 1.2f + level * 3.0f
-        ringPaint.strokeWidth = 1.4f * strokeMul
-        ringPaint.color = ColorUtils.setAlphaComponent(ink, ((0.12f + act * 0.10f) * 255).toInt())
-        c.drawCircle(cx, cy, rOrb, ringPaint)
-
-        val sp1 = 34f + wL * 50f + wW * 140f + wS * 80f
-        val a1 = (t * sp1 - 52f) % 360f
-        val sw1 = 68f + act * 32f + wS * 26f
-        arcRect.set(cx - rOrb, cy - rOrb, cx + rOrb, cy + rOrb)
-        ringPaint.strokeWidth = 2.3f * strokeMul
-        ringPaint.color = ColorUtils.setAlphaComponent(activeInk, ((0.48f + act * 0.44f) * 255).toInt())
-        c.drawArc(arcRect, a1, sw1, false, ringPaint)
-
-        val rIn = rOrb - 4.8f
-        val a2 = (-t * sp1 * 0.72f + 125f) % 360f
-        val sw2 = 42f + act * 26f
-        arcRect.set(cx - rIn, cy - rIn, cx + rIn, cy + rIn)
-        ringPaint.strokeWidth = 1.5f * strokeMul
-        ringPaint.color = ColorUtils.setAlphaComponent(ink, ((0.24f + act * 0.30f) * 255).toInt())
-        c.drawArc(arcRect, a2, sw2, false, ringPaint)
-
-        // sculpted organic liquid core
-        val baseR = 26.2f + sin(t * 1.4f) * 0.75f * wI + wL * (1.3f + level * 3.0f) + wS * (1.9f + sin(t * 6.6f) * 1.2f + level * 3.2f)
-        val twoPi = (2.0 * PI).toFloat()
-        for (i in 0 until segCount) {
-            val a = (i.toFloat() / segCount) * twoPi
-            val dI = sin(a * 2f + t * 1.1f) * 0.9f + cos(a * 3f - t * 0.85f) * 0.55f
-            val dL = sin(a * 3f - t * 3.6f) * (2.0f + level * 2.6f) + cos(a * 2f + t * 2.4f) * 1.2f
-            val dW = sin(a * 4f - t * 4.4f) * 2.5f + cos(a * 2f + t * 3.1f) * 1.3f
-            val dS = sin(a * 3f + t * 5.0f) * (3.0f + level * 2.8f) + cos(a * 5f - t * 3.6f) * 1.5f
-            val r = baseR + dI * wI + dL * wL + dW * wW + dS * wS
-            bx[i] = cx + cos(a) * r
-            by[i] = cy + sin(a) * r
-        }
-        blobPath.reset()
-        blobPath.moveTo((bx[segCount - 1] + bx[0]) * 0.5f, (by[segCount - 1] + by[0]) * 0.5f)
-        for (i in 0 until segCount) {
-            val j = (i + 1) % segCount
-            blobPath.quadTo(bx[i], by[i], (bx[i] + bx[j]) * 0.5f, (by[i] + by[j]) * 0.5f)
-        }
-        blobPath.close()
-
-        if (ink != lastInk || onLight != lastLight) {
-            lastInk = ink; lastLight = onLight
-            val c0 = when {
-                onLight && deepBlack -> ColorUtils.blendARGB(ink, Color.parseColor("#282C34"), 0.24f)
-                onLight -> ColorUtils.blendARGB(ink, Color.WHITE, 0.22f)
-                else -> Color.WHITE
-            }
-            val c2 = if (onLight) ColorUtils.blendARGB(ink, Color.BLACK, 0.25f) else ColorUtils.blendARGB(ink, Color.parseColor("#2A2E38"), 0.28f)
-            corePaint.shader = RadialGradient(42f, 41f, 36f, intArrayOf(c0, ink, c2), gradStops, Shader.TileMode.CLAMP)
-        }
-        c.drawPath(blobPath, corePaint)
-
-        // glossy top-left sheen
-        c.save()
-        c.translate(cx - 7.8f, cy - 8.4f)
-        c.rotate(-33f)
-        sheenPaint.alpha = ((when {
-            onLight && deepBlack -> 0.06f
-            onLight -> 0.22f + act * 0.14f
-            else -> 0.48f
-        }) * 255).toInt()
-        c.drawOval(sheenRect, sheenPaint)
+        c.rotate(spin, width / 2f, height / 2f)
+        base.alpha = 255 - f
+        c.drawBitmap(all[i], null, dst, base)
+        next.alpha = f
+        c.drawBitmap(all[(i + 1) % all.size], null, dst, next)
         c.restore()
-
-        c.restore()
-        if (!still && isAttachedToWindow && visibility == VISIBLE) {
-            removeCallbacks(idleTick)
-            if (mode == 0 && level < 0.01f && wL < 0.02f && wS < 0.02f && wW < 0.02f) {
-                postDelayed(idleTick, 33L)
-            } else {
-                postInvalidateOnAnimation()
-            }
+        if (mode == 2 || mode == 3) {   // a second copy of the animation, half a loop behind
+            c.save()
+            c.rotate(if (mode == 3) -spin * 0.7f else 0f, width / 2f, height / 2f)
+            if (mode == 3) c.scale(0.82f, 0.82f, width / 2f, height / 2f)
+            echo.alpha = if (mode == 3) 140 else 100
+            c.drawBitmap(all[(i + all.size / 2) % all.size], null, dst, echo)
+            c.restore()
         }
-    }
+        c.restoreToCount(layer)
 
-    override fun onDetachedFromWindow() {
-        removeCallbacks(idleTick)
-        super.onDetachedFromWindow()
+        if (isAttachedToWindow && visibility == VISIBLE) {
+            postInvalidateOnAnimation()   // every display frame
+        }
     }
 }

@@ -161,7 +161,7 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
         live.scope.launch {
             val prefs = app.settings.prefsNow()
             speakOn = prefs.localSpeak
-            offlineOnly = prefs.localOffline
+            offlineOnly = true   // Local mode never calls Gemini
             model = prefs.model
             history.clear()
             localHistory.clear()
@@ -179,7 +179,7 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
             system = live.systemText(EXTRA)
             tools = live.declarations()
             if (speakOn) initTts(prefs.voiceOutput)
-            if (offlineOnly || app.settings.geminiKey().isNullOrBlank()) startLocalLlmInit(token)
+            startLocalLlmInit(token)
 
             Log.i(TAG, "Auto-started Tarx fast local mode (offlineOnly=$offlineOnly, sttTier=$sttTier)")
             live.onLocalReady(token)
@@ -466,7 +466,7 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
     }
 
     private fun earPartial(text: String) {
-        if (!active || !ready || !wantMic) return
+        if (!active || !ready || !wantMic || live.standby) return
         val cleaned = earClean(text) ?: return
         val inBlackout = com.tarx.app.executor.BlackoutOverlay.black
         val isStop = STOP.matches(cleaned)
@@ -491,6 +491,7 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
     private fun earEnd(text: String) {
         if (!active || !ready) return
         val cleaned = earClean(text) ?: run { live.instant.engine.reset(); return }
+        if (live.standby && Standby.wakeRest(cleaned) == null && Standby.command(cleaned) != Standby.Cmd.END) { live.instant.engine.reset(); return }
         val inBlackout = com.tarx.app.executor.BlackoutOverlay.black
         val gatePassed = inBlackout || !app.latestPrefs.tarxFirst || TarxGate.strip(cleaned) != null || live.windowOpen()
         val r = if (gatePassed) live.instant.engine.end(TarxGate.strip(cleaned)?.takeIf { it.isNotBlank() } ?: cleaned) else { live.instant.engine.reset(); Ended(0, "") }
@@ -601,6 +602,11 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
                                 if (active && wantMic) scheduleListen(40L)
                                 return
                             }
+                            if (live.standby && Standby.wakeRest(stripped) == null && Standby.command(stripped) != Standby.Cmd.END) {
+                                live.instant.engine.reset()
+                                if (active && wantMic) scheduleListen(40L)
+                                return
+                            }
                             Log.i(TAG, com.tarx.app.data.Redact.text(if (stripped != rawNorm) "STT heard: $stripped (from '$text')" else "STT heard: $text"))
                             // Instant mode: whatever the stream already ran is done; only the words it did not take go on to the normal path.
                             val toHandle = if (instantOn()) {
@@ -633,7 +639,7 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
                         }
 
                         override fun onPartialResults(partialResults: Bundle?) {
-                            if (!active || !ready || partialHandled) return
+                            if (!active || !ready || partialHandled || live.standby) return
                             val text = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                                 ?.firstOrNull()?.trim().orEmpty()
                             if (text.isEmpty()) return
@@ -1296,6 +1302,7 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
     // ---------------------------------------------------------------- Smart local intelligence helpers
     private fun tryLocalMath(norm: String): String? {
         val df = DecimalFormat("#.####")
+        Maths.eval(norm)?.let { return "That's ${df.format(it)}." }
         MATH_PCT_RX.matchEntire(norm)?.let { m ->
             val p = m.groupValues[1].toDoubleOrNull() ?: return null
             val b = m.groupValues[2].toDoubleOrNull() ?: return null
@@ -1418,6 +1425,7 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
 
     private var heard = ""
     private var lastDone = ""
+    private var lastCommand: String? = null
     private val TAP_RX = Regex("(?:tap|click|press)(?: on)? (.+)")
     private val URL_RX = Regex("(?:open|go to|visit) ((?:[a-z0-9-]+\\.)+[a-z]{2,}(?:/\\S*)?)")
     private val READ_RX = Regex("read(?: the| my| this)? (?:screen|page)")
@@ -1615,6 +1623,16 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
         if (!active || mySeq != turnSeq) return
         var text = rawText.trim()
         val inBlackout = com.tarx.app.executor.BlackoutOverlay.black
+        if (typed) live.wake()
+        else {
+            if (live.standbyCommand(text)) { scheduleListen(30L); return }
+            if (live.standby) {
+                val rest = Standby.wakeRest(text) ?: run { scheduleListen(30L); return }
+                live.wake()
+                if (rest.isEmpty()) { say("Yes?"); return }
+                text = rest
+            }
+        }
         if (!typed && app.latestPrefs.tarxFirst && !inBlackout && !STOP.matches(text)) {
             val rest = TarxGate.strip(text)
             if (rest == null) {
@@ -1637,13 +1655,31 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
         // Saying "Tarx" (or tars / tarz) opens a 40 s window, and every sentence inside it opens a fresh 40 s, so you can keep talking without the name. A running task holds it open too (Live.windowOpen).
         live.askedAt = System.currentTimeMillis()
         if (STOP.matches(text)) {
+            com.tarx.app.executor.LiveTouch.release()
             stopSpeaking()
             live.addEntry("info", "Stopped")
             app.overlay.setLiveMode(OverlayManager.ORB_LISTENING)
             scheduleListen(120L)
             return
         }
+        // The user's code of conduct comes first: taught words become their command, then "never" rules are checked.
+        val conduct = app.settings.userRulesCache.ifEmpty { app.latestPrefs.userRules }
+        // Teaching a rule is saved at once, so a chain such as "... and then ..." is not run while being taught.
+        if (RuleGuard.compile(text) != null) { app.settings.addUserRule(text); confirmQuietly("Saved: $text"); return }
+        text = RuleGuard.expand(conduct, text) ?: text
+        // "phir se" / "again" runs the previous command once more.
+        if (Regex("phir se|dobara|again|do it again|repeat that").matches(text.lowercase().trimEnd('.', '!'))) text = lastCommand ?: text
+        else lastCommand = text
+        if (!Regex("^(forget|remember|never|don'?t|do not|when|whenever|if|jab|agar|delete|remove|list) ").containsMatchIn(text.lowercase())) {
+            RuleGuard.blocked(conduct, text)?.let { say("Your rule says: $it", false); scheduleListen(120L); return }
+        }
 
+        if (com.tarx.app.executor.LiveTouch.accepts(text)) {
+            com.tarx.app.executor.TarxAccessibilityService.instance?.let { svc ->
+                if (!com.tarx.app.executor.LiveTouch.run(svc, text)) say("Touch nahi ho paya", false)
+                scheduleListen(30L); return
+            }
+        }
         val norm = rescueFastCommand(normalizeCmd(text))
         heard = norm
         // "When I say X" rules run on the phone in Local mode too.
@@ -1673,7 +1709,7 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
         else FileVoice.parseDirect(text)?.let { if (tryFileVoice(text, mySeq, it)) return }   // plain file commands with the sheet closed: on the phone, no cloud round trip
 
         // 0. Instant Live mode switching & Tarx app settings control
-        if (app.latestPrefs.localOffline || app.settings.geminiKey().isNullOrBlank()) {
+        run {
             if (tryMessageCommand(text)) return
             if (tryWorkflow(text, mySeq)) return
         }
@@ -1758,7 +1794,7 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
 
         // 5. Brain routing: pure offline MediaPipe model.task vs Gemini text+tools with automatic local fallback
         val prefsNow = app.settings.prefsNow()
-        offlineOnly = prefsNow.localOffline
+        offlineOnly = true
         val hasGeminiKey = !app.settings.geminiKey().isNullOrBlank()
         val intent = matchLocalIntent(norm)
 

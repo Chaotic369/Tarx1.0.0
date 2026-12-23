@@ -573,16 +573,7 @@ object BlackoutOverlay {
                 if (black) runWeb("setSolo(false);setLayer('hud',true)")
                 "Showing clock"
             }
-            "blackout_white", "white_mode" -> {
-                scope.launch {
-                    val repo = TarxApp.get(s).settings
-                    val cur = runCatching { JSONObject(repo.prefsNow().widgets.ifBlank { "{}" }) }.getOrDefault(JSONObject())
-                    cur.put("bdark", false)
-                    repo.setWidgets(cur.toString())
-                }
-                if (black) runWeb("setTheme(false)")
-                "Blackout mode set to white"
-            }
+            "blackout_white", "white_mode" -> "Tarx is dark only now"
             "blackout_black", "dark_mode" -> {
                 scope.launch {
                     val repo = TarxApp.get(s).settings
@@ -817,7 +808,7 @@ object BlackoutOverlay {
     private fun initialDimColor(s: Context): Int {
         val o = runCatching { JSONObject(TarxApp.get(s).latestPrefs.widgets) }.getOrNull()
         val dim = (o?.optInt("dim", 100) ?: 100).coerceIn(40, 100)
-        val dark = o?.optBoolean("bdark", false) ?: false
+        val dark = true
         val a = dim * 255 / 100
         return if (dark) Color.argb(a, 0, 0, 0) else Color.argb(a, 0xF5, 0xF6, 0xF8)
     }

@@ -26,7 +26,7 @@ object Perf {
     private const val SOLO = 3
     private const val KEEP = 120
 
-    @Volatile var enabled = true
+    @Volatile var enabled = false
         private set
 
     /** JSON array [{at, t, ok}] of the latest lines; MainActivity forwards it to the chat page. */
@@ -41,7 +41,7 @@ object Perf {
     private val main by lazy { Handler(Looper.getMainLooper()) }
 
     fun init(ctx: Context) {
-        enabled = ctx.getSharedPreferences("tarx_perf", Context.MODE_PRIVATE).getBoolean("on", true)
+        enabled = ctx.getSharedPreferences("tarx_perf", Context.MODE_PRIVATE).getBoolean("on", false)
     }
 
     fun setEnabled(ctx: Context, on: Boolean) {

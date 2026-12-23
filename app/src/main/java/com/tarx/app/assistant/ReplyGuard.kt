@@ -56,7 +56,13 @@ object ReplyGuard {
     /** A refusal said out loud before any tool was tried in this request. */
     @Volatile private var refuseNudges = 0
     private val REFUSAL = Regex("""(?i)\b(?:cannot|can'?t|unable to|not able to|no permission|don'?t have (?:the )?permission|do not have (?:the )?permission|permission (?:nahi|nhi)|system restrictions?|security (?:restrictions?|boundar\w+|reasons?)|nahi kar (?:sakta|paunga|pa raha|sakte)|nahim kara (?:sakata|pa raha))\b""")
-    fun refusedUntried(reply: String): Boolean = actionCount() == 0 && REFUSAL.containsMatchIn(reply)
+    fun refusedUntried(reply: String): Boolean = (actionCount() == 0 || blind) && REFUSAL.containsMatchIn(reply)
+
+    /** A screenshot failed and nothing has been tried on the accessibility list since. */
+    @Volatile private var blind = false
+    fun screenshotOnlyTried(): Boolean = blind
+    private val TREE_TOOLS = setOf("tap_node", "tap_element", "type_text", "scroll", "drag_node")
+    @Synchronized fun tried(tool: String) { if (tool in TREE_TOOLS) blind = false }
     @Synchronized fun mayNudgeRefusal(): Boolean = if (refuseNudges >= 2) false else { refuseNudges++; true }
 
     /** True when the user asked Tarx to look/check, and no fresh read_screen/look_screen has happened since that request (or since its last action). */
@@ -86,6 +92,7 @@ object ReplyGuard {
 
     @Synchronized fun record(text: String) {
         if (text.isBlank()) return
+        if ("SCREENSHOT UNAVAILABLE" in text) blind = true
         lastBad = Outcome.bad(text) || text.trimStart().startsWith("Skipped")
         if (lastBad) unverifiedBad = true
         evidence.append(text).append('\n')
@@ -93,7 +100,7 @@ object ReplyGuard {
     }
 
     /** The user spoke again: a new request starts with no evidence. */
-    @Synchronized fun reset() { evidence.setLength(0); corrections = 0; kept = 0; teachNudges = 0; refuseNudges = 0; lookCount = 0; lookNudges = 0; lastBad = false; unverifiedBad = false; actions = 0; lookedSince = true; RetryBudget.reset() }
+    @Synchronized fun reset() { evidence.setLength(0); corrections = 0; kept = 0; teachNudges = 0; refuseNudges = 0; blind = false; lookCount = 0; lookNudges = 0; lastBad = false; unverifiedBad = false; actions = 0; lookedSince = true; RetryBudget.reset(); Decide.newRequest() }
 
     @Synchronized fun evidence(): String = evidence.toString()
 

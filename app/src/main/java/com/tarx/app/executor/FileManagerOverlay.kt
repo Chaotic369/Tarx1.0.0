@@ -3,19 +3,27 @@ package com.tarx.app.executor
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.PixelFormat
+import android.media.ThumbnailUtils
+import android.os.Build
 import android.os.FileObserver
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.util.Size
 import android.view.KeyEvent
 import android.view.WindowManager
 import android.webkit.JavascriptInterface
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import com.tarx.app.TarxApp
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -142,8 +150,14 @@ object FileManagerOverlay {
         v.setBackgroundColor(0)
         v.isFocusableInTouchMode = true
         v.addJavascriptInterface(Bridge(c.applicationContext), "N")
-        v.webViewClient = object : WebViewClient() {}
-        v.setOnKeyListener { _, code, e -> if (code == KeyEvent.KEYCODE_BACK && e.action == KeyEvent.ACTION_UP) { hide(); true } else false }
+        v.webViewClient = object : WebViewClient() {
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
+                if (request.url.host == THUMB_HOST) thumbnail(c.applicationContext, request.url.path.orEmpty(), request.url.getQueryParameter("s")?.toIntOrNull() ?: 144) else null
+        }
+        // Back goes one step at a time (menu, editor, selection, folder); the page asks to close at the top. Before the page is ready it just closes.
+        v.setOnKeyListener { _, code, e ->
+            if (code == KeyEvent.KEYCODE_BACK && e.action == KeyEvent.ACTION_UP) { if (ready) v.evaluateJavascript("fm.back()", null) else hide(); true } else false
+        }
         val p = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT, type,
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED, PixelFormat.TRANSLUCENT
@@ -154,6 +168,23 @@ object FileManagerOverlay {
         v.requestFocus()
         true
     } == true
+
+    private const val THUMB_HOST = "thumb.invalid"
+
+    /** A small picture for a photo or video row (Android 10+). Answers on the WebView's own loader thread; empty = the page keeps the icon. */
+    private fun thumbnail(c: Context, path: String, side: Int): WebResourceResponse {
+        val bytes = runCatching {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return@runCatching ByteArray(0)
+            val f = FileTools.ops(c).at(path)   // refuses anything outside the phone storage
+            val size = side.coerceIn(64, 384).let { Size(it, it) }
+            val bmp = if (FileTools.mime(f).startsWith("video/")) ThumbnailUtils.createVideoThumbnail(f, size, null) else ThumbnailUtils.createImageThumbnail(f, size, null)
+            val out = ByteArrayOutputStream()
+            bmp.compress(Bitmap.CompressFormat.JPEG, 80, out)
+            bmp.recycle()
+            out.toByteArray()
+        }.getOrDefault(ByteArray(0))
+        return WebResourceResponse("image/jpeg", null, ByteArrayInputStream(bytes))
+    }
 
     /** The page calls this once it has loaded: send the look and the first folder, then everything that happened meanwhile. */
     private fun pageReady(c: Context) = main.post {

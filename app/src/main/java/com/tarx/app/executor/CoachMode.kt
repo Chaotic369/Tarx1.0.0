@@ -62,6 +62,7 @@ object CoachMode {
         scope.launch {
             val topic = due.joinToString("; ") { it.topic.ifBlank { "how their day is going" } }
             val line = try {
+                check(TarxApp.get(s).latestPrefs.liveEngine != "local")   // no Gemini in local mode
                 withTimeout(20_000) {
                     CoachRules.clean(TarxApp.get(s).gemini.say(TarxApp.get(s).latestPrefs.model, CoachRules.system(CoachRules.Tone.HELPFUL),
                         "They asked you to check on them now. About: $topic\nIgnore that they unlocked anything; this is the check-in they requested. Ask them about it."))
@@ -158,8 +159,9 @@ object CoachMode {
             val app = TarxApp.get(s)
             p.edit().putLong("last", now).apply()   // also spaces out failed attempts
             val line = try {
+                check(TarxApp.get(s).latestPrefs.liveEngine != "local")   // no Gemini in local mode
                 withTimeout(20_000) {
-                    CoachRules.clean(app.gemini.say(app.latestPrefs.model, CoachRules.system(tone),
+                    CoachRules.clean(TarxApp.get(s).gemini.say(TarxApp.get(s).latestPrefs.model, CoachRules.system(tone),
                         CoachRules.user(SimpleDateFormat("EEEE h:mm a", Locale.US).format(Date()), pending, done, earlier) +
                             "\nYour notebook on them:\n" + runCatching { com.tarx.app.assistant.AlfredStore.summary(com.tarx.app.assistant.AlfredStore.load(s.filesDir), java.time.LocalDate.now()) }.getOrDefault("")))
                 }

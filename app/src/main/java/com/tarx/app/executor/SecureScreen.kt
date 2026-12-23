@@ -23,6 +23,26 @@ object SecureScreen {
         return counts.values.max() >= pixels.size * SAME
     }
 
+    /** Flat AND black in the middle: what a blocked screenshot looks like. A white or coloured flat page is just an empty page. */
+    fun blocked(uniform: Boolean, centre: Int): Boolean = uniform && (centre and 0x00F0F0F0) == 0
+
+    private val PIN = Regex("(?i)upi pin|enter.{0,12}\\bpin\\b|\\bmpin\\b")
+    private val POSTAL_PIN = Regex("(?i)\\bpin[\\s-]*code\\b")
+    private val ADDRESS = Regex("(?i)\\b(?:address|city|state|district|pincode|delivery|deliver|postal|locality|landmark)\\b")
+
+    /**
+     * True when the screen text asks for a secret PIN. "Enter PIN code" on an address form is a postal code, not a secret.
+     * Password fields are checked separately by the caller and always count.
+     */
+    fun asksPin(texts: List<String>): Boolean {
+        val address = texts.any { ADDRESS.containsMatchIn(it) }
+        return texts.any { t -> PIN.containsMatchIn(if (address) t.replace(POSTAL_PIN, "postcode") else t) }
+    }
+
+    /** Added to a blocked-screen result: the order to follow before the user is asked to do the step. */
+    const val TREE_FIRST = "Keep going with the numbered screen list: use tap_node or type_text. If the target is not listed, " +
+        "scroll and call read_screen again, up and down, before giving up. Only then say: $HAND_OVER"
+
     /** The ONE visible element with exactly this id, else exactly this text / description. Null when none or several. */
     fun find(root: UiNode, t: Target, screen: Pair<Int, Int>): UiNode? {
         val (w, h) = screen

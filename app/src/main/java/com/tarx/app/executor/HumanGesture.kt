@@ -55,7 +55,7 @@ object HumanGesture {
      */
     const val SLICES = 3
     /** Gestures up to this long are one unbroken stroke per finger. */
-    const val ONE_STROKE_MAX_MS = 260L
+    const val ONE_STROKE_MAX_MS = 160L
     fun sliceCount(totalMs: Long) = if (totalMs <= ONE_STROKE_MAX_MS) 1 else SLICES
     /** Points per slice and finger (start, middle, end) so the arc survives inside a slice. */
     private const val PTS = 3
@@ -106,6 +106,16 @@ object HumanGesture {
             return listOf(a, b)
         }
         return slices(::at, 2, totalMs)
+    }
+
+    /** A thumb flick: slow off the mark, fastest at release, so lists still fling. */
+    fun flick(x1: Float, y1: Float, x2: Float, y2: Float, totalMs: Long): List<Frame> {
+        fun at(p: Float): Pair<Float, Float> {
+            val bow = (0.015 * sin(Math.PI * p)).toFloat()
+            return (x1 + (x2 - x1) * p - (y2 - y1) * bow) to (y1 + (y2 - y1) * p + (x2 - x1) * bow)
+        }
+        val cuts = floatArrayOf(0f, 0.18f, 0.52f, 1f)
+        return (0..2).map { k -> Frame(max(1L, totalMs / 3), listOf(listOf(at(cuts[k]), at((cuts[k] + cuts[k + 1]) / 2), at(cuts[k + 1])))) }
     }
 
     /** A drag through [pts] (first = start, last = end, waypoints kept exactly), eased along its length; a lone 2-point drag also bows a little. */

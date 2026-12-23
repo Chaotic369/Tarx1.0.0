@@ -30,6 +30,49 @@ object RuleGuard {
         Regex("""^jab (?:main|mai) (.+?) (?:bolu|bolun|boloon|kahu|kahun) (?:to |toh )?(.+?) (?:kholo|khol do)[.!]?${"$"}""", RegexOption.IGNORE_CASE),
     )
 
+    /** "When I say X, <any command>": the user's own words for anything Tarx can already do. */
+    private val TEACH = listOf(
+        Regex("""^(?:when(?:ever)?|if) i say (.+?)(?:\s*,\s*| then | do |\s+(?=(?:open|launch|turn|switch|play|pause|call|send|close|set|show|start|take|go|search|read|mute|lock)\b))(?:then )?(.+)$""", RegexOption.IGNORE_CASE),
+        Regex("""^(?:jab|agar) (?:main|mai) (.+?) (?:bolu|bolun|boloon|kahu|kahun) (?:to |toh )(.+)$""", RegexOption.IGNORE_CASE),
+    )
+
+    private fun teachPhrase(s: String) = TEACH.firstNotNullOfOrNull { it.find(s.trim()) }?.let { plain(it.groupValues[1]) }
+
+    private const val SLOT = "something"
+    private val CHAIN = Regex("\\s+(?:and then|then|aur phir|phir)\\s+")
+
+    /** The command for the user's taught words, also inside "X and then Y"; null when nothing taught matches. */
+    fun expand(rules: List<String>, said: String): String? {
+        one(rules, said)?.let { return it }
+        val parts = said.split(CHAIN)
+        if (parts.size < 2) return null
+        val out = parts.map { one(rules, it) }
+        if (out.all { it == null }) return null
+        return parts.indices.joinToString(" and then ") { out[it] ?: parts[it] }
+    }
+
+    /** Exact words first, then a phrase with a "something" blank, then a one-letter mishearing. Newest wins. */
+    private fun one(rules: List<String>, said: String): String? {
+        val s = plain(said).removePrefix("please ").removePrefix("tarx ")
+        val taught = rules.asReversed().filter { it.startsWith("SAY ") && " => " in it }
+            .map { plain(it.substring(4).substringBefore(" => ")) to it.substringAfter(" => ") }
+        taught.firstOrNull { it.first == s }?.let { return it.second }
+        for ((p, cmd) in taught) {
+            if (SLOT !in p) continue
+            val m = Regex(p.split(SLOT).joinToString("(.+)") { Regex.escape(it) }).matchEntire(s) ?: continue
+            return cmd.replace(SLOT, m.groupValues[1].trim(), ignoreCase = true)
+        }
+        return taught.firstOrNull { it.first.length >= 8 && SLOT !in it.first && oneSlip(it.first, s) }?.second
+    }
+
+    private fun oneSlip(a: String, b: String): Boolean {
+        if (kotlin.math.abs(a.length - b.length) > 1 || a.filter(Char::isDigit) != b.filter(Char::isDigit)) return false
+        val i = a.commonPrefixWith(b).length
+        var j = 0
+        while (j < minOf(a.length, b.length) - i && a[a.length - 1 - j] == b[b.length - 1 - j]) j++
+        return maxOf(a.length, b.length) - i - j <= 1
+    }
+
     /** Turns a spoken sentence into the exact form the phone runs by itself (ON ... / WHEN ...), or null when it cannot. */
     fun compile(rule: String): String? {
         val r = rule.trim().replace(Regex("\\s+"), " ")
@@ -51,8 +94,16 @@ object RuleGuard {
             val phrase = g[1].trim()
             val app = g[2].replace(Regex("[\"\\\\]"), "").trim()
             // Only a plain "open this app": anything longer stays a text rule for the model.
-            if (!neverOk(phrase) || Regex("(?i)\\b(and|then|instead|in)\\b").containsMatchIn(app)) return null
+            if ("something" in phrase.lowercase()) break
+            if (!neverOk(phrase) || Regex("(?i)\\b(and|then|instead|in)\\b").containsMatchIn(app)) break
             return "WHEN $phrase => " + """[{"tool":"launch_app","args":{"appName":"$app"}}]"""
+        }
+        for (rx in TEACH) {
+            val g = rx.find(r)?.groupValues ?: continue
+            val phrase = g[1].trim()
+            val command = g[2].trim().trimEnd('.', '!')
+            if (plain(phrase).length < 3 || plain(phrase) in PROTECTED || command.isEmpty()) return null
+            return "SAY $phrase => $command"
         }
         return null
     }
@@ -93,6 +144,8 @@ object RuleGuard {
 
     /** True when [a] and [b] say nearly the same thing, so a new rule should replace the old one instead of piling up. */
     fun similar(a: String, b: String): Boolean {
+        val pa = teachPhrase(a); val pb = teachPhrase(b)
+        if (pa != null && pb != null && pa != pb) return false
         fun w(s: String) = plain(s).split(" ").filter { it.length > 2 }.toSet()
         val x = w(a); val y = w(b)
         if (x.isEmpty() || y.isEmpty()) return false
@@ -154,7 +207,7 @@ object RuleGuard {
     /** True when a rule says to close the keyboard whenever it opens. */
     fun closeKeyboard(rules: List<String>): Boolean = rules.any {
         val r = it.lowercase()
-        !r.startsWith("when ") && !r.startsWith("on ") && KEYBOARD.containsMatchIn(r) && !Regex("never|don'?t|do not").containsMatchIn(r)
+        !r.startsWith("when ") && !r.startsWith("on ") && !r.startsWith("say ") && KEYBOARD.containsMatchIn(r) && !Regex("never|don'?t|do not").containsMatchIn(r)
     }
 
     /** A package name the user chose for YouTube, [NOT_CHROME], or null when no rule says anything. */
@@ -206,6 +259,7 @@ object RuleGuard {
             r.startsWith("WHEN ") && " => " in r -> Verdict(true, "the phone runs it by itself as soon as you say that")
             r.startsWith("NEVER ") && neverOk(r.substring(6)) -> Verdict(true, "the phone blocks any action that contains it")
             askBeforeCall(listOf(r)) -> Verdict(true, "the phone refuses to dial until you say yes")
+            compile(r)?.startsWith("SAY ") == true -> Verdict(true, "saying those words runs that command")
             compile(r) != null -> Verdict(true, "the phone does it by itself whenever that text is on the screen")
             ZOOM_AFTER.containsMatchIn(r) -> Verdict(true, "the phone checks the page zoom after that step")
             SPEAK_RULE.containsMatchIn(r) || QUIET_RX.containsMatchIn(r.lowercase()) -> Verdict(true, "the phone keeps quiet or speaks as the rule says")
@@ -224,6 +278,8 @@ object RuleGuard {
      * "never open X in Chrome"). The newer rule replaces the older one, so two opposite rules never both stay in force.
      */
     fun contradicts(a: String, b: String): Boolean {
+        val pa = teachPhrase(a); val pb = teachPhrase(b)
+        if (pa != null && pb != null && pa != pb) return false
         if (NEGATIVE.containsMatchIn(a) == NEGATIVE.containsMatchIn(b)) return false
         fun w(s: String) = plain(s).split(" ").filter { it.length > 2 && it !in POLARITY }.toSet()
         val x = w(a); val y = w(b)

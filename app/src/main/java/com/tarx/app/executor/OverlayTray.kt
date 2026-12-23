@@ -1,0 +1,175 @@
+package com.tarx.app.executor
+
+import android.app.KeyguardManager
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.view.Gravity
+import android.view.View
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import androidx.core.graphics.ColorUtils
+import com.tarx.app.TarxApp
+
+/** The controls that open under the orb on a tap: mic, type, stop, quick asks, chat history. */
+class OverlayTray(
+    c: Context,
+    private val onType: () -> Unit,
+    private val onHideText: () -> Unit,
+    private val onEnd: () -> Unit,
+) : LinearLayout(c) {
+    private val app get() = TarxApp.get(context)
+    private val icons = ArrayList<SvgIconView>()
+    private val labels = ArrayList<TextView>()
+    private val tiles = ArrayList<View>()
+    private var ink = Color.WHITE
+    private val divider = View(c)
+    private val status = TextView(c).apply { textSize = 12f; typeface = uiFont(c, medium = true); gravity = Gravity.CENTER; setPadding(dp(6), dp(8), dp(6), dp(2)) }
+    private val history = LinearLayout(c).apply { orientation = VERTICAL }
+    private val historyScroll = ScrollView(c).apply { addView(history); visibility = GONE }
+    private var shown = ""
+    private lateinit var micIcon: SvgIconView
+    private lateinit var micLabel: TextView
+
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    private companion object {
+        const val MIC = "M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z M5.5 11.5a6.5 6.5 0 0 0 13 0 M12 18v3"
+        const val MIC_OFF = "$MIC M4 4L20 20"
+        const val KEYBOARD = "M4 6h16a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 20 18H4a1.5 1.5 0 0 1-1.5-1.5v-9A1.5 1.5 0 0 1 4 6z M6 10h0.1 M10 10h0.1 M14 10h0.1 M18 10h0.1 M8 14h8"
+        const val STOP = "M7 6h10a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1z"
+        const val CAPTIONS = "M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z M7 11h4 M14 11h3 M7 15h10"
+        const val POWER = "M12 3v8 M6.5 6.5a8 8 0 1 0 11 0"
+        const val EYE = "M2.5 12s3.500-6 9.500-6 9.500 6 9.500 6-3.500 6-9.500 6-9.500-6-9.500-6z M12 9.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5z"
+        const val LINES = "M5 7h14 M5 12h14 M5 17h8"
+        const val SPEAKER = "M4 9.500h3.500L12 5.500v13l-4.500-4H4z M15.500 9a4.500 4.500 0 0 1 0 6 M18 6.500a8 8 0 0 1 0 11"
+        const val GLOBE = "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z M3 12h18 M12 3c3 3 3 15 0 18 M12 3c-3 3-3 15 0 18"
+        const val REPLY = "M9 7l-5 5 5 5 M4 12h10a6 6 0 0 1 6 6"
+        const val TIMER = "M12 6a7.500 7.500 0 1 0 0 15 7.500 7.500 0 0 0 0-15z M12 9.500v4l2.500 1.500 M9.500 3h5"
+        const val COPY = "M9 9h10a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1z M16 5H5a1 1 0 0 0-1 1v10"
+        const val HISTORY = "M4 5v5h5 M4.500 10a8 8 0 1 1 0.500 5 M12 8v4.500l3 1.500"
+    }
+
+    private class Item(val icon: String, val label: String, val onClick: () -> Unit)
+
+    init {
+        orientation = VERTICAL
+        addView(status)
+
+        // main controls
+        val top = row(listOf(
+            Item(MIC, "Mute") { app.live.setMic(!app.live.micOn.value); postDelayed({ refresh(LiveStatus.mode.value) }, 300L) },
+            Item(KEYBOARD, "Type") { unlocked { onType() } },
+            Item(STOP, "Stop") { app.live.stopTask() },
+            Item(CAPTIONS, "Captions") { onHideText() },
+            Item(POWER, "End") { onEnd() },
+        ))
+        val micButton = top.getChildAt(0) as LinearLayout
+        micIcon = (micButton.getChildAt(0) as FrameLayout).getChildAt(0) as SvgIconView
+        micLabel = micButton.getChildAt(1) as TextView
+        addView(top)
+
+        fun ask(icon: String, label: String, text: String) = Item(icon, label) { unlocked { app.live.sendText(text) } }
+        addView(row(listOf(
+            ask(EYE, "Screen", "Tell me briefly what is on my screen."),
+            ask(LINES, "Summary", "Summarise what is on my screen in three short points."),
+            ask(SPEAKER, "Read", "Read the main text on my screen aloud."),
+            ask(GLOBE, "Translate", "Translate the text on my screen into English."),
+        )))
+        addView(row(listOf(
+            ask(REPLY, "Reply", "Read the message on my screen and suggest a short reply. Do not send it."),
+            ask(TIMER, "5 min", "Set a timer for 5 minutes."),
+            Item(COPY, "Copy") { unlocked { copy(app.live.chat.value.lastOrNull { it.kind == "tarx" }?.text) } },
+            Item(HISTORY, "History") {
+                unlocked {
+                    historyScroll.visibility = if (historyScroll.visibility == VISIBLE) GONE else VISIBLE
+                    shown = ""; fillHistory()
+                }
+            },
+        )))
+        addView(historyScroll, LayoutParams(LayoutParams.MATCH_PARENT, dp(150)))
+    }
+
+    /** A row of equal-width buttons: a round icon with its name underneath. */
+    private fun row(items: List<Item>) = LinearLayout(context).apply {
+        items.forEach { item ->
+            val icon = SvgIconView(context, item.icon).also { icons += it }
+            val tile = FrameLayout(context).apply {
+                addView(icon, FrameLayout.LayoutParams(dp(16), dp(16), Gravity.CENTER))
+            }.also { tiles += it }
+            val name = TextView(context).apply {
+                text = item.label; textSize = 10f; typeface = uiFont(context, medium = true); gravity = Gravity.CENTER; maxLines = 1
+                setPadding(0, dp(3), 0, 0)
+            }.also { labels += it }
+            addView(LinearLayout(context).apply {
+                orientation = VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; contentDescription = item.label; isClickable = true
+                addView(tile, LayoutParams(dp(34), dp(34)))
+                addView(name, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+                setOnClickListener { item.onClick() }
+            }, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { topMargin = dp(6) })
+        }
+    }
+
+    /** The card shows over the lock screen; private things wait until the phone is unlocked. */
+    private fun unlocked(action: () -> Unit) {
+        val km = context.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
+        if (km.isKeyguardLocked) status.text = "Unlock your phone to use this" else action()
+    }
+
+    private fun copy(text: String?) {
+        if (text.isNullOrBlank()) { status.text = "Nothing to copy yet"; return }
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText("Tarx", text))
+        status.text = "Copied"
+    }
+
+    private fun fillHistory() {
+        if (historyScroll.visibility != VISIBLE) return
+        val lines = app.live.chat.value.takeLast(12)
+        val key = lines.joinToString("\n") { it.kind + it.text }
+        if (key == shown && history.childCount > 0) return   // nothing new: do not rebuild the list
+        shown = key
+        history.removeAllViews()
+        if (lines.isEmpty()) history.addView(TextView(context).apply { text = "No messages yet"; setTextColor(ink); setPadding(dp(8), dp(8), dp(8), dp(8)) })
+        lines.forEach { e ->
+            history.addView(TextView(context).apply {
+                text = (if (e.kind == "you") "You: " else if (e.kind == "tarx") "Tarx: " else "") + e.text
+                textSize = 13f; typeface = uiFont(context, medium = false); setTextColor(ink); alpha = if (e.kind == "you") 0.7f else 1f
+                setPadding(dp(8), dp(6), dp(8), dp(6))
+                setOnClickListener { copy(e.text) }
+            })
+        }
+        historyScroll.post { historyScroll.fullScroll(FOCUS_DOWN) }
+    }
+
+    fun tint(color: Int) {
+        ink = color
+        status.setTextColor(ColorUtils.setAlphaComponent(color, 0xCC))
+        icons.forEach { it.setColor(color) }
+        labels.forEach { it.setTextColor(ColorUtils.setAlphaComponent(color, 0xDD)) }
+        // main controls (the first five) sit on a filled circle; quick asks are plain icons; End is red
+        tiles.forEachIndexed { i, tile ->
+            tile.background = if (i < 5) GradientDrawable().apply {
+                shape = GradientDrawable.OVAL; setColor(if (i == 4) 0x33EF4444 else ColorUtils.setAlphaComponent(color, 0x1A))
+            } else null
+        }
+        divider.setBackgroundColor(ColorUtils.setAlphaComponent(color, 0x1F))
+    }
+
+    fun refresh(mode: Int) {
+        if (visibility != VISIBLE) return
+        val on = app.live.micOn.value
+        micLabel.text = if (on) "Mute" else "Talk"
+        micIcon.setPath(if (on) MIC else MIC_OFF)
+        status.text = when (mode) {
+            OverlayManager.ORB_SPEAKING -> "Speaking"
+            OverlayManager.ORB_WORKING -> "Working on it"
+            else -> if (on) "Listening" else "Mic is off"
+        }
+        fillHistory()
+    }
+}

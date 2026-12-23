@@ -70,7 +70,7 @@ data class Prefs(
     val owwThreshold: Float = 0.5f,
     /** Live-mode overlay look (Settings > Overlay). */
     val overlayOpacity: Int = 96,
-    val overlayBg: String = "#FFFFFF",
+    val overlayBg: String = "#000000",
     val overlayText: Float = 14.5f,
     val overlayRadius: Int = 20,
     val overlayOrb: Int = 60,
@@ -119,6 +119,22 @@ data class Prefs(
         val humour: Int = 25,
     )
 
+/** Tarx is dark only: a light or broken surface colour reads as black. */
+private fun darkBg(hex: String): String {
+    val n = hex.takeIf { Regex("#[0-9A-Fa-f]{6}").matches(it) }?.substring(1)?.toInt(16) ?: return "#000000"
+    val lum = (((n shr 16) and 0xFF) * 299 + ((n shr 8) and 0xFF) * 587 + (n and 0xFF) * 114) / 1000
+    return if (lum > 145) "#000000" else hex
+}
+
+/** Old light settings are read as dark, including the dark text colours that went with them. */
+private fun darkWidgets(json: String): String = runCatching {
+    val o = org.json.JSONObject(json.ifBlank { "{}" }).put("appDark", true).put("bdark", true)
+    for ((key, fix) in listOf("time" to "#FFFFFF", "label" to "#787E8A", "cap" to "#F2F4F8")) {
+        if (o.optString(key).uppercase() in setOf("#111827", "#64748B")) o.put(key, fix)
+    }
+    o.toString()
+}.getOrDefault(json)
+
 class SettingsRepo(private val ctx: Context) {
     private object K {
         val silence = floatPreferencesKey("silence"); val model = stringPreferencesKey("model_v3")
@@ -153,9 +169,9 @@ class SettingsRepo(private val ctx: Context) {
             p[K.volDD] ?: true, p[K.volUD] ?: false, p[K.float] ?: false, p[K.confirm] ?: true,
             p[K.gKey] != null, p[K.pKey] != null, p[K.wakeModel] ?: "", p[K.ext] ?: false, p[K.liveModel] ?: DEFAULT_LIVE_MODEL,
             p[K.wakeEngine] ?: "porcupine", p[K.owwThr] ?: 0.5f,
-            p[K.oOpacity] ?: 96, p[K.oBg] ?: "#FFFFFF", p[K.oText] ?: 14.5f, p[K.oRadius] ?: 20, p[K.oOrb] ?: 60, p[K.oOutline] ?: false, p[K.voiceOut] ?: "speaker", p[K.autoSave] ?: true, p[K.accent] ?: "#18181B", p[K.oWidth] ?: 180,
+            p[K.oOpacity] ?: 96, darkBg(p[K.oBg] ?: "#000000"), p[K.oText] ?: 14.5f, p[K.oRadius] ?: 20, p[K.oOrb] ?: 60, p[K.oOutline] ?: false, p[K.voiceOut] ?: "speaker", p[K.autoSave] ?: true, p[K.accent] ?: "#18181B", p[K.oWidth] ?: 180,
             (p[K.liveEngine]?.let { if (it == "system") "local" else it } ?: "cloud"), p[K.localSpeak] ?: true, p[K.localOffline] ?: false, p[K.localTranscribe] ?: false, p[K.askSend] ?: false, p[K.autoRead] ?: true, p[K.searchBrowser] ?: "chrome", p[K.tarxFirst] ?: true, p[K.smartTranscribe] ?: true, p[K.turbo] ?: true,
-            ap, p[K.vaultPw] != null, rules, p[K.widgets] ?: "{}", p[K.instantModel] ?: "live", "Buddy", (p[K.humourPct] ?: p[K.humour]?.let { com.tarx.app.assistant.Humour.fromLegacy(it) } ?: 25).coerceIn(0, 100))
+            ap, p[K.vaultPw] != null, rules, darkWidgets(p[K.widgets] ?: "{}"), p[K.instantModel] ?: "live", "Buddy", (p[K.humourPct] ?: p[K.humour]?.let { com.tarx.app.assistant.Humour.fromLegacy(it) } ?: 25).coerceIn(0, 100))
     }
     suspend fun edit(f: (MutablePreferences) -> Unit) { ctx.store.edit { f(it) } }
     suspend fun setSilence(v: Float) = edit { it[K.silence] = v.coerceIn(0f, 10f) }
@@ -163,7 +179,7 @@ class SettingsRepo(private val ctx: Context) {
         suspend fun liveModelNow(): String = prefs.first().liveModel
         suspend fun prefsNow(): Prefs = prefs.first()
         suspend fun setOverlayOpacity(v: Int) = edit { it[K.oOpacity] = v.coerceIn(0, 100) }
-        suspend fun setOverlayBg(v: String) = edit { it[K.oBg] = if (Regex("#[0-9A-Fa-f]{6}").matches(v)) v else "#FFFFFF" }
+        suspend fun setOverlayBg(v: String) = edit { it[K.oBg] = darkBg(v) }
         suspend fun setOverlayText(v: Float) = edit { it[K.oText] = v.coerceIn(10f, 34f) }
         suspend fun setOverlayRadius(v: Int) = edit { it[K.oRadius] = v.coerceIn(0, 34) }
         suspend fun setOverlayOrb(v: Int) = edit { it[K.oOrb] = v.coerceIn(44, 100) }
@@ -173,7 +189,7 @@ class SettingsRepo(private val ctx: Context) {
         suspend fun setVoiceOutput(v: String) = edit { it[K.voiceOut] = if (v == "earpiece") "earpiece" else "speaker" }
         suspend fun setLiveModel(v: String) = edit { it[K.liveModel] = v.trim().removePrefix("models/") }
     suspend fun setOverlayWidth(v: Int) = edit { it[K.oWidth] = v.coerceIn(120, 260) }
-    suspend fun setLiveEngine(v: String) = edit { it[K.liveEngine] = if (v == "local") "local" else "cloud" }
+    suspend fun setLiveEngine(v: String) = edit { it[K.liveEngine] = if (v == "local" || v == "system") "local" else "cloud" }
     suspend fun setLocalSpeak(v: Boolean) = edit { it[K.localSpeak] = v }
     suspend fun setLocalOffline(v: Boolean) = edit { it[K.localOffline] = v }
     suspend fun setLocalTranscribe(v: Boolean) = edit { it[K.localTranscribe] = v }
@@ -219,11 +235,11 @@ class SettingsRepo(private val ctx: Context) {
         if (clean.isEmpty()) return userRulesNow()
         var out: List<String> = emptyList()
         edit { p ->
-            val cur = decodeRules(p[K.userRules]).filterNot { it.equals(clean, true) || (!clean.startsWith("WHEN ") && !it.startsWith("WHEN ") && !clean.startsWith("ON ") && !it.startsWith("ON ") && !clean.contains("zoom after", true) && !it.contains("zoom after", true) && (com.tarx.app.assistant.RuleGuard.similar(it, clean) || com.tarx.app.assistant.RuleGuard.contradicts(it, clean))) }
+            val cur = decodeRules(p[K.userRules]).filterNot { it.equals(clean, true) || (!clean.startsWith("WHEN ") && !it.startsWith("WHEN ") && !clean.startsWith("ON ") && !it.startsWith("ON ") && !clean.startsWith("SAY ") && !it.startsWith("SAY ") && !clean.contains("zoom after", true) && !it.contains("zoom after", true) && (com.tarx.app.assistant.RuleGuard.similar(it, clean) || com.tarx.app.assistant.RuleGuard.contradicts(it, clean))) }
             // Also store the runnable form, replacing an older one with the same screen text or phrase.
             val run = com.tarx.app.assistant.RuleGuard.compile(clean)
             val kept = if (run == null) cur else cur.filterNot { it.substringBefore(" => ").equals(run.substringBefore(" => "), true) }
-            out = (kept + listOfNotNull(clean, run)).takeLast(200)
+            out = (kept + listOfNotNull(clean, run)).takeLast(500)
             p[K.userRules] = AppJson.encodeToString(out)
         }
         userRulesCache = out

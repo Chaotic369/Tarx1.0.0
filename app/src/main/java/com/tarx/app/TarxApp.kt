@@ -26,6 +26,12 @@ class TarxApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // Record any crash to crash.txt, then let Android handle it as before.
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            runCatching { java.io.File(filesDir, "crash.txt").writeText("${java.util.Date()} ${t.name}\n" + android.util.Log.getStackTraceString(e).take(8000)) }
+            previous?.uncaughtException(t, e)
+        }
         runCatching { com.tarx.app.assistant.Perf.init(this); com.tarx.app.assistant.Perf.log("app.start") }
         runCatching { com.tarx.app.executor.FileTools.warm(this) }   // background file index: every file search after this is instant
         runCatching { com.tarx.app.assistant.MicFx.init(this) }   // saved noise / echo cleaning level
@@ -65,8 +71,9 @@ class TarxApp : Application() {
             runCatching { repo.installedApps() }                                       // app list
             runCatching { repo.warm() }                                                // saved actions, shortcuts, phone contacts
             runCatching { repo.matcher().match("open warm up") }                       // compiles the ~40 control patterns and the matcher before the first real command
-            runCatching { if (!settings.geminiKey().isNullOrBlank()) gemini.preconnect() }
-            runCatching { if (!settings.geminiKey().isNullOrBlank()) com.tarx.app.assistant.LiveWarm.warm() }   // voice socket handshake done before the first "Hey Tarx"
+            val cloud = runCatching { settings.prefsNow().liveEngine != "local" }.getOrDefault(true)
+            runCatching { if (cloud && !settings.geminiKey().isNullOrBlank()) gemini.preconnect() }
+            runCatching { if (cloud && !settings.geminiKey().isNullOrBlank()) com.tarx.app.assistant.LiveWarm.warm() }   // voice socket handshake done before the first "Hey Tarx"
             runCatching { com.tarx.app.executor.ScreenOcr.warm() }
         }   // everything the first command would otherwise build, built now, off the main thread
     }

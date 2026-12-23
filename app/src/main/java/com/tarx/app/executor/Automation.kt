@@ -196,7 +196,7 @@ object ScreenOcr {
                     val again = takeRaw(service); shot = again.first; code = again.second
                 }
                 val pkg = service.rootInActiveWindow?.packageName?.toString().orEmpty()
-                val secure = shot?.let { blank(service, it) } ?: (code == 6)   // 6 = ERROR_TAKE_SCREENSHOT_SECURE_WINDOW (API 34)
+                val secure = shot?.let { SecureScreen.blocked(blank(service, it), it.getPixel(it.width / 2, it.height / 2)) } ?: (code == 6)   // 6 = ERROR_TAKE_SCREENSHOT_SECURE_WINDOW (API 34)
                 if (shot != null || secure) VisionState.mark(pkg, secure)
                 shot.takeUnless { secure }
             } finally {

@@ -101,50 +101,11 @@ class WebBridge(private val a: MainActivity) {
         return if (id > 0) a.resources.getDimensionPixelSize(id) else 0
     }
 
-    private fun measureTopInsetPx(): Int {
-        val web = runCatching { a.web }.getOrNull() ?: return -1
-        if (web.height == 0) return -1
-        val rootInsets = ViewCompat.getRootWindowInsets(web)
-        val visTop = rootInsets?.getInsets(
-            WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.displayCutout()
-        )?.top ?: 0
-        val ignTop = rootInsets?.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.statusBars())?.top ?: 0
-        val cutTop = rootInsets?.displayCutout?.safeInsetTop ?: 0
-        val metricsTop = if (Build.VERSION.SDK_INT >= 30) {
-            runCatching {
-                val wi = a.windowManager.currentWindowMetrics.windowInsets
-                maxOf(
-                    wi.getInsetsIgnoringVisibility(android.view.WindowInsets.Type.statusBars()).top,
-                    wi.displayCutout?.safeInsetTop ?: 0
-                )
-            }.getOrDefault(0)
-        } else 0
-        val loc = IntArray(2)
-        web.getLocationInWindow(loc)
-        val alreadyOffset = loc[1] + web.paddingTop
-        val rawTop = maxOf(visTop, ignTop, cutTop, metricsTop).let { if (it > 0) it else statusBarFallbackPx() }
-        return (rawTop - alreadyOffset).coerceAtLeast(0)
-    }
+    /** MainActivity already keeps the page clear of the system bars: the page must add nothing. */
+    private fun measureTopInsetPx(): Int = 0
 
-    private fun measureBottomInsetPx(): Int {
-        val web = runCatching { a.web }.getOrNull() ?: return -1
-        if (web.height == 0) return -1
-        val rootInsets = ViewCompat.getRootWindowInsets(web)
-        val visBot = rootInsets?.getInsets(WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0
-        val ignBot = rootInsets?.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0
-        val metricsBot = if (Build.VERSION.SDK_INT >= 30) {
-            runCatching {
-                a.windowManager.currentWindowMetrics.windowInsets
-                    .getInsetsIgnoringVisibility(android.view.WindowInsets.Type.navigationBars()).bottom
-            }.getOrDefault(0)
-        } else 0
-        val loc = IntArray(2)
-        web.getLocationInWindow(loc)
-        val decorH = a.window?.decorView?.height ?: 0
-        val alreadyBottom = (if (decorH > 0) (decorH - (loc[1] + web.height)).coerceAtLeast(0) else 0) + web.paddingBottom
-        val rawBot = maxOf(visBot, ignBot, metricsBot).let { if (it > 0) it else navBarFallbackPx() }
-        return (rawBot - alreadyBottom).coerceAtLeast(0)
-    }
+    /** MainActivity already keeps the page clear of the system bars: the page must add nothing. */
+    private fun measureBottomInsetPx(): Int = 0
 
     private fun updateInsetsAndPush(force: Boolean) {
         val topPx = measureTopInsetPx()
@@ -193,7 +154,7 @@ class WebBridge(private val a: MainActivity) {
                 val out: JsonElement = try { handle(method, Json.parseToJsonElement(args).jsonObject) }
                 catch (e: CancellationException) { throw e }
                 catch (e: GeminiException) { ok = false; JsonPrimitive((e.message ?: "Gemini error") + (e.retryAfterSec?.let { " Retry in ${it}s." } ?: "")) }
-                catch (e: Exception) { ok = false; JsonPrimitive("${e.javaClass.simpleName}: ${e.message}") }
+                catch (e: Exception) { ok = false; JsonPrimitive(e.message ?: "Something went wrong. Please try again.") }
                 com.tarx.app.assistant.Perf.logUs("ui:$method", (System.nanoTime() - tUi) / 1000, uiDetail(method, args), ok)
                 a.web.evaluateJavascript("window.__tarx.res($id,$ok,${js(out)})", null)
             }
@@ -580,6 +541,7 @@ class WebBridge(private val a: MainActivity) {
         "perms" -> withContext(Dispatchers.Default) { permsJson() }
         "health" -> withContext(Dispatchers.Default) { healthJson() }
         "healthClear" -> { com.tarx.app.executor.TarxHealth.get(a).clearLog(); withContext(Dispatchers.Default) { healthJson() } }
+        "getKey" -> { a.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://aistudio.google.com/apikey"))); JsonNull }
         "requestPerm" -> { requestPerm(q.str("id")); JsonNull }
         "shortcuts" -> withContext(Dispatchers.Default) { com.tarx.app.assistant.AppShortcuts.list(app, q.str("p")) }
         "appIntents" -> withContext(Dispatchers.Default) { com.tarx.app.assistant.AppCatalog.intents(app, q.str("p")) }

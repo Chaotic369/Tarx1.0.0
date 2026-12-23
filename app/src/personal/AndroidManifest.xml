@@ -11,7 +11,23 @@
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>
     <!-- Personal build only: uninstall prompt for app_control, call blocking for block_number. -->
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES"/>
+    <!-- Dev mode: self-update -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
+    <queries>
+        <package android:name="com.deepseek.chat"/>
+        <package android:name="com.anthropic.claude"/>
+        <package android:name="com.openai.chatgpt"/>
+        <package android:name="com.google.android.apps.bard"/>
+    </queries>
     <application>
+        <activity android:name="com.tarx.app.dev.DevActivity" android:exported="true" android:label="Tarx Dev" android:launchMode="singleTop"
+            android:taskAffinity="com.tarx.app.dev" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+            <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+            <intent-filter><action android:name="android.intent.action.SEND"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="text/plain"/></intent-filter>
+            <intent-filter><action android:name="android.intent.action.PROCESS_TEXT"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="text/plain"/></intent-filter>
+        </activity>
+        <service android:name="com.tarx.app.dev.DevService" android:exported="false" android:foregroundServiceType="dataSync"/>
         <service
             android:name="com.tarx.app.executor.TarxCallScreener"
             android:exported="true"

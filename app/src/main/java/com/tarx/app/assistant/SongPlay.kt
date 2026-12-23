@@ -123,7 +123,8 @@ object SongPlay {
     /** Second source: the first video in YouTube's own results page, read from its HTML. */
     private fun searchHtml(q: String): String? {
         val req = Request.Builder().url("https://www.youtube.com/results?sp=EgIQAQ%3D%3D&search_query=" + android.net.Uri.encode(q))
-            .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36")
+            .header("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124.0 Safari/537.36")
+            .header("Cookie", "SOCS=CAI")
             .header("Accept-Language", "en-IN,en;q=0.8").build()
         val html = slow.newCall(req).execute().use { if (it.isSuccessful) it.body?.string() else null } ?: return null
         return Regex("\"videoRenderer\":\\{\"videoId\":\"([\\w-]{11})\"").find(html)?.groupValues?.get(1)

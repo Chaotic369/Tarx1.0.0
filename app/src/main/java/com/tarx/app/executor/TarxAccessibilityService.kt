@@ -348,6 +348,7 @@ class RealNode(private val n: AccessibilityNodeInfo, private val ctx: Context? =
                 val cx = (fx1 + fx2) / 2f + (-(fy2 - fy1) / len) * bow
                 val cy = (fy1 + fy2) / 2f + ((fx2 - fx1) / len) * bow
                 val path = Path().apply { moveTo(fx1, fy1); if (dist >= 80f) quadTo(cx, cy, fx2, fy2) else lineTo(fx2, fy2) }
+                if (dist >= 200f && dur >= 150L && gestureFrames(HumanGesture.flick(fx1, fy1, fx2, fy2, dur))) return true
                 return gesture(path, dur)
             }
 
@@ -372,7 +373,7 @@ class RealNode(private val n: AccessibilityNodeInfo, private val ctx: Context? =
                     return gesture(p, moveDur)
                 }
                 val ov = runCatching { TarxApp.get(this@TarxAccessibilityService).overlay }.getOrNull()
-                if (ov?.setGesturePassThrough(true) == true) delay(35)
+                if (ov?.setGesturePassThrough(true) == true) delay(80)
                 return try {
                     val sx = pts.first().first; val sy = pts.first().second
                     val ex = pts.last().first; val ey = pts.last().second
@@ -584,7 +585,7 @@ class RealNode(private val n: AccessibilityNodeInfo, private val ctx: Context? =
 
         private suspend fun withPassThrough(block: suspend () -> Boolean): Boolean {
             val ov = runCatching { TarxApp.get(this).overlay }.getOrNull()
-            if (ov?.setGesturePassThrough(true) == true) delay(20)
+            if (ov?.setGesturePassThrough(true) == true) delay(80)
             return try { block() } finally { ov?.setGesturePassThrough(false) }
         }
 
