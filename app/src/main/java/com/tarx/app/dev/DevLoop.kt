@@ -1,4 +1,4 @@
-package com.tarx.app.dev
+﻿package com.tarx.app.dev
 
 import android.content.Context
 import com.tarx.app.browser.BrowserRelay
@@ -16,7 +16,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.zip.ZipInputStream
 
 /** RAM-cached fetch -> auto-context -> AI edits -> commit to main -> wait for build -> download APK. */
-class DevLoop(private val c: Context, private val repo: String, private val forceApi: Boolean = false, private val log: (String) -> Unit) {
+class DevLoop(private val c: Context, rawRepo: String, private val forceApi: Boolean = false, private val log: (String) -> Unit) { private val repo = rawRepo.ifBlank { "chaotic369/tarx1.0.0" }
     private val gh = GitHubToken(c)
     private val api = RepoOps(gh)
     private val root = File(c.filesDir, "devrepo/" + RepoOps.checkRepo(repo).substringAfter('/'))
@@ -26,7 +26,7 @@ class DevLoop(private val c: Context, private val repo: String, private val forc
 
     companion object {
         fun cfg(c: Context) = c.getSharedPreferences("dev_cfg", Context.MODE_PRIVATE)
-        /** The Tarx browser page that does the work: the one picked with "Use …", otherwise Claude. */
+        /** The Tarx browser page that does the work: the one picked with "Use â€¦", otherwise Claude. */
         fun hasPinnedSite(c: Context) = cfg(c).getString("ai_pkg", null)?.startsWith("browser:") == true
         fun site(c: Context) = cfg(c).getString("ai_pkg", null)?.takeIf { it.startsWith("browser:") }?.removePrefix("browser:") ?: "Gemini"
         /** True while a job runs: hot push and auto update wait, so they cannot reload the AI chat or restart the app. */
@@ -559,3 +559,4 @@ class DevLoop(private val c: Context, private val repo: String, private val forc
         }
     }
 }
+

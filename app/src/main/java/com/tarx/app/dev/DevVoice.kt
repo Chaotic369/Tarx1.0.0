@@ -1,4 +1,4 @@
-package com.tarx.app.dev
+﻿package com.tarx.app.dev
 
 import android.content.Context
 import android.content.Intent
@@ -11,7 +11,7 @@ object DevVoice {
     /** Writes the prompt from the request plus what was said, so the AI never gets a bare one-liner. */
     fun prompt(c: Context, request: String, appName: String, talk: List<String>): String {
         if (request.isBlank() && talk.isEmpty()) return "Nothing to send yet. Ask what the prompt is about."
-        val repo = DevLoop.cfg(c).getString("repo", "").orEmpty()
+        val repo = DevLoop.cfg(c).getString("repo", "chaotic369/tarx1.0.0").orEmpty().ifBlank { "chaotic369/tarx1.0.0" }
         var text = buildString {
             append("CONTEXT\nI am working on Tarx, my Android voice assistant and automation app (Kotlin, with a WebView UI).")
             if (repo.isNotBlank()) append(" Repository: $repo.")
@@ -107,7 +107,7 @@ object DevVoice {
         if (DevService.running()) return "A change is already running."
         if (change.isBlank()) return "Ask what to change."
         val p = DevLoop.cfg(c)
-        if (p.getString("repo", "").isNullOrBlank()) return "Dev mode is not set up. Open Tarx Dev once and add the repository and token."
+        if (p.getString("repo", "").isNullOrBlank()) p.edit().putString("repo", "chaotic369/tarx1.0.0").apply()
         if (p.getBoolean("watch", false) && !com.tarx.app.assistant.ScreenStream.active)
             runCatching { c.startActivity(Intent(c, DevActivity::class.java).putExtra("watch", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
         android.os.Handler(android.os.Looper.getMainLooper()).post {
@@ -127,3 +127,4 @@ object DevVoice {
         tts = TextToSpeech(c.applicationContext) { if (it == TextToSpeech.SUCCESS) tts?.speak(text, TextToSpeech.QUEUE_ADD, null, text) }
     }
 }
+

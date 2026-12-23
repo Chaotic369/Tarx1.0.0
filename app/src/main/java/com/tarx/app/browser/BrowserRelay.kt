@@ -1,4 +1,4 @@
-package com.tarx.app.browser
+﻿package com.tarx.app.browser
 
 import android.os.Handler
 import android.os.Looper
@@ -13,7 +13,7 @@ import java.util.concurrent.TimeUnit
  * Blocking, so call it off the main thread. One exchange at a time.
  */
 object BrowserRelay {
-    private const val PART = 3_600       // stays below inline-paste attachment limits
+    private const val PART = 2_400       // stays below inline-paste attachment limits
     private const val POLL = 120L
     private const val SILENCE = 180_000L
     private const val LIMIT = 900_000L
@@ -149,3 +149,4 @@ object BrowserRelay {
         return result!!.getOrThrow()
     }
 }
+
