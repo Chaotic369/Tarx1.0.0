@@ -326,15 +326,15 @@ class OverlayManager(private val ctx: Context) {
         val c = svc ?: ctx
         val orb = OrbView(c).apply { this.accent = accent; liveActive = true; onLight = false }
         val titleView = TextView(c).apply {
-            setTextColor(Color.parseColor("#F4F6FB")); textSize = 13f; typeface = uiFont(c, true)
-            maxLines = 1; ellipsize = TextUtils.TruncateAt.END; maxWidth = dp(190); includeFontPadding = false
+            setTextColor(Color.parseColor("#F4F6FB")); textSize = 12f; typeface = uiFont(c, true)
+            maxLines = 1; ellipsize = TextUtils.TruncateAt.END; maxWidth = dp(160); includeFontPadding = false
         }
         val stateView = TextView(c).apply {
-            setTextColor(Color.parseColor("#9AA3B5")); textSize = 10.5f; typeface = uiFont(c, false)
+            setTextColor(Color.parseColor("#9AA3B5")); textSize = 9.5f; typeface = uiFont(c, false)
             maxLines = 1; includeFontPadding = false; setPadding(0, 0, 0, dp(1))
         }
         val labels = LinearLayout(c).apply {
-            orientation = LinearLayout.VERTICAL; minimumWidth = dp(80)
+            orientation = LinearLayout.VERTICAL; minimumWidth = dp(48)
             addView(stateView); addView(titleView)
         }
         val stop = FrameLayout(c).apply {
@@ -342,21 +342,21 @@ class OverlayManager(private val ctx: Context) {
             val dot = FrameLayout(c).apply {
                 background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0x33EF4444) }
                 addView(SvgIconView(c, "M8,6.5 H16 A1.5,1.5 0 0 1 17.5,8 V16 A1.5,1.5 0 0 1 16,17.5 H8 A1.5,1.5 0 0 1 6.5,16 V8 A1.5,1.5 0 0 1 8,6.5 Z", filled = true),
-                    FrameLayout.LayoutParams(dp(14), dp(14), Gravity.CENTER))
+                    FrameLayout.LayoutParams(dp(11), dp(11), Gravity.CENTER))
             }
-            addView(dot, FrameLayout.LayoutParams(dp(28), dp(28), Gravity.CENTER))
+            addView(dot, FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER))
             setOnClickListener { TarxApp.get(ctx).controller.stop() }
         }
         val row = LinearLayout(c).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             clipChildren = false; clipToPadding = false
             background = GradientDrawable().apply {
-                cornerRadius = dp(999).toFloat(); setColor(0xFF101114.toInt())
+                cornerRadius = dp(999).toFloat(); setColor(0xFF101010.toInt()); setStroke(dp(1), 0x17FFFFFF)
             }
-            setPadding(dp(10), dp(2), dp(2), dp(2))
-            addView(orb, LinearLayout.LayoutParams(dp(24), dp(24)))
-            addView(labels, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(10); marginEnd = dp(4) })
-            addView(stop, LinearLayout.LayoutParams(dp(36), dp(36)))
+            setPadding(dp(8), dp(1), dp(1), dp(1))
+            addView(orb, LinearLayout.LayoutParams(dp(18), dp(18)))
+            addView(labels, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(7); marginEnd = dp(2) })
+            addView(stop, LinearLayout.LayoutParams(dp(30), dp(30)))
         }
         pillTitle = titleView; pillState = stateView; pillOrb = orb
         fillPill(title, state, text)
@@ -652,7 +652,7 @@ class OverlayManager(private val ctx: Context) {
             tBtns.orientation = LinearLayout.HORIZONTAL; tBtns.gravity = Gravity.CENTER_VERTICAL; tBtns.visibility = GONE
             tBtns.addView(tPauseWrap)
             tBtns.addView(resetBtn)
-            tBtns.addView(blkBtn)
+            
             tBtns.addView(stopBtn)
             want[tBtns] = false
 

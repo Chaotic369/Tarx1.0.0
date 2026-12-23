@@ -1,0 +1,119 @@
+package com.tarx.app.dev
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.PowerManager
+import androidx.core.content.FileProvider
+import com.tarx.app.TarxApp
+import com.tarx.app.ui.MainActivity
+import java.io.File
+import kotlin.concurrent.thread
+
+class DevService : Service() {
+    companion object {
+        private val lines = ArrayList<String>()
+        @Volatile private var busy = false
+        fun running() = busy
+        fun text(): String = synchronized(lines) { lines.takeLast(80).joinToString("\n") }
+        private fun add(s: String) { android.util.Log.i("TarxDev", s); synchronized(lines) { lines.add(s) } }
+        /** Job progress and questions show up in the Tarx chat. */
+        fun chat(c: Context, text: String) {
+            val app = c.applicationContext as TarxApp
+            Handler(Looper.getMainLooper()).post { app.live.addEntry("tarx", text) }
+        }
+        fun ask(c: Context, text: String) {
+            add(text)
+            chat(c, "$text (reply here in chat)")
+            val tap = PendingIntent.getActivity(c, 1, Intent(c, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            c.getSystemService(NotificationManager::class.java).notify(73, Notification.Builder(c, "dev")
+                .setSmallIcon(android.R.drawable.stat_notify_chat).setContentTitle("Tarx Dev: your turn").setContentText(text)
+                .setStyle(Notification.BigTextStyle().bigText(text)).setContentIntent(tap).setAutoCancel(true).build())
+        }
+        fun apk(c: Context) = File(c.cacheDir, "tarx-update.apk")
+        fun installIntent(c: Context): Intent = Intent(Intent.ACTION_VIEW)
+            .setDataAndType(FileProvider.getUriForFile(c, "${c.packageName}.share", apk(c)), "application/vnd.android.package-archive")
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+
+    override fun onBind(i: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, id: Int): Int {
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel("dev", "Tarx Dev", NotificationManager.IMPORTANCE_HIGH))
+        fun note(text: String, tap: Intent) = Notification.Builder(this, "dev")
+            .setSmallIcon(android.R.drawable.stat_sys_download_done).setContentTitle("Tarx Dev").setContentText(text)
+            .setContentIntent(PendingIntent.getActivity(this, 0, tap, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+            .setAutoCancel(true).build()
+        val screen = Intent(this, MainActivity::class.java)
+        if (Build.VERSION.SDK_INT >= 29) startForeground(71, note("Working...", screen), android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC) else startForeground(71, note("Working...", screen))
+        if (busy) { add("A job is already running."); return START_NOT_STICKY }
+        busy = true
+        synchronized(lines) { lines.clear() }
+        DevBridge.reset()
+        val task = intent?.getStringExtra("task").orEmpty()
+        thread {
+            val wake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "tarx:dev")
+            wake.acquire(3 * 60 * 60_000L)
+            var result = "Fetched."
+            var tap = screen
+            try {
+                DevLoop.cfg(this).edit().remove("gemini_key").apply()   // drop a plain-text key saved by an older build
+                val repo = RepoGuess.resolve(this, task)
+                DevLoop.cfg(this).edit().putString("repo", repo).apply()
+                chat(this, "Working on $repo.")
+                // A Gemini key means one direct API call, no browser. A site pinned with "Use ..." still wins.
+                val key = kotlinx.coroutines.runBlocking { com.tarx.app.data.SettingsRepo(applicationContext).geminiKey() }
+                val useApi = !key.isNullOrBlank() && !DevLoop.hasPinnedSite(this)
+                val loop = DevLoop(this, repo, useApi) { line ->
+                    add(line)
+                    if (line.startsWith("Committing")) DevVoice.say(this, "Pushing the change.")
+                    if (line.startsWith("Build failed")) DevVoice.say(this, "The build failed. Trying a fix.")
+                }
+                if (task.isEmpty()) loop.fetch() else {
+                    loop.run(task)
+                    if (loop.lastHotPushed) {
+                        result = "Hot-pushed live."
+                    } else if (!RepoGuess.isSelf(repo)) {
+                        result = "Committed to $repo main."
+                    } else {
+                        check(packageManager.getPackageArchiveInfo(apk(this).path, 0)?.packageName == packageName) {
+                            "The downloaded APK is not this app (wrong build flavour?)."
+                        }
+                        result = "Update ready. Opening installer."
+                        tap = installIntent(this)
+                        val pi = PendingIntent.getActivity(this, 9, tap, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+                        runCatching { startActivity(tap) }
+                        runCatching { pi.send() }
+                        val alert = Notification.Builder(this, "dev")
+                            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+                            .setContentTitle("Tarx Update Ready").setContentText("Tap to install updated APK")
+                            .setContentIntent(pi).setFullScreenIntent(pi, true).setAutoCancel(true).build()
+                        nm.notify(74, alert)
+                    }
+                }
+            } catch (e: Exception) {
+                result = e.message ?: e.javaClass.simpleName
+            } finally {
+                if (wake.isHeld) wake.release()
+                busy = false
+            }
+            add(result)
+            chat(this, result)
+            DevVoice.say(this, "Tarx Dev. $result")
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            nm.notify(72, note(result, tap))
+            stopSelf()
+        }
+        return START_NOT_STICKY
+    }
+}

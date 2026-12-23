@@ -3,14 +3,10 @@
 import android.content.Context
 import android.content.Intent
 import android.speech.tts.TextToSpeech
-import com.tarx.app.git.GitHubToken
 
-/** Headless voice/chat Dev controller: captures keys from chat, guesses repo by name, and runs DevService. */
+/** Voice side of Dev mode: start a change, ask how it is going, and hear the milestones. */
 object DevVoice {
     private var tts: TextToSpeech? = null
-    @Volatile private var pendingTask: String? = null
-
-    private val GEMINI_KEY = Regex("\\bAIza[0-9A-Za-z_-]{30,}\\b")
 
     /** Writes the prompt from the request plus what was said, so the AI never gets a bare one-liner. */
     fun prompt(c: Context, request: String, appName: String, talk: List<String>): String {
@@ -33,7 +29,7 @@ object DevVoice {
     const val FIX_BUILD = "Fix the failing build"
 
     private val EXPLICIT_DEV = Regex(
-        "(?:^\\s*(?:self[- ]?)?patch\\b|self[- ]?patch|patch (?:tarx|the app|this app|my app|app|code|loop|repo|project)|dev mode[: ]+|(?:change|fix|update|edit|modify|upgrade|improve|redesign|refactor|rewrite|rebuild) (?:tarx|this app|the app|my app|app code|the code|source code|codebase))",
+        "(?:self[- ]?patch|patch (?:tarx|the app|this app|my app|app|code|loop)|dev mode[: ]+|(?:change|fix|update|edit|modify|upgrade|improve|redesign|refactor|rewrite|rebuild) (?:tarx|this app|the app|my app|app code|the code|source code|codebase))",
         RegexOption.IGNORE_CASE
     )
     private val EDIT_VERB = Regex(
@@ -65,39 +61,15 @@ object DevVoice {
         RegexOption.IGNORE_CASE
     )
 
-    /** Direct voice/chat commands for keys, hot-push & headless self-patching. */
+    /** Direct voice/text commands for hot-push & self-patch, matched locally before any cloud/local LLM. */
     fun handle(c: Context, phrase: String, reply: (String) -> Unit): Boolean {
         val t = phrase.trim().trimEnd('.', '!', '?')
         if (t.isBlank()) return false
-
-        // 1. Intercept GitHub token pasted in chat (never leak to LLM)
-        val ghTok = com.tarx.app.data.GitToken.find(t)
-        if (ghTok != null) {
-            GitHubToken(c).token = ghTok.trim()
-            val queued = pendingTask
-            pendingTask = null
-            if (!queued.isNullOrBlank()) {
-                reply("GitHub token saved. ${run(c, "start", queued)}")
-            } else {
-                reply("GitHub token saved. Tell me which repo or feature to patch.")
-            }
+        if (DevBridge.question != null) {
+            DevBridge.answer(t)
+            reply("Got it.")
             return true
         }
-
-        // 2. Intercept Gemini API key pasted in chat (never leak to LLM)
-        val gemKey = GEMINI_KEY.find(t)?.value
-        if (gemKey != null) {
-            DevLoop.cfg(c).edit().putString("gemini_key", gemKey).putString("ai_pkg", "api").apply()
-            val queued = pendingTask
-            pendingTask = null
-            if (!queued.isNullOrBlank()) {
-                reply("Gemini API key saved. ${run(c, "start", queued)}")
-            } else {
-                reply("Gemini API key saved for fast headless patching.")
-            }
-            return true
-        }
-
         fun has(r: String) = Regex(r, RegexOption.IGNORE_CASE).matches(t)
         when {
             HOT_ON.matches(t) -> {
@@ -119,22 +91,19 @@ object DevVoice {
                 }
                 return true
             }
-            has("(?:open|show|launch) (?:tarx )?dev(?: mode| screen| settings)?") ||
             has("(?:dev|patch|self[- ]?patch) status") -> {
-                val repo = DevLoop.cfg(c).getString("repo", "chaotic369/tarx1.0.0").orEmpty()
-                val hasTok = GitHubToken(c).token.isNotBlank()
-                val status = run(c, "status", "")
-                reply("Repo: $repo | GitHub token: ${if (hasTok) "saved" else "missing (paste ghp_... in chat)"} | $status")
+                reply(run(c, "status", ""))
                 return true
             }
         }
         if (has("(?:self[- ]?patch|patch(?: tarx| the app| this app| my app)?|dev mode)")) {
-            reply("Say what you want to patch, for example: patch Tarx UI change background to green.")
+            reply("Say what you want to patch, for example: patch Tarx UI change background to red.")
             return true
         }
         val task = when {
             has("fix (?:the )?build(?: error| failure)?") -> FIX_BUILD
             EXPLICIT_DEV.containsMatchIn(t) -> t
+            Regex("(?i)^(?:self[- ]?patch|patch)\\s+\\S+\\s+.+").matches(t) -> t
             EDIT_VERB.containsMatchIn(t) && APP_TARGET.containsMatchIn(t) &&
                 (!DEVICE_GUARD.containsMatchIn(t) || HARD_CODE_WORD.containsMatchIn(t)) -> t
             else -> return false
@@ -144,31 +113,18 @@ object DevVoice {
     }
 
     fun run(c: Context, op: String, change: String): String {
-        if (op.equals("status", true)) return DevService.text().lines().takeLast(3).joinToString(" ").ifBlank { "Idle." }
-        if (DevService.running()) return "A patch is already running."
-        if (change.isBlank()) return "Say what you want to change."
-        if (GitHubToken(c).token.isBlank()) {
-            pendingTask = change
-            return "Paste your GitHub token (ghp_... or github_pat_...) in chat once. I'll save it and start this patch automatically."
-        }
+        if (op.equals("status", true)) return DevService.text().lines().takeLast(3).joinToString(" ").ifBlank { "Nothing is running." }
+        if (DevService.running()) return "A change is already running."
+        if (change.isBlank()) return "Ask what to change."
         val p = DevLoop.cfg(c)
-        if (p.getString("repo", "").isNullOrBlank()) p.edit().putString("repo", "chaotic369/tarx1.0.0").apply()
-        val useApi = p.getString("ai_pkg", null) == "api"
-        if (!useApi) {
-            android.os.Handler(android.os.Looper.getMainLooper()).post {
-                com.tarx.app.browser.BrowserVoice.space?.takeIf { it.isOnScreen() }?.let { s ->
-                    if (s.mode == "hidden" || s.mode == "full") s.set("half")
-                    s.paneFor(DevLoop.site(c)).show(DevLoop.site(c))
-                }
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            com.tarx.app.browser.BrowserVoice.space?.takeIf { it.isOnScreen() }?.let { s ->
+                if (s.mode == "hidden" || s.mode == "full") s.set("half")
+                s.paneFor(DevLoop.site(c)).show(DevLoop.site(c))
             }
         }
-        return runCatching {
-            c.startForegroundService(
-                Intent(c, DevService::class.java)
-                    .putExtra("task", change)
-                    .putExtra("api", useApi)
-            )
-        }.fold({ "Resolving repo, fetching latest, and starting patch." }, { "Could not start patch: ${it.message}" })
+        return runCatching { c.startForegroundService(Intent(c, DevService::class.java).putExtra("task", change)) }
+            .fold({ "Started. I will say when it is ready." }, { "Could not start Dev mode: ${it.message}" })
     }
 
     @Synchronized
@@ -178,3 +134,6 @@ object DevVoice {
         tts = TextToSpeech(c.applicationContext) { if (it == TextToSpeech.SUCCESS) tts?.speak(text, TextToSpeech.QUEUE_ADD, null, text) }
     }
 }
+
+
+

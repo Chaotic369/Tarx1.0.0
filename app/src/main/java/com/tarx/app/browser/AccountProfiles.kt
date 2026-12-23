@@ -14,9 +14,13 @@ class AccountProfiles(c: Context) {
     private val count get() = prefs.getInt("count", 1)
     private val deleted get() = prefs.getStringSet("deleted", emptySet())!!
     private val ids get() = (0 until count).filter { it.toString() !in deleted }
+    /** The site on screen. Each site remembers its own account. */
+    var site = ""
+    fun activeFor(name: String): Int = if (supported) prefs.getInt("active_$name", prefs.getInt("active", 0)).takeIf { it in ids } ?: 0 else 0
     var active: Int
-        get() = if (supported) prefs.getInt("active", 0) else 0
-        private set(v) = prefs.edit().putInt("active", v).apply()
+        get() = activeFor(site)
+        private set(v) = prefs.edit().putInt("active_$site", v).apply()
+    val single get() = ids.size < 2
     val label: String get() = prefs.getString("name_$active", null) ?: "${active + 1}"
 
     // A profile can only be removed before it is loaded, so finish earlier deletes at startup.
@@ -51,7 +55,9 @@ class AccountProfiles(c: Context) {
                 it.webStorage.deleteAllData()
             }
         }
-        prefs.edit().putStringSet("deleted", deleted + id.toString()).putInt("active", 0).apply()
+        prefs.edit().putStringSet("deleted", deleted + id.toString()).apply {
+            prefs.all.filter { it.key.startsWith("active") && it.value == id }.keys.forEach { putInt(it, 0) }
+        }.apply()
     }
 
     /** Call on a new WebView before anything else touches it. */

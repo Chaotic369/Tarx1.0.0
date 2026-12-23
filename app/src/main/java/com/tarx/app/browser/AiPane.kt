@@ -55,7 +55,7 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
     )
     private val accounts = AccountProfiles(a)
     private val webs = LinkedHashMap<String, WebView>(8, 0.75f, true)   // least recently used first
-    private fun key(site: String = current) = "${accounts.active}:$site"
+    private fun key(site: String = current) = "${accounts.activeFor(site)}:$site"
     private val prefs by lazy { a.getSharedPreferences("tarx_accounts", 0) }
     private val popups get() = prefs.getBoolean("popups", false)
 
@@ -79,13 +79,13 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
         val list = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(4), 0, dp(4)) }
         val window = PopupWindow(a)
         fun tint(v: ImageView, color: String) = v.apply { setColorFilter(Color.parseColor(color)) }
-        fun divider() = list.addView(View(a).apply { setBackgroundColor(Color.parseColor("#3C4043")) },
+        fun divider() = list.addView(View(a).apply { setBackgroundColor(Color.parseColor("#17FFFFFF")) },
             LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(4); bottomMargin = dp(4) })
         if (header.isNotEmpty()) {
             val strip = LinearLayout(a)
             header.forEach { h ->
                 strip.addView(tint(iconButton(h.icon, h.name) { window.dismiss(); h.tap() },
-                    if (h.checked == true) "#8AB4F8" else "#E8EAED"), LinearLayout.LayoutParams(0, dp(44), 1f))
+                    if (h.checked == true) "#EC3B46" else "#ECECEC"), LinearLayout.LayoutParams(0, dp(38), 1f))
             }
             list.addView(strip)
             divider()
@@ -100,32 +100,32 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
                 }.resourceId)
                 setOnClickListener { window.dismiss(); item.tap() }
             }
-            line.addView(tint(ImageView(a).apply { setImageResource(item.icon) }, "#BDC1C6"), LinearLayout.LayoutParams(dp(18), dp(18)))
+            line.addView(tint(ImageView(a).apply { setImageResource(item.icon) }, "#A0A0A0"), LinearLayout.LayoutParams(dp(18), dp(18)))
             line.addView(TextView(a).apply {
                 text = item.name
                 textSize = 14f
                 maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.END
-                setTextColor(Color.parseColor("#E8EAED"))
+                setTextColor(Color.parseColor("#ECECEC"))
                 setPadding(dp(16), 0, dp(8), 0)
             }, LinearLayout.LayoutParams(0, -2, 1f))
             item.checked?.let { on ->
                 line.addView(TextView(a).apply {
                     text = if (on) "\u2611" else "\u2610"
                     textSize = 18f
-                    setTextColor(Color.parseColor(if (on) "#8AB4F8" else "#BDC1C6"))
+                    setTextColor(Color.parseColor(if (on) "#EC3B46" else "#A0A0A0"))
                 })
                 line.contentDescription = item.name + if (on) ", on" else ", off"
             }
-            list.addView(line, LinearLayout.LayoutParams(-1, dp(44)))
+            list.addView(line, LinearLayout.LayoutParams(-1, dp(38)))
         }
         window.contentView = ScrollView(a).apply { addView(list) }
-        window.width = dp(256)
+        window.width = dp(224)
         window.height = ViewGroup.LayoutParams.WRAP_CONTENT
         window.isFocusable = true
         window.isOutsideTouchable = true
         window.elevation = dp(8).toFloat()
-        window.setBackgroundDrawable(GradientDrawable().apply { setColor(Color.parseColor("#2D2E31")); cornerRadius = dp(8).toFloat() })
+        window.setBackgroundDrawable(GradientDrawable().apply { setColor(Color.parseColor("#101010")); cornerRadius = dp(14).toFloat(); setStroke(dp(1), Color.parseColor("#17FFFFFF")) })
         popup = window
         window.showAsDropDown(menuButton, 0, -menuButton.height, android.view.Gravity.END)
     }
@@ -145,6 +145,11 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
             Item(R.drawable.ic_br_desktop, "Desktop site", web != null && web in desktop) { toggleDesktop() },
             Item(R.drawable.ic_br_fit, "Zoom (${web?.let { PageFit.get(it) } ?: 100}%)") { zoomMenu() },
         )
+        items += Item(R.drawable.ic_br_web, "Site switcher", siteBar.visibility == View.VISIBLE) {
+            val show = siteBar.visibility != View.VISIBLE
+            siteBar.visibility = if (show) View.VISIBLE else View.GONE
+            prefs.edit().putBoolean("sitebar", show).apply()
+        }
         if (onFull != null) items += Item(R.drawable.ic_br_fit, "Full screen") { onFull?.invoke() }
         items += listOf(
             null,
@@ -342,10 +347,12 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
         textSize = 12f
         hint = "Search or type a web address"
         setSelectAllOnFocus(true)
-        setTextColor(Color.parseColor("#F2F3F5"))
-        setHintTextColor(Color.parseColor("#8A8F99"))
+        setTextColor(Color.parseColor("#ECECEC"))
+        setHintTextColor(Color.parseColor("#7A7A7A"))
         background = null
-        setPadding(dp(6), 0, dp(4), 0)
+        setPadding(dp(4), 0, dp(2), 0)
+        textSize = 11.5f
+        includeFontPadding = false
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
         imeOptions = EditorInfo.IME_ACTION_GO
         setOnEditorActionListener { _, _, event ->
@@ -363,9 +370,9 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
         textSize = 10f
         gravity = android.view.Gravity.CENTER
         includeFontPadding = false
-        setTextColor(Color.parseColor("#E8EAED"))
+        setTextColor(Color.parseColor("#ECECEC"))
         setTypeface(typeface, android.graphics.Typeface.BOLD)
-        background = InsetDrawable(GradientDrawable().apply { setStroke(dp(2), Color.parseColor("#E8EAED")); cornerRadius = dp(4).toFloat() }, dp(6), dp(9), dp(6), dp(9))
+        background = InsetDrawable(GradientDrawable().apply { setStroke(dp(2), Color.parseColor("#ECECEC")); cornerRadius = dp(4).toFloat() }, dp(6), dp(9), dp(6), dp(9))
         contentDescription = "Tabs"
         setOnClickListener { showTabs() }
     }
@@ -374,22 +381,24 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
         maxLines = 1
         gravity = android.view.Gravity.CENTER
         includeFontPadding = false
-        setTextColor(Color.parseColor("#E8EAED"))
+        setTextColor(Color.parseColor("#ECECEC"))
         val icon = a.getDrawable(R.drawable.ic_br_user)!!.mutate().apply {
             setBounds(0, 0, dp(13), dp(13))
-            setTint(Color.parseColor("#E8EAED"))
+            setTint(Color.parseColor("#ECECEC"))
         }
         setCompoundDrawables(icon, null, null, null)
         compoundDrawablePadding = dp(3)
-        setPadding(dp(8), 0, dp(8), 0)
-        background = InsetDrawable(pillShape("#303134"), dp(2), dp(2), dp(2), dp(2))
+        setPadding(dp(6), 0, dp(6), 0)
+        background = InsetDrawable(pillShape("#141414"), dp(2), dp(2), dp(2), dp(2))
         contentDescription = "Switch account"
-        setOnClickListener { nextAccount() }
+        maxWidth = dp(64)
+        ellipsize = android.text.TextUtils.TruncateAt.END
+        setOnClickListener { if (accounts.single) accountMenu() else nextAccount() }
         setOnLongClickListener { accountMenu(); true }
     }
     private val progress = ProgressBar(a, null, android.R.attr.progressBarStyleHorizontal).apply {
         max = 100
-        progressTintList = ColorStateList.valueOf(Color.parseColor("#8AB4F8"))
+        progressTintList = ColorStateList.valueOf(Color.parseColor("#EC3B46"))
         progressBackgroundTintList = ColorStateList.valueOf(Color.TRANSPARENT)
         visibility = View.INVISIBLE
     }
@@ -410,14 +419,14 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
         if (on) progress.post(tick)
     }
 
-    private val findCount = TextView(a).apply { textSize = 11f; setTextColor(Color.parseColor("#8A8F99")); gravity = android.view.Gravity.CENTER }
+    private val findCount = TextView(a).apply { textSize = 11f; setTextColor(Color.parseColor("#7A7A7A")); gravity = android.view.Gravity.CENTER }
     private val findInput = EditText(a).apply {
         isSingleLine = true
         textSize = 12f
         hint = "Find on page"
-        setTextColor(Color.parseColor("#F2F3F5"))
-        setHintTextColor(Color.parseColor("#8A8F99"))
-        background = pillShape("#1C1E23")
+        setTextColor(Color.parseColor("#ECECEC"))
+        setHintTextColor(Color.parseColor("#7A7A7A"))
+        background = pillShape("#141414")
         setPadding(dp(12), 0, dp(12), 0)
         imeOptions = EditorInfo.IME_ACTION_SEARCH
         addTextChangedListener(object : TextWatcher {
@@ -446,28 +455,34 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
     /** Docked Chrome-style top bar: home, address, new tab, tab switcher, menu. */
     private val toolbar = LinearLayout(a).apply {
         gravity = android.view.Gravity.CENTER_VERTICAL
-        setBackgroundColor(Color.parseColor("#1F2023"))
+        setBackgroundColor(Color.parseColor("#050505"))
         setPadding(dp(2), 0, dp(2), 0)
         val field = LinearLayout(a).apply {
-            background = pillShape("#303134")
+            background = pillShape("#141414")
             gravity = android.view.Gravity.CENTER_VERTICAL
-            setPadding(dp(10), 0, dp(2), 0)
-            addView(lock, LinearLayout.LayoutParams(dp(11), dp(11)))
+            setPadding(dp(8), 0, 0, 0)
+            addView(lock, LinearLayout.LayoutParams(dp(9), dp(9)))
             addView(address, LinearLayout.LayoutParams(0, -1, 1f))
-            addView(reloadButton, LinearLayout.LayoutParams(dp(28), -1))
+            addView(reloadButton, LinearLayout.LayoutParams(dp(22), -1))
         }
-        reloadButton.setPadding(dp(6), dp(6), dp(6), dp(6))
-        addView(iconButton(R.drawable.ic_br_home, "Home") { newChat() }, LinearLayout.LayoutParams(dp(32), dp(38)))
-        addView(field, LinearLayout.LayoutParams(0, dp(30), 1f).apply { leftMargin = dp(2); rightMargin = dp(2) })
-        addView(iconButton(R.drawable.ic_br_plus, "New tab") { newTab() }, LinearLayout.LayoutParams(dp(32), dp(38)))
-        addView(tabButton, LinearLayout.LayoutParams(dp(32), dp(38)))
-        addView(menuButton, LinearLayout.LayoutParams(dp(30), dp(38)))
+        reloadButton.setPadding(dp(4), dp(5), dp(4), dp(5))
+        addView(iconButton(R.drawable.ic_br_home, "Home") { newChat() }, LinearLayout.LayoutParams(dp(28), dp(34)))
+        listOf(iconButton(R.drawable.ic_br_back, "Back") { webs[key()]?.goBack() },
+            iconButton(R.drawable.ic_br_forward, "Forward") { forward() }).forEach {
+            it.setPadding(dp(6), dp(9), dp(6), dp(9))
+            addView(it, LinearLayout.LayoutParams(dp(28), dp(34)))
+        }
+        addView(field, LinearLayout.LayoutParams(0, dp(24), 1f).apply { leftMargin = dp(2); rightMargin = dp(2) })
+        addView(accountButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(28)))
+        tabButton.setOnLongClickListener { newTab(); true }
+        addView(tabButton, LinearLayout.LayoutParams(dp(28), dp(34)))
+        addView(menuButton, LinearLayout.LayoutParams(dp(26), dp(34)))
     }
 
     /** Compact icon-only site switcher + quick account cycle button under the toolbar. */
     private val siteBar = LinearLayout(a).apply {
         gravity = android.view.Gravity.CENTER_VERTICAL
-        setBackgroundColor(Color.parseColor("#1F2023"))
+        setBackgroundColor(Color.parseColor("#050505"))
         setPadding(dp(4), 0, dp(4), dp(2))
         sites.forEach { (name, _) ->
             val res = when (name) {
@@ -482,7 +497,6 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
             siteTabs[name] = tab
             addView(tab, LinearLayout.LayoutParams(0, dp(26), 1f))
         }
-        addView(accountButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(26)).apply { leftMargin = dp(4) })
     }
 
     private fun hideKeyboard() {
@@ -494,10 +508,11 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
         orientation = LinearLayout.VERTICAL
         setBackgroundColor(Color.BLACK)
         visibility = View.GONE
-        addView(toolbar, LinearLayout.LayoutParams(-1, dp(38)))
+        addView(toolbar, LinearLayout.LayoutParams(-1, dp(34)))
+        siteBar.visibility = if (prefs.getBoolean("sitebar", false)) View.VISIBLE else View.GONE
         addView(siteBar, LinearLayout.LayoutParams(-1, dp(28)))
-        addView(findBar, LinearLayout.LayoutParams(-1, dp(38)))
-        addView(progress, LinearLayout.LayoutParams(-1, dp(2)))
+        addView(findBar, LinearLayout.LayoutParams(-1, dp(34)))
+        addView(progress, LinearLayout.LayoutParams(-1, dp(1)))
         stage.addView(host, FrameLayout.LayoutParams(-1, -1))
         addView(stage, LinearLayout.LayoutParams(-1, 0, 1f))
     }
@@ -506,7 +521,7 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
         text = label
         textSize = 12f
         gravity = android.view.Gravity.CENTER
-        setTextColor(Color.parseColor("#C3CCD6"))
+        setTextColor(Color.parseColor("#A0A0A0"))
         setOnClickListener { tap() }
     }
 
@@ -514,7 +529,7 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
         setImageResource(res)
         scaleType = ImageView.ScaleType.FIT_CENTER
         contentDescription = label
-        setPadding(dp(8), dp(11), dp(8), dp(11))   // 16 dp glyph in a 32 x 38 dp touch area
+        setPadding(dp(8), dp(9), dp(8), dp(9))   // 16 dp glyph in a 32 x 34 dp touch area
         setOnClickListener { tap() }
     }
 
@@ -527,8 +542,8 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
 
     private fun markSite() = siteTabs.forEach { (name, tab) ->
         val on = name == current
-        tab.background = if (on) InsetDrawable(pillShape("#303134"), dp(4), dp(2), dp(4), dp(2)) else null
-        val color = Color.parseColor(if (on) "#F2F3F5" else "#8A8F99")
+        tab.background = if (on) InsetDrawable(pillShape("#141414"), dp(4), dp(2), dp(4), dp(2)) else null
+        val color = Color.parseColor(if (on) "#ECECEC" else "#7A7A7A")
         tab.setColorFilter(color)
         tab.setPadding(0, dp(5), 0, dp(5))   // setting a background resets the padding
     }
@@ -575,6 +590,7 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
 
     fun show(name: String = current) {
         current = name
+        accounts.site = name
         val web = webs.getOrPut(key(name)) {
             WebView(a).also { w ->
                 accounts.bind(w)

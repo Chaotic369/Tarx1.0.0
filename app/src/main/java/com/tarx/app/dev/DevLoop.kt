@@ -77,7 +77,7 @@ class DevLoop(private val c: Context, rawRepo: String, private val forceApi: Boo
 
     /** Syncs only when GitHub main SHA actually moved; otherwise instant RAM hot-cache hit. */
     fun fetch() {
-        require(gh.token.isNotEmpty()) { "Add a GitHub token first." }
+        require(gh.token.isNotEmpty()) { "Paste your GitHub token in chat first." }
         val remoteSha = runCatching { get("/commits/main").optString("sha").orEmpty() }.getOrDefault("")
         if (remoteSha.isNotBlank() && cachedRepo == repo && cachedSha == remoteSha && ramCache.isNotEmpty() && root.isDirectory) {
             log("RAM hot-cache hit (${ramCache.size} files @ ${remoteSha.take(7)})")
@@ -234,6 +234,13 @@ class DevLoop(private val c: Context, rawRepo: String, private val forceApi: Boo
             idle = if (cmds.isEmpty()) idle + 1 else 0
             check(idle < 3) { "The AI sent no usable command three times." + if (broken) "" else " Nothing was pushed." }
             if (done != null && !failedEdit && changed.isNotEmpty()) {
+                if (!RepoGuess.isSelf(repo)) {
+                    // Another repo: commit only. Hot push and APK install are for Tarx itself.
+                    log("Committing ${changed.size} file(s) to $repo")
+                    api.commit(repo, "main", changed.associateWith { p -> File(root, p).takeIf { it.isFile }?.readBytes() }, done)
+                    remember(done)
+                    return File(c.cacheDir, "tarx-commit.ok")
+                }
                 if (HotSync.canHotPush(changed)) {
                     val badHot = runCatching { HotSync.validateLocal(root, changed) }.exceptionOrNull()?.message
                     if (badHot != null) {

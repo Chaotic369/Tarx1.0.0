@@ -78,13 +78,13 @@ object BlackoutOverlay {
         private set
     @Volatile var hideCaption = false
         private set
-    @Volatile var hideNotes = false
+    @Volatile var hideNotes = true
         private set
     @Volatile var hideTaskTitle = true
         private set
     @Volatile var hideTaskDate = true
         private set
-    @Volatile var hideStats = false
+    @Volatile var hideStats = true
         private set
     @Volatile var hideBattery = false
         private set
@@ -105,10 +105,10 @@ object BlackoutOverlay {
         hideHud = false
         hideOrb = false
         hideCaption = false
-        hideNotes = false
+        hideNotes = true
         hideTaskTitle = true
         hideTaskDate = true
-        hideStats = false
+        hideStats = true
         hideBattery = false
         hideStorage = false
         hideRam = false
@@ -609,7 +609,7 @@ object BlackoutOverlay {
             "blackout", "black", "black_mode" -> {
                 active = true
                 runOnMain { setBlack(true) }
-                "Blackout mode on"
+                "Blackout mode has been removed"
             }
             "blackout_off", "black_off", "normal" -> {
                 if (!black) return "Blackout mode is already off"
@@ -652,7 +652,7 @@ object BlackoutOverlay {
     }
 
     fun enterBlackoutFromMain() {
-        if (!active) active = true
+        return
         runOnMain { setBlack(true) }
     }
 
@@ -996,7 +996,7 @@ object BlackoutOverlay {
     }
 
     private fun setBlack(on: Boolean) {
-        if (on == black) return
+        if (on || on == black) return
         val s = svc() ?: return
         black = on
         TarxApp.get(s).overlay.blackoutChanged(on)

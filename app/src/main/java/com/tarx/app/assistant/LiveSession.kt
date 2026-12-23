@@ -442,7 +442,21 @@ When you finish a task, say so in one short sentence. If the user says stop or g
             return
         }
         val t = text.trim(); if (t.isEmpty()) return
+        // A pasted Gemini key is tested, saved on the phone, and never shown in the chat.
+        Regex("AIza[0-9A-Za-z_-]{35}|AQ\\.[0-9A-Za-z_-]{30,}").find(t)?.value?.let { k ->
+            scope.launch {
+                val ok = withContext(Dispatchers.IO) { runCatching { app.gemini.listModels(k); app.settings.saveGeminiKey(k) }.isSuccess }
+                addEntry("you", "(Gemini key)")
+                addEntry("tarx", if (ok) "Gemini key saved, encrypted on this phone." else "That Gemini key did not work, so it was not saved.", ok)
+                val rest = t.replace(k, "").trim()
+                if (ok && rest.count { it.isLetter() } >= 3) sendText(rest)
+            }
+            return
+        }
         scope.launch {
+            // Patch commands and answers to the patch job run locally, before any model.
+            var said = ""
+            if (com.tarx.app.dev.DevVoice.handle(app, t) { said = it }) { addEntry("you", t); addEntry("tarx", said); return@launch }
             if (!active.value) { pendingText = t; start("Chat", mic = false); return@launch }
             if (!ready) { pendingText = t; return@launch }
             sendTyped(t)
@@ -1899,8 +1913,7 @@ When you finish a task, say so in one short sentence. If the user says stop or g
                     desc = "Open $q"
                     // "file manager" / "files" always means Tarx's own file manager sheet, never another app with a similar name
                     if (com.tarx.app.executor.FileNames.isManager(q)) { desc = "Open file manager"; withContext(Dispatchers.IO) { com.tarx.app.executor.FileTools.run(app, "open_manager") { "" } } } else {
-                    // "Tarx Dev" is a screen inside this package, not a separate app; only the personal build declares it.
-                    if (q.trim().equals("tarx dev", true) && runCatching { app.startActivity(Intent().setClassName(app.packageName, "com.tarx.app.dev.DevActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess) "Opened Tarx Dev" else {
+                    if (q.trim().equals("tarx dev", true)) "Tarx Dev works from chat now. Say what to patch." else {
                     appDoubt(q)?.let { throw StepFailure(it) }
                     val pkg = resolvePackage(q) ?: throw StepFailure("No installed app matches \"$q\".")
                     val fo = fastOpened

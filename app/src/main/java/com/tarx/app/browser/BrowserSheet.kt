@@ -44,7 +44,7 @@ class BrowserSheet(private val a: Activity) {
         setPadding(dp(pad), dp(pad), dp(pad), dp(pad))
     }
 
-    fun title(value: String) = body.addView(label(value, 12f, "#8A8F99").apply { setPadding(dp(4), dp(10), dp(4), dp(6)) })
+    fun title(value: String) = body.addView(label(value, 12f, "#7A7A7A").apply { setPadding(dp(4), dp(10), dp(4), dp(6)) })
 
     class Tile(val icon: Int, val name: String, val on: Boolean = false, val tap: () -> Unit)
 
@@ -60,11 +60,11 @@ class BrowserSheet(private val a: Activity) {
                 setOnClickListener { dialog.dismiss(); t.tap() }
             }
             val glyph = icon(t.icon, 11).apply {
-                background = shape(Color.parseColor(if (t.on) "#F2F3F5" else "#1C1E23"), 999f)
-                if (t.on) setColorFilter(Color.parseColor("#0E0F12"))
+                background = shape(Color.parseColor(if (t.on) "#ECECEC" else "#141414"), 999f)
+                if (t.on) setColorFilter(Color.parseColor("#050505"))
             }
             cell.addView(glyph, LinearLayout.LayoutParams(dp(40), dp(40)))
-            cell.addView(label(t.name, 11f, "#C3CCD6").apply { gravity = Gravity.CENTER; setPadding(0, dp(4), 0, 0) })
+            cell.addView(label(t.name, 11f, "#A0A0A0").apply { gravity = Gravity.CENTER; setPadding(0, dp(4), 0, 0) })
             row.addView(cell, LinearLayout.LayoutParams(0, -2, 1f))
         }
         repeat(4 - line.size) { row.addView(android.view.View(a), LinearLayout.LayoutParams(0, 1, 1f)) }
@@ -76,13 +76,13 @@ class BrowserSheet(private val a: Activity) {
         val row = LinearLayout(a).apply {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(12), 0, dp(4), 0)
-            background = shape(Color.parseColor(if (selected) "#1C1E23" else "#14161B"), dp(14).toFloat())
+            background = shape(Color.parseColor(if (selected) "#141414" else "#101010"), dp(14).toFloat())
             setOnClickListener { dialog.dismiss(); tap() }
         }
         val words = LinearLayout(a).apply {
             orientation = LinearLayout.VERTICAL
-            addView(label(name, 13f, "#F2F3F5"))
-            if (detail.isNotEmpty()) addView(label(detail, 11f, "#8A8F99"))
+            addView(label(name, 13f, "#ECECEC"))
+            if (detail.isNotEmpty()) addView(label(detail, 11f, "#7A7A7A"))
         }
         row.addView(words, LinearLayout.LayoutParams(0, -2, 1f))
         if (action != 0) row.addView(icon(action, 13).apply {
@@ -97,7 +97,7 @@ class BrowserSheet(private val a: Activity) {
         val scroll = ScrollView(a).apply {
             val r = dp(22).toFloat()
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#0E0F12"))
+                setColor(Color.parseColor("#050505"))
                 cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
             }
             addView(body)
