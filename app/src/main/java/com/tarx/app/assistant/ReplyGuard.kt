@@ -30,7 +30,7 @@ object ReplyGuard {
 
     /** A tool result of this request. */
     @Volatile private var lastBad = false
-    private val CLAIM = Regex("(?i)\\b(?:has|have|had|i've|i have) (?:been )?(?:now )?(?:successfully )?(?:sent|played|opened|set|removed|liked|delivered|scrolled|moved|returned|turned|started|typed|entered|navigated|cleared|lowered|closed)\\b|\\bis (?:now )?(?:sent|playing|open|done|delivered)\\b|\\b(?:kar|kara|kiya|ki)\\s*(?:diya|dia|di|liya)\\b|\\bbhej(?:a|\\s*diya)\\b|\\bho\\s*(?:gaya|gayi|chuka|cuka|ga)\\b|\\b(?:sampann|saphal|pura|puri)\\b|कर दिया|कर दी|भेज दिया|हो गया|हो चुका|पूरा|सफल")
+    private val CLAIM = Regex("(?i)\\b(?:has|have|had|i've|i have) (?:been )?(?:now )?(?:successfully )?(?:sent|played|opened|set|removed|liked|delivered|scrolled|moved|returned|turned|started|typed|entered|navigated|cleared|lowered|closed|attached|exported|re[ -]?exported|uploaded|pasted)\\b|\\bis (?:now )?(?:sent|playing|open|done|delivered)\\b|\\b(?:kar|kara|kiya|ki)\\s*(?:diya|dia|di|liya)\\b|\\bbhej(?:a|\\s*diya)\\b|\\bho\\s*(?:gaya|gayi|chuka|cuka|ga)\\b|\\b(?:sampann|saphal|pura|puri)\\b|कर दिया|कर दी|भेज दिया|हो गया|हो चुका|पूरा|सफल")
     private val HEDGE = Regex("(?i)\\b(?:could not|couldn'?t|can'?t|cannot|unable|failed|did not|didn'?t|not sure|unconfirmed|not confirmed|let me|trying|try again)\\b|\\b(?:nahi[nm]?|nhi)\\s+(?:ho|hua|hui|kar|bhej|mil|dikh|khul|kiya|bheja)|\\basaphal\\b|असफल|नहीं\\s+(?:हो|हुआ|कर|भेज|मिल)")
     /** A FAILED/UNCONFIRMED result happened and no read_screen has proved anything since. */
     @Volatile private var unverifiedBad = false
@@ -83,6 +83,10 @@ object ReplyGuard {
     fun actionCount(): Int = actions
     /** No failed or unproven step in this request. */
     fun cleanRun(): Boolean = !lastBad && !unverifiedBad
+
+    /** "I am attaching it now" said when no tool has run for this request: words instead of the action. */
+    private val PROMISE = Regex("""(?i)\bI(?:\s+am|'m|\s+will|'ll)\s+(?:now\s+)?(?:attach|search|locat|open|scroll|tap|export|re[ -]?export|upload|past|check|examin|continu|verify|switch)\w*""")
+    fun emptyPromise(reply: String): Boolean = evidence.isEmpty() && !reply.trimEnd().endsWith("?") && !HEDGE.containsMatchIn(reply) && PROMISE.containsMatchIn(reply)
 
     /** True when the last tool result of this request failed or could not be confirmed, yet the reply says it was done. */
     /** More ways the model says "it worked" (English and Hinglish) that [CLAIM] misses: "successfully", "secured", "aa gaya", "maine scroll kiya". */

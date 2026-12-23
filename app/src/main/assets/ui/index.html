@@ -1226,14 +1226,14 @@ html body #ph#ph#ph.liveon #home #orb::after{transform:scale(1.02)}
 html body #ph#ph#ph.speaking #home #orb::after{transform:scale(1.03)}
 </style>
 <style id="liquid-glass">
-html body #ph#ph#ph{background:radial-gradient(80% 40% at 100% 8%,rgba(104,76,255,.26),transparent 70%),radial-gradient(85% 45% at 0% 52%,rgba(20,120,235,.2),transparent 70%),radial-gradient(100% 40% at 75% 100%,rgba(30,200,205,.14),transparent 70%),var(--bg)!important}
+html body #ph#ph#ph{background:radial-gradient(80% 40% at 100% 8%,hsl(calc(212deg + var(--orbhue,0deg) + 37deg * var(--hspread,1)) 100% 65% / .26),transparent 70%),radial-gradient(85% 45% at 0% 52%,hsl(calc(212deg + var(--orbhue,0deg)) 84% 50% / .2),transparent 70%),radial-gradient(100% 40% at 75% 100%,hsl(calc(212deg + var(--orbhue,0deg) + -30deg * var(--hspread,1)) 74% 46% / .14),transparent 70%),var(--bg)!important}
 html body #ph#ph#ph::before{display:none!important}
 html body #ph#ph#ph :is(main,.scr,.body,.bar,#msgs,#setb,#nvdock){background-color:transparent!important;background-image:none!important}
 html body #ph#ph#ph :is(.grp,.group,.list,.appcard,.app,.acard,.w,.wcard,.setup,#dyn>*,#todoBox>*,#apps>*,#setb>div:not(:has(>h3))){background-color:var(--lg)!important;box-shadow:var(--rim)!important;}
 :root,:root[data-theme=dark],:root[data-theme=light]{--lg:rgba(255,255,255,.03);--rim:inset 0 1px 0 rgba(255,255,255,.18),inset 0 -1px 0 rgba(255,255,255,.04),inset 0 0 0 1px rgba(255,255,255,.06),0 10px 30px rgba(0,0,0,.3);--bg:#04060f;--bg2:#04060f;--sf:#111626;--card:var(--lg);--ctl:rgba(255,255,255,.08);--ctl2:rgba(255,255,255,.15);--on:#f4f6ff;--on2:#a9b1c9;--on3:#707991;--ac:#8fb4ff;--ac-fg:#06102a;--ac2:rgba(143,180,255,.18)}
 :root[data-theme=light]{--lg:rgba(255,255,255,.45);--rim:inset 0 1px 0 #fff,inset 0 0 0 1px rgba(255,255,255,.6),0 10px 28px rgba(40,60,120,.14);--bg:#e8edfa;--bg2:#e8edfa;--sf:#f7f9ff;--ctl:rgba(255,255,255,.55);--ctl2:rgba(255,255,255,.85);--on:#10162b;--on2:#4d5775;--on3:#7b849e;--ac:#2454d6;--ac-fg:#fff}
 html body,html body #ph{background:var(--bg)!important}
-html body #ph::before{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(70% 38% at 100% 12%,rgba(92,70,230,.5),transparent 70%),radial-gradient(75% 40% at 0% 55%,rgba(20,110,220,.4),transparent 70%),radial-gradient(90% 35% at 70% 100%,rgba(30,190,200,.28),transparent 70%)}
+html body #ph::before{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(70% 38% at 100% 12%,hsl(calc(212deg + var(--orbhue,0deg) + 36deg * var(--hspread,1)) 76% 59% / .5),transparent 70%),radial-gradient(75% 40% at 0% 55%,hsl(calc(212deg + var(--orbhue,0deg) + 1deg * var(--hspread,1)) 83% 47% / .4),transparent 70%),radial-gradient(90% 35% at 70% 100%,hsl(calc(212deg + var(--orbhue,0deg) + -28deg * var(--hspread,1)) 74% 45% / .28),transparent 70%)}
 html body #ph main{position:relative;background:transparent!important}
 html body #ph .scr,html body #ph .bar{background:transparent!important}
 html body #ph#ph #chat::before{display:none}
@@ -1270,7 +1270,7 @@ html body #ph#ph#ph#ph#ph#ph#ph#ph :is(button:not(#orb),summary):active{transfor
 @keyframes lgpop{from{transform:scale(.7)}to{transform:none}}
 html body #ph#ph#ph#ph#ph#ph#ph#ph#ph #actTabs{background:linear-gradient(160deg,rgba(255,255,255,.06),transparent 45%),var(--lg)!important;border-radius:999px!important;padding:4px!important;gap:4px!important;border:0!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.28),inset 0 0 0 1px rgba(255,255,255,.1),0 8px 24px rgba(0,0,0,.25)!important}
 html body #ph#ph#ph#ph#ph#ph#ph#ph#ph #actTabs button{background:transparent!important;box-shadow:none!important;border:0!important;border-radius:999px!important;color:var(--on2)!important}
-html body #ph#ph#ph#ph#ph#ph#ph#ph#ph #actTabs button.p{background:linear-gradient(180deg,rgba(143,180,255,.3),rgba(143,180,255,.12))!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.4),inset 0 0 0 1px rgba(255,255,255,.12)!important;color:#fff!important}
+html body #ph#ph#ph#ph#ph#ph#ph#ph#ph #actTabs button.p{background:linear-gradient(180deg,hsl(calc(212deg + var(--orbhue,0deg) + 8deg * var(--hspread,1)) 100% 78% / .3),hsl(calc(212deg + var(--orbhue,0deg) + 8deg * var(--hspread,1)) 100% 78% / .12))!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.4),inset 0 0 0 1px rgba(255,255,255,.12)!important;color:#fff!important}
 html body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph #actTabs{background:transparent!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.22),inset 0 0 0 1px rgba(255,255,255,.08)!important}
 html body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph #actTabs button.p{background:linear-gradient(180deg,rgba(255,255,255,.07),rgba(255,255,255,0) 50%,rgba(255,255,255,.03))!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.55),inset 0 -1px 0 rgba(255,255,255,.22),inset 0 0 0 1px rgba(255,255,255,.1)!important}
 html body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph #nv,html body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph #nvfab{background:transparent!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.22),inset 0 0 0 1px rgba(255,255,255,.08)!important}
@@ -1283,7 +1283,7 @@ html body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph .lgs{position:absolute;left:0;top:0;
 @media (prefers-reduced-motion:no-preference){
 }
 @keyframes lgb{50%{transform:scale(1.07)}}
-html:not([data-theme=light]) body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph :is(.np,.card,.todo-card,.sys-card,#apps>*,#aq,.sswrap,#nv,#nvfab,#actTabs,.chip,.btn,.inp input,#setb .slist){background:linear-gradient(135deg,rgba(255,255,255,.11),rgba(255,255,255,.02) 35%,rgba(150,210,230,.03) 65%,rgba(150,210,230,.09))!important;box-shadow:inset .75px .75px .5px -.25px rgba(255,255,255,.38),inset -.75px -.75px .5px -.25px rgba(255,255,255,.22),inset 0 0 0 .5px rgba(255,255,255,.08),inset 0 0 12px rgba(190,225,255,.04),0 12px 28px rgba(0,0,0,.45)!important;border:0!important}
+html:not([data-theme=light]) body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph :is(.np,.card,.todo-card,.sys-card,#apps>*,#aq,.sswrap,#nv,#nvfab,#actTabs,.chip,.btn,.inp input,#setb .slist){background:linear-gradient(135deg,rgba(255,255,255,.11),rgba(255,255,255,.02) 35%,hsl(calc(212deg + var(--orbhue,0deg) + -17deg * var(--hspread,1)) 62% 75% / .03) 65%,hsl(calc(212deg + var(--orbhue,0deg) + -17deg * var(--hspread,1)) 62% 75% / .09))!important;box-shadow:inset .75px .75px .5px -.25px rgba(255,255,255,.38),inset -.75px -.75px .5px -.25px rgba(255,255,255,.22),inset 0 0 0 .5px rgba(255,255,255,.08),inset 0 0 12px hsl(calc(212deg + var(--orbhue,0deg) + -4deg * var(--hspread,1)) 100% 87% / .04),0 12px 28px rgba(0,0,0,.45)!important;border:0!important}
 html:not([data-theme=light]) body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph #setb .slist>.card{background:transparent!important;box-shadow:none!important}
 html:not([data-theme=light]) body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph .lgs{background:linear-gradient(135deg,rgba(255,255,255,.14),rgba(0,0,0,.18) 45%,rgba(255,255,255,.08));box-shadow:inset .75px .75px .5px -.25px rgba(255,255,255,.38),inset -.75px -.75px .5px -.25px rgba(255,255,255,.22),inset 0 0 0 .5px rgba(255,255,255,.08),inset 0 0 12px rgba(190,225,255,.04),0 3px 10px rgba(0,0,0,.4)}
 html:not([data-theme=light]) body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph :is(#actTabs,#nv) button{background:transparent!important;box-shadow:none!important}
@@ -1295,7 +1295,7 @@ html:not([data-theme=light]) body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph :is
 <style id="clear-glass">
 /* clear liquid glass: glass edges and depth, clear middle, no blur (must stay last) */
 html body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph *{}
-html:not([data-theme=light]) body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph :is(.np,.card,.todo-card,.sys-card,#apps>*,#aq,.sswrap,.chip,.btn,.inp input,#setb .slist,.msg,.bub,.workbar,#nv,#nvfab,#actTabs){background:linear-gradient(135deg,rgba(255,255,255,.06),rgba(255,255,255,0) 30%,rgba(255,255,255,0) 70%,rgba(150,210,230,.05))!important;box-shadow:inset 1px 1px .5px -.5px rgba(255,255,255,.42),inset -1px -1px .5px -.5px rgba(255,255,255,.26),inset 0 0 0 .5px rgba(255,255,255,.12),inset 3px 3px 8px -4px rgba(255,255,255,.14),inset -3px -3px 8px -4px rgba(170,215,255,.14),inset 0 0 16px rgba(190,225,255,.035),0 10px 26px rgba(0,0,0,.38)!important;border:0!important}
+html:not([data-theme=light]) body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph :is(.np,.card,.todo-card,.sys-card,#apps>*,#aq,.sswrap,.chip,.btn,.inp input,#setb .slist,.msg,.bub,.workbar,#nv,#nvfab,#actTabs){background:linear-gradient(135deg,rgba(255,255,255,.06),rgba(255,255,255,0) 30%,rgba(255,255,255,0) 70%,hsl(calc(212deg + var(--orbhue,0deg) + -17deg * var(--hspread,1)) 62% 75% / .05))!important;box-shadow:inset 1px 1px .5px -.5px rgba(255,255,255,.42),inset -1px -1px .5px -.5px rgba(255,255,255,.26),inset 0 0 0 .5px rgba(255,255,255,.12),inset 3px 3px 8px -4px rgba(255,255,255,.14),inset -3px -3px 8px -4px hsl(calc(212deg + var(--orbhue,0deg) + -4deg * var(--hspread,1)) 100% 83% / .14),inset 0 0 16px hsl(calc(212deg + var(--orbhue,0deg) + -4deg * var(--hspread,1)) 100% 87% / .035),0 10px 26px rgba(0,0,0,.38)!important;border:0!important}
 html:not([data-theme=light]) body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph :is(.lgs,#actTabs button.p,#nv button.on,.chip.p,.chip.on){background:rgba(255,255,255,.05)!important;box-shadow:inset 1px 1px .5px -.5px rgba(255,255,255,.42),inset -1px -1px .5px -.5px rgba(255,255,255,.26),inset 0 0 0 .5px rgba(255,255,255,.12),inset 3px 3px 8px -4px rgba(255,255,255,.14),inset -3px -3px 8px -4px rgba(170,215,255,.14),inset 0 0 16px rgba(190,225,255,.035),0 10px 26px rgba(0,0,0,.38)!important}
 html[data-theme=light] body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph :is(.np,.card,.todo-card,.sys-card,#apps>*,#aq,.sswrap,.chip,.btn,.inp input,#setb .slist,.msg,.bub,.workbar,#nv,#nvfab,#actTabs){background:linear-gradient(135deg,rgba(255,255,255,.4),rgba(255,255,255,.12) 35%,rgba(255,255,255,.12) 70%,rgba(255,255,255,.3))!important;box-shadow:inset 1px 1px .5px -.5px #fff,inset -1px -1px .5px -.5px #fff,inset 0 0 0 .5px rgba(16,22,43,.1),inset 0 0 14px rgba(255,255,255,.35),0 8px 22px rgba(40,60,120,.13)!important;border:0!important}
 html[data-theme=light] body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph :is(.lgs,#actTabs button.p,#nv button.on,.chip.p,.chip.on){background:rgba(255,255,255,.35)!important;box-shadow:inset 1px 1px .5px -.5px #fff,inset -1px -1px .5px -.5px #fff,inset 0 0 0 .5px rgba(16,22,43,.1),inset 0 0 14px rgba(255,255,255,.35),0 8px 22px rgba(40,60,120,.13)!important}
@@ -1313,7 +1313,7 @@ html body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph #home #orb.frames::af
 /* default background: black with the accent glowing up from the bottom; blue base follows the accent hue like the orb */
 #acglow{position:absolute;inset:0;z-index:0;pointer-events:none;background:radial-gradient(70% 15% at 50% 101%,hsl(calc(212deg + var(--orbhue,0deg)) 60% 80% / .95),hsl(calc(212deg + var(--orbhue,0deg)) 65% 68% / .6) 45%,hsl(calc(212deg + var(--orbhue,0deg)) 70% 60% / 0) 100%),linear-gradient(to top,hsl(calc(212deg + var(--orbhue,0deg)) 89% 37%) 0,hsl(calc(212deg + var(--orbhue,0deg)) 87% 30%) 6%,hsl(calc(212deg + var(--orbhue,0deg)) 90% 21%) 13%,hsl(calc(212deg + var(--orbhue,0deg)) 92% 13%) 19%,hsl(calc(212deg + var(--orbhue,0deg)) 94% 6%) 25%,hsl(calc(212deg + var(--orbhue,0deg)) 94% 0% / 0) 32%),#000}
 #ph.noglow #acglow{display:none}
-#ph:not(.softglow) #acglow{background:url('waves.svg') center/cover}
+#ph:not(.softglow) #acglow{background:var(--waves,url('waves.svg')) center/cover}
 </style>
 <style id="glass-blur">
 /* frosted glass: background shapes show through, softened. The list edge-fade mask stays off or the blur can't see the background */
@@ -1439,7 +1439,7 @@ const ACC=[['Graphite','#18181b'],['Blue','#2563eb'],['Purple','#7c3aed'],['Teal
 let ACCNOW='#18181b';
 const accName=h=>{const m=ACC.find(c=>c[1]===h);return m?m[0]:'Custom'};
 const accFg=h=>{const n=parseInt(h.slice(1),16),r=n>>16,g=n>>8&255,b=n&255;return (r*299+g*587+b*114)/1000>150?'#111':'#fff'};
-function orbHue(h){var n=parseInt(h.slice(1),16),r=(n>>16)/255,g=(n>>8&255)/255,b=(n&255)/255,x=Math.max(r,g,b),m=Math.min(r,g,b),d=x-m,l=(x+m)/2,s=d?d/(1-Math.abs(2*l-1)):0,u=0;if(d)u=60*(x===r?((g-b)/d+6)%6:x===g?(b-r)/d+2:(r-g)/d+4);document.documentElement.style.setProperty('--orbhue',(s<.25||l<.15||l>.9?0:Math.round(u-211))+'deg')}
+function orbHue(h){var n=parseInt(h.slice(1),16),r=(n>>16)/255,g=(n>>8&255)/255,b=(n&255)/255,x=Math.max(r,g,b),m=Math.min(r,g,b),d=x-m,l=(x+m)/2,s=d?d/(1-Math.abs(2*l-1)):0,u=0;if(d)u=60*(x===r?((g-b)/d+6)%6:x===g?(b-r)/d+2:(r-g)/d+4);var k=(s<.25||l<.15||l>.9?0:Math.round(u-211));document.documentElement.style.setProperty('--hspread',k?'.3':'1');document.documentElement.style.setProperty('--orbhue',k+'deg')}
 function applyAccent(h){h=/^#[0-9a-f]{6}$/i.test(h||'')?h.toLowerCase():'#18181b';
   ACCNOW=h;try{if(!HAS)localStorage.setItem('tarx.accent',h)}catch(e){}
   document.documentElement.style.setProperty('--ac',h);orbHue(h);
@@ -3226,7 +3226,22 @@ document.addEventListener('click',e=>{if(e.target.closest('button,summary')&&nav
 /* wallpaper picker (Settings > Look) */
 (()=>{
 const ph=document.getElementById('ph'),setb=document.getElementById('setb'),root=document.documentElement;
-const P={glow:'',soft:'',black:'#000',blue:'linear-gradient(150deg,#03033a 20%,#1234b8 45%,#04044a 62%,#4b3fc4 85%,#03033a)',violet:'radial-gradient(90% 50% at 90% 10%,#3b2378,transparent),radial-gradient(90% 50% at 0% 80%,#10386e,transparent),#05040d'};
+const P={glow:'',soft:'',black:'#000',blue:'linear-gradient(150deg,hsl(calc(212deg + var(--orbhue,0deg) + 28deg * var(--hspread,1)) 90% 12%) 20%,hsl(calc(212deg + var(--orbhue,0deg) + 16deg * var(--hspread,1)) 82% 40%) 45%,hsl(calc(212deg + var(--orbhue,0deg) + 28deg * var(--hspread,1)) 90% 15%) 62%,hsl(calc(212deg + var(--orbhue,0deg) + 33deg * var(--hspread,1)) 53% 51%) 85%,hsl(calc(212deg + var(--orbhue,0deg) + 28deg * var(--hspread,1)) 90% 12%))',violet:'radial-gradient(90% 50% at 90% 10%,hsl(calc(212deg + var(--orbhue,0deg) + 45deg * var(--hspread,1)) 55% 30%),transparent),radial-gradient(90% 50% at 0% 80%,hsl(calc(212deg + var(--orbhue,0deg) + 2deg * var(--hspread,1)) 75% 25%),transparent),#05040d'};
+/* Flow waves: an SVG loaded by url() cannot read CSS variables, so rebuild it with its hues shifted like every other wallpaper */
+const WAVES='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 390 844" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="a" x1="0" y1="1" x2="1" y2="0"><stop stop-color="#0a22d8"/><stop offset=".6" stop-color="#3a48c8"/><stop offset="1" stop-color="#b49ae0"/></linearGradient><linearGradient id="b" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#07106a"/><stop offset=".55" stop-color="#2b36c4"/><stop offset="1" stop-color="#a98ad8"/></linearGradient><linearGradient id="c" x1="1" y1="0" x2="0" y2="1"><stop stop-color="#7a3fd0"/><stop offset=".45" stop-color="#0c3a9c"/><stop offset="1" stop-color="#05064a"/></linearGradient></defs><rect width="390" height="844" fill="#030338"/><g><path fill="url(#a)" d="M-20 190C90 210 190 130 215-20H300C300 120 250 210 190 290C110 400 190 500 90 590C40 635 10 660-20 720Z"/><path fill="url(#b)" d="M410 120C330 150 350 260 280 310C200 370 130 330 120 430C112 520 230 500 300 450C350 415 360 380 410 360Z"/><path fill="url(#c)" d="M410 350C300 420 350 520 250 590C160 655 60 620 30 730C10 800 40 830 60 870H410Z"/><path fill="url(#a)" opacity=".85" d="M-20 870C10 760 90 690 180 720C270 750 330 700 410 590V700C350 800 280 870 200 870Z"/></g></svg>';
+let wavesAt=null;
+function shiftHex(h,deg){const n=parseInt(h.slice(1),16),r=n>>16,g=n>>8&255,b=n&255;if(!deg)return h;
+  const x=Math.max(r,g,b),m=Math.min(r,g,b),d=x-m,l=(x+m)/510,s=d?d/255/(1-Math.abs(2*l-1)):0;
+  const u=d?60*(x===r?((g-b)/d+6)%6:x===g?(b-r)/d+2:(r-g)/d+4):0;
+  const v=(212+deg+(u-212)*.3+720)%360,c=s*Math.min(l,1-l);
+  const rgb=[0,8,4].map(o=>{const q=(o+v/30)%12;return 255*(l-c*Math.max(-1,Math.min(q-3,9-q,1)))});
+  /* green and orange look far brighter than blue at the same lightness: hold the original brightness so text stays readable */
+  const lum=a=>.299*a[0]+.587*a[1]+.114*a[2],k=Math.min(1,(lum([r,g,b])*1.25)/(lum(rgb)||1));
+  return '#'+rgb.map(z=>Math.round(z*k).toString(16).padStart(2,'0')).join('')}
+function paintWaves(){const deg=parseInt(root.style.getPropertyValue('--orbhue'),10)||0;if(deg===wavesAt)return;wavesAt=deg;
+  root.style.setProperty('--waves','url("data:image/svg+xml,'+encodeURIComponent(WAVES.replace(/#[0-9a-f]{6}/g,h=>shiftHex(h,deg)))+'")')}
+new MutationObserver(paintWaves).observe(root,{attributes:true,attributeFilter:['style']});
+paintWaves();
 const read=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}};
 const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}};
 let mine=read('wpMine',[]),cur=read('wpCur','soft');if(cur==='teal')cur='soft';
@@ -3250,7 +3265,7 @@ function draw(force){
   const g=[...setb.querySelectorAll('.sgrp')].find(e=>e.querySelector('.sgrph')?.textContent.trim()==='Look');
   if(!g)return;const old=g.querySelector('.wp');if(old&&!force)return;old&&old.remove();
   const d=document.createElement('div');d.className='wp';d.style.cssText='padding:14px 16px;border-top:1px solid rgba(128,140,180,.16)';
-  d.innerHTML='<div style="margin-bottom:10px">Wallpaper</div><div style="display:flex;flex-wrap:wrap;gap:10px">'+tile('soft','Accent glow','linear-gradient(to top,hsl(calc(212deg + var(--orbhue,0deg)) 60% 80%),hsl(calc(212deg + var(--orbhue,0deg)) 89% 37%) 15%,hsl(calc(212deg + var(--orbhue,0deg)) 92% 13%) 35%,#000 60%)')+tile('glow','Flow waves','url(waves.svg) center/cover')+tile('black','Plain black','#000')+tile('blue','Blue waves',P.blue)+tile('violet','Violet glow',P.violet)+mine.map((u,i)=>tile(String(i),'Your photo '+(i+1),img(u))).join('')+(mine.length<4?tile('add','Add photo','transparent'):'')+'</div>'+(cur in P?'':'<button data-wp="del" class="chip" style="margin-top:12px">Remove this photo</button>');
+  d.innerHTML='<div style="margin-bottom:10px">Wallpaper</div><div style="display:flex;flex-wrap:wrap;gap:10px">'+tile('soft','Accent glow','linear-gradient(to top,hsl(calc(212deg + var(--orbhue,0deg)) 60% 80%),hsl(calc(212deg + var(--orbhue,0deg)) 89% 37%) 15%,hsl(calc(212deg + var(--orbhue,0deg)) 92% 13%) 35%,#000 60%)')+tile('glow','Flow waves','var(--waves,url(waves.svg)) center/cover')+tile('black','Plain black','#000')+tile('blue','Blue waves',P.blue)+tile('violet','Violet glow',P.violet)+mine.map((u,i)=>tile(String(i),'Your photo '+(i+1),img(u))).join('')+(mine.length<4?tile('add','Add photo','transparent'):'')+'</div>'+(cur in P?'':'<button data-wp="del" class="chip" style="margin-top:12px">Remove this photo</button>');
   g.querySelector('.slist').appendChild(d)}
 new MutationObserver(()=>draw()).observe(setb,{childList:true,subtree:true});
 new MutationObserver(apply).observe(root,{attributes:true,attributeFilter:['data-theme']});
@@ -3268,6 +3283,13 @@ for(let i=0;i<N;i++){const im=new Image();im.onload=()=>{if(++got===N)orb.classL
 const LOOK={idle:[.6,1,.9,0,0],connecting:[1.5,.9,.6,.6,0],listening:[1.1,1.08,1,0,0],thinking:[3,.94,1,2.6,.55],speaking:[1.4,1.02,1,0,.3]};
 const calm=matchMedia('(prefers-reduced-motion:reduce)');
 const cur=LOOK.idle.slice();let pos=0,ang=0,t=0,last=0;
+/* loudness of voices and music: read ~20 times a second, rises fast and falls slowly so the lines move with the sound */
+let aim=0,amp=0,askedAt=0,song=0,rb=0;
+function hear(now,dt){if(now-askedAt>50){askedAt=now;try{aim=Math.min(1,Math.max(0,parseFloat(window.TarxNative.audioLevel())||0))}catch(e){aim=0}
+    /* Tarx's own voice also counts as media, so never while it speaks */
+    try{song=window.TarxNative.musicOn()&&ph.dataset.orb!=='speaking'?1:0}catch(e){song=0}}
+  rb+=(song-rb)*Math.min(1,dt*3);window.orbRainbow=rb;cv.style.filter='hue-rotate(calc(var(--orbhue,0deg) + '+Math.round(rb>.05&&!calm.matches?now/12%360:0)+'deg)) saturate('+(1+rb*.6)+')';
+  amp+=(Math.sqrt(aim)-amp)*Math.min(1,dt*(Math.sqrt(aim)>amp?18:6));window.orbAmp=calm.matches?0:amp}
 function frame(p,size,alpha,rot){const i=Math.floor(p)%N,f=p%1;g.save();g.translate(cv.width/2,cv.height/2);g.rotate(rot);
   g.globalAlpha=alpha*(1-f);g.drawImage(fr[i],-size/2,-size/2,size,size);
   g.globalCompositeOperation='lighter';g.globalAlpha=alpha*f;g.drawImage(fr[(i+1)%N],-size/2,-size/2,size,size);g.restore()}
@@ -3278,13 +3300,14 @@ function draw(now){requestAnimationFrame(draw);
   const w=Math.min(512,Math.round(orb.offsetWidth*1.6*(devicePixelRatio||1)));if(cv.width!==w){cv.width=cv.height=w;g.imageSmoothingQuality='high'}
   const n=ph.dataset.orb||'idle',to=LOOK[n]||LOOK.idle,k=Math.min(1,dt*4);
   for(let j=0;j<5;j++)cur[j]+=(to[j]-cur[j])*k;
-  const move=calm.matches?0:1;t+=dt*move;pos=(pos+dt*12*cur[0]*move)%N;
+  const move=calm.matches?0:1;hear(now,dt);t+=dt*move;pos=(pos+dt*12*(cur[0]+amp*3)*move)%N;
   ang=to[3]?ang+dt*cur[3]*move:ang+(Math.round(ang/(2*Math.PI))*2*Math.PI-ang)*k;
   const beat=!move?0:n==='speaking'?.012*Math.sin(t*3.2):n==='listening'?.035*Math.sin(t*3):n==='thinking'?.015*Math.sin(t*5):.02*Math.sin(t*1.4);
-  const size=w/1.6*1.36*(cur[1]+beat);
+  const size=w/1.6*1.36*(cur[1]+beat+amp*.16*move);
   g.clearRect(0,0,w,w);frame(pos,size,cur[2],ang);
-  if(cur[4]>.02){g.save();g.globalCompositeOperation='lighter';
-    const e=(pos+N/2)%N,i=Math.floor(e);g.translate(w/2,w/2);g.rotate(n==='thinking'?-ang*.7:0);g.globalAlpha=cur[4];
+  const echo=Math.min(1,cur[4]+amp*.8*move);
+  if(echo>.02){g.save();g.globalCompositeOperation='lighter';
+    const e=(pos+N/2)%N,i=Math.floor(e);g.translate(w/2,w/2);g.rotate(n==='thinking'?-ang*.7:0);g.globalAlpha=echo;
     const z=size*(n==='speaking'?.96:.82);g.drawImage(fr[i],-z/2,-z/2,z,z);g.restore()}
 }
 requestAnimationFrame(draw);
@@ -3303,11 +3326,14 @@ c.style.cssText='position:absolute;left:-30%;top:-30%;width:160%;height:160%;poi
 function sh(t,s){var x=g.createShader(t);g.shaderSource(x,s);g.compileShader(x);return x}
 var p=g.createProgram();
 g.attachShader(p,sh(g.VERTEX_SHADER,'attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}'));
-g.attachShader(p,sh(g.FRAGMENT_SHADER,'precision highp float;uniform float uS,uT,uL;'+ORB_GLSL+'void main(){gl_FragColor=orb(gl_FragCoord.xy/uS*2.-1.,uT,uL);}'));
+g.attachShader(p,sh(g.FRAGMENT_SHADER,'precision highp float;uniform float uS,uT,uL,uR,uC;'+ORB_GLSL+'void main(){vec2 q=gl_FragCoord.xy/uS*2.-1.;vec4 o=orb(q,uT,uL);'+
+'vec3 r=.5+.5*cos(6.2832*(vec3(0.,.33,.67)+atan(q.y,q.x)/6.2832+q.y*.35+uC));'+
+'float v=max(o.r,max(o.g,o.b));gl_FragColor=vec4(mix(o.rgb,r*v,uR),o.a);}'));
 g.linkProgram(p);if(!g.getProgramParameter(p,g.LINK_STATUS))return;g.useProgram(p);
 g.bindBuffer(g.ARRAY_BUFFER,g.createBuffer());g.bufferData(g.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),g.STATIC_DRAW);
 g.enableVertexAttribArray(0);g.vertexAttribPointer(0,2,g.FLOAT,false,0,0);
-var uS=g.getUniformLocation(p,'uS'),uT=g.getUniformLocation(p,'uT'),uL=g.getUniformLocation(p,'uL');
+var uS=g.getUniformLocation(p,'uS'),uT=g.getUniformLocation(p,'uT'),uL=g.getUniformLocation(p,'uL'),uR=g.getUniformLocation(p,'uR'),uC=g.getUniformLocation(p,'uC');
+var calm=matchMedia('(prefers-reduced-motion:reduce)');
 o.appendChild(c);o.classList.add('gl');
 var st=document.createElement('style'),q='#ph'.repeat(20)+' #home #orb.gl';
 st.textContent=q+' #orbfr,'+q+'::after{display:none!important}';document.head.appendChild(st);
@@ -3315,7 +3341,9 @@ var t=0,l=0,last=0;
 (function f(now){requestAnimationFrame(f);var dt=Math.min(.05,(now-last)/1000||0);last=now;
 if(!c.offsetWidth)return;var s=Math.round(c.offsetWidth*devicePixelRatio);if(c.width!==s){c.width=c.height=s;g.viewport(0,0,s,s)}
 var sp=ph.classList.contains('speaking'),on=ph.classList.contains('liveon');
-t=(t+dt*(sp?1.7:on?1.3:.7))%628.318;l+=((sp?.5+.3*Math.sin(now/110):0)-l)*Math.min(1,dt*6);
-g.uniform1f(uS,s);g.uniform1f(uT,t);g.uniform1f(uL,l);g.drawArrays(g.TRIANGLES,0,3)})(0);
+var a=window.orbAmp||0;t=(t+dt*((sp?1.7:on?1.3:.7)+a*3))%628.318;l+=(a*1.6-l)*Math.min(1,dt*14);
+g.uniform1f(uS,s);g.uniform1f(uT,t);g.uniform1f(uL,l);var R=window.orbRainbow||0;g.uniform1f(uR,R);g.uniform1f(uC,calm.matches?0:(now||0)/4000%1);
+/* the accent hue filter would tint the rainbow, so fade it out with it */
+c.style.filter='hue-rotate(calc(var(--orbhue,0deg) * '+(1-R).toFixed(2)+'))';g.drawArrays(g.TRIANGLES,0,3)})(0);
 })();</script>
 </body></html>

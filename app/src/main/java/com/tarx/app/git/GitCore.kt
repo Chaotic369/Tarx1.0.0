@@ -62,7 +62,7 @@ object RepoNames {
     }
 }
 
-class GitCore(private val root: File, private val exportDir: File, private val token: () -> String) {
+class GitCore(private val root: File, private val exportDir: File, private val token: () -> String, private val fallbackExportDir: File = exportDir) {
     init { root.mkdirs() }
 
     private val secretName = Regex("(?i).*\\.(jks|p12|keystore)$|(^|.*/)\\.env$")
@@ -181,7 +181,8 @@ class GitCore(private val root: File, private val exportDir: File, private val t
                 git.checkout().addPath(path).call(); ok("Restored $path.")
             }
             "zip_import" -> importZip(File(path), d, confirmed || git.status().call().isClean)
-            "zip_export" -> exportZip(d, File(exportDir, "$repo.zip"))
+            "zip_export" -> try { exportZip(d, File(exportDir, "$repo.zip")) }
+                catch (e: java.io.IOException) { exportZip(d, File(fallbackExportDir, "$repo.zip")) }
             else -> no("I don't know the git action $action.")
         }
     }

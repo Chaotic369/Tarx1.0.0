@@ -466,14 +466,18 @@ class RealNode(private val n: AccessibilityNodeInfo, private val ctx: Context? =
             // No per-window root fetch here: this line is built for every screen read and each fetch is a slow cross-process call.
             return "screen=${if (pm.isInteractive) "on" else "off"} locked=${if (km.isKeyguardLocked) "yes" else "no"} keyboard=${if (kb) "open" else "closed"} battery=${bat ?: "?"}%"
         }
+        /** Tarx's own package can hold two launcher icons (Tarx and Tarx Dev), so "open Tarx" must name the main screen. */
+        private fun appIntent(pkg: String): Intent? =
+            if (pkg == this@TarxAccessibilityService.packageName) Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setClass(this@TarxAccessibilityService, com.tarx.app.ui.MainActivity::class.java)
+            else packageManager.getLaunchIntentForPackage(pkg)
         override suspend fun launch(packageName: String): Boolean {
             if (packageName.startsWith("shortcut:")) return com.tarx.app.assistant.AppShortcuts.launch(this@TarxAccessibilityService, packageName)
-            val i = packageManager.getLaunchIntentForPackage(packageName) ?: return false
+            val i = appIntent(packageName) ?: return false
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
             return runCatching { startActivity(i); true }.getOrDefault(false)
         }
         override suspend fun launchAlt(packageName: String): Boolean {
-            val i = packageManager.getLaunchIntentForPackage(packageName) ?: return false
+            val i = appIntent(packageName) ?: return false
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
             return runCatching {
                 val pi = android.app.PendingIntent.getActivity(this@TarxAccessibilityService, 0, i, android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT)

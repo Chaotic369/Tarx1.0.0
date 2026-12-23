@@ -53,7 +53,7 @@ class Controller(private val ctx: Context, private val repo: Repo, private val s
             onStatus?.invoke("Listening…")
             speech.start(silence, object : Speech.Cb {
                 override fun onPartial(text: String) = set { it.copy(heard = text) }
-                override fun onLevel(rms: Float) = set { it.copy(level = rms) }
+                override fun onLevel(rms: Float) { OrbAudio.voice(rms / 10f); set { it.copy(level = rms) } }
                 override fun onFinal(text: String) { set { it.copy(listening = false, heard = text) }; onWakeResume?.invoke(); handle(text) }
                 override fun onError(msg: String) { set { it.copy(listening = false, error = msg, status = "Idle") }; onStatus?.invoke(null); onWakeResume?.invoke() }
             })

@@ -45,7 +45,9 @@ object GitVoiceTools {
         val prefs = ctx.getSharedPreferences("git_voice", Context.MODE_PRIVATE)
         val github = GitHubToken(ctx)
         val api = RepoOps(github)
-        val core = GitCore(File(ctx.filesDir, "git"), ctx.getExternalFilesDir("git-export") ?: ctx.cacheDir) { github.token }
+        // Exports go to Download so other apps' file pickers can see them; the private folder is only the fallback.
+        val core = GitCore(File(ctx.filesDir, "git"), Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), { github.token },
+            ctx.getExternalFilesDir("git-export") ?: ctx.cacheDir)
         val route = GitRouter.route(action)
         val yes = arg("confirmed") == "true"
         // Voice may edit code. Build workflow and signing files stay off limits, and an edit that goes straight to GitHub needs a yes.

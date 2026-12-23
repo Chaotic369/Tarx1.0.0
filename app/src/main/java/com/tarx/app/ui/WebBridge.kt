@@ -138,6 +138,8 @@ class WebBridge(private val a: MainActivity) {
     @JavascriptInterface fun isDark(): Boolean = a.isDark
     @JavascriptInterface fun powerSave(): Boolean = (a.getSystemService(Context.POWER_SERVICE) as PowerManager).isPowerSaveMode
     @JavascriptInterface fun uiSource(): String = if (a.customUi.exists()) a.customUi.absolutePath else "bundled (assets/ui/index.html)"
+    @JavascriptInterface fun audioLevel(): String = com.tarx.app.assistant.OrbAudio.read(a).toString()
+    @JavascriptInterface fun musicOn(): Boolean = com.tarx.app.assistant.OrbAudio.musicOn(a)
     @JavascriptInterface fun uiPoll(): String = com.tarx.app.assistant.AppVoice.takeUi()
     @JavascriptInterface fun topInsetPx(): Int = cachedTopInsetPx
     @JavascriptInterface fun bottomInsetPx(): Int = cachedBottomInsetPx

@@ -457,7 +457,7 @@ class StepExecutor(
     private val quietMs: Long = 90
     /** F19: active poll step, quiet window and stable window driven by [laneProfile] when present. */
     private val effectivePollMs: Long get() = laneProfile?.pollMs ?: minOf(pollMs, 35L)
-    private val effectiveQuietMs: Long get() = laneProfile?.settleQuietMs ?: quietMs
+    private val effectiveQuietMs: Long get() = SettleTime.ms   // still for 100 ms, longer after failed steps
     private val effectiveSettleStableMs: Long get() = laneProfile?.settleStableMs ?: settleStableMs
     /** F16: set when the last settleWait had to extend its allowance for a loader, so it can be reported. */
     @Volatile var lastSettleNote: String? = null
@@ -487,7 +487,8 @@ class StepExecutor(
             else -> maxMs
         }
         val t0 = System.nanoTime()
-        try { settleWaitImpl(cap) } finally { SpeedLog.record(SpeedLog.Stage.WAIT, (System.nanoTime() - t0) / 1_000_000, lastSettleNote?.let { "LOADER" }) }
+        // after a failed step the longer still time must fit inside the cap
+        try { settleWaitImpl(if (SettleTime.ms > 100L) maxOf(cap, SettleTime.ms * 3) else cap) } finally { SpeedLog.record(SpeedLog.Stage.WAIT, (System.nanoTime() - t0) / 1_000_000, lastSettleNote?.let { "LOADER" }) }
     }
 
     private suspend fun settleWaitImpl(maxMs: Long) {

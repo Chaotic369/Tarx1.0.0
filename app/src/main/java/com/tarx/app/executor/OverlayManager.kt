@@ -1240,7 +1240,7 @@ class OverlayManager(private val ctx: Context) {
     }
 
     /** Audio level 0..1 from the microphone or Tarx's voice, any thread. */
-    fun pushLiveLevel(l: Float) { card?.orb?.push(l); BlackoutOverlay.level(l) }
+    fun pushLiveLevel(l: Float) { com.tarx.app.assistant.OrbAudio.voice(l); card?.orb?.push(l); BlackoutOverlay.level(l) }
 
     /** Recolour a running Live overlay when the accent changes in Settings. */
     fun refreshAccent(hex: String) = main.post {

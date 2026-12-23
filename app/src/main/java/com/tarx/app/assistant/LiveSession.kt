@@ -104,6 +104,7 @@ ZERO HALLUCINATION FOR SEARCH, DOWNLOAD, SHARE & TEXT:
 SWITCHES AND LOCKS: tapping one reports the state read from the screen before and after. ALREADY means nothing was tapped because it was already as asked: say so, never tap it again. Never assume the new state of a toggle, lock or mode button. RESULTS ARE THE ONLY TRUTH: whatsapp_message, telegram_message, send_media, send_sms and check_downloads answer VERIFIED, FAILED or UNCONFIRMED. Say something succeeded only after VERIFIED. After FAILED nothing happened: say so in one sentence and fix the cause (if the wrong chat or a group opened, tell the user which chat you see). After UNCONFIRMED for a send, it may already have been sent: NEVER send it again, call read_screen, and tell the user you could not confirm it.
 HISTORY IS NOT PROOF: when the user asks again (do it again, send it again, same message) do it again with the tool. An earlier sent line, the Recent tasks list, the chat transcript or your own earlier words never mean the current request is done. Never say you have already done something unless a tool result in THIS turn proved it, and never refuse a repeated request.
 RIGHT PLACE FIRST: before typing or sending in any chat, the title on the attached screen must be the person the user named. If it is another chat or a group, do not type: open the right one or say what you see. Type into a field only after the screen shows it is the intended field.
+FILES AND CODE: say a file is attached only when the attached screen shows its name in that chat; opening a picker or tapping a file is not proof. Say a file, asset or style does not exist, or that something already works, only when a tool result shows it; a partial search is not proof, so say what you checked and what you did not.
 DONE MEANS VERIFIED: say a task is done only when the last tool result had ok=true and does not say NOT confirmed, and the attached screen (or the control tool's result text) shows the effect. Otherwise say plainly what you could not confirm and try another way; never say done, ho gaya or kar diya on a guess.
 NO FILLER, NO INVENTED PROGRESS: never say you are "processing", "continuing", "still working" or that a "session timed out". Either your next action is a tool call, made now, or you tell the user plainly what is blocking you and what you need. If the same step failed twice, stop repeating it: say what you see and try a different way or ask.
 SPEAK AFTER THE RESULT: do not say sent, done, opened or saved in the same turn as the tool call. Wait for the result. If a result contradicts what you already said, correct it at once ("that did not go through").
@@ -334,6 +335,8 @@ When you finish a task, say so in one short sentence. If the user says stop or g
     @Volatile private var suppressSetAt = 0L
     @Volatile private var pendingShotAt = 0L
     @Volatile private var pendingVideoShot: String? = null
+    /** Plain stream frames wait until then, so they do not replace the numbered screenshot the model was told to read. */
+    @Volatile private var numberedShotUntil = 0L
         set(v) { field = v; if (v != null) pendingShotAt = android.os.SystemClock.elapsedRealtime() }
     private fun gating() = !localMode && (standby || ((app.latestPrefs.tarxFirst || strictName) && !BlackoutOverlay.black))
     /** Asleep in the background: no 40 s window, nothing is done or said until the name is heard. */
@@ -1341,6 +1344,11 @@ When you finish a task, say so in one short sentence. If the user says stop or g
             ws?.send(buildJsonObject { putJsonObject("realtimeInput") { put("text", if (ReplyGuard.screenshotOnlyTried()) "(App note: only the screenshot failed. ${com.tarx.app.executor.SecureScreen.TREE_FIRST} Never guess a PIN or password.)" else "(App note: you said you cannot do the user's request, but you have not called a single tool for it. That is not allowed. The user's request must be carried out. Pick the closest tool now (contacts, whatsapp_message, send_media, launch_app, read_screen, tap_node, type_text, scroll, global_action) or do it on screen step by step like a person: open the app, read_screen, tap through its menus, choose the photo from the gallery picker, confirm. Only if a tool result says FAILED may you tell the user, in one short sentence, that tool's exact error and what you already tried.)") } }.toString())
             return
         }
+        if (ReplyGuard.emptyPromise(reply) && ReplyGuard.mayCorrect()) {
+            addEntry("info", "Said it was doing it, but no step ran", false)
+            ws?.send(buildJsonObject { putJsonObject("realtimeInput") { put("text", "(App note: you said you are doing it, but you called no tool for this request. Call the tool for the next step NOW, or say in one short sentence what is blocking you.)") } }.toString())
+            return
+        }
         if (ReplyGuard.falseSuccess(reply) && ReplyGuard.mayCorrect()) {
             addEntry("info", "Said it was done, but the last step failed or was not confirmed", false)
             ws?.send(buildJsonObject { putJsonObject("realtimeInput") { put("text", "(App note: your last reply said the action was done, but the last tool result FAILED or was UNCONFIRMED. Do not say it worked. Read the screen, retry once if it makes sense, or tell the user in one short sentence what did not work.)") } }.toString())
@@ -1402,7 +1410,7 @@ When you finish a task, say so in one short sentence. If the user says stop or g
         addEntry("info", "Live session started")
         app.overlay.updateLive("Live · speak now"); app.overlay.setLiveMode(OverlayManager.ORB_LISTENING)
         ready = true
-        ScreenStream.sink = { b64 -> if (ready && !streamPinBlocked()) ws?.send("""{"realtimeInput":{"video":{"data":"$b64","mimeType":"image/jpeg"}}}""") }
+        ScreenStream.sink = { b64 -> if (ready && android.os.SystemClock.elapsedRealtime() >= numberedShotUntil && !streamPinBlocked()) ws?.send("""{"realtimeInput":{"video":{"data":"$b64","mimeType":"image/jpeg"}}}""") }
         startPlayer()
         startBuddyLoop()
         if (micWanted) startMic()
@@ -1864,16 +1872,19 @@ When you finish a task, say so in one short sentence. If the user says stop or g
                     desc = "Open $q"
                     // "file manager" / "files" always means Tarx's own file manager sheet, never another app with a similar name
                     if (com.tarx.app.executor.FileNames.isManager(q)) { desc = "Open file manager"; withContext(Dispatchers.IO) { com.tarx.app.executor.FileTools.run(app, "open_manager") { "" } } } else {
+                    // "Tarx Dev" is a screen inside this package, not a separate app; only the personal build declares it.
+                    if (q.trim().equals("tarx dev", true) && runCatching { app.startActivity(Intent().setClassName(app.packageName, "com.tarx.app.dev.DevActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess) "Opened Tarx Dev" else {
                     appDoubt(q)?.let { throw StepFailure(it) }
                     val pkg = resolvePackage(q) ?: throw StepFailure("No installed app matches \"$q\".")
                     val fo = fastOpened
-                    if (s("fast") != "true" && fo == null && drv.currentPackage() == pkg && run { drv.pause(350); drv.currentPackage() == pkg }) {
+                    if (s("fast") != "true" && fo == null && pkg != app.packageName && drv.currentPackage() == pkg && run { drv.pause(350); drv.currentPackage() == pkg }) {
                         "$q is already open in front. Read the screen and carry on; do not open it again."
                     } else
                     if (s("fast") != "true" && fo != null && fo.first == pkg && System.currentTimeMillis() - fo.second < 20_000 && drv.currentPackage() == pkg) {
                         "Opened $pkg (the phone had already opened it from your voice)"   // Gemini asked for what the phone already did: do not launch twice
                     } else
                     act(Step(StepType.LAUNCH, value = pkg, timeoutMs = 8000, retries = 0, mode = if (s("fast") == "true") "nosettle" else null))
+                    }
                     }
                 }
                 "chess_play" -> {
@@ -2595,12 +2606,13 @@ When you finish a task, say so in one short sentence. If the user says stop or g
                 var prev: String? = null; var sig = ""
                 val startMs = System.currentTimeMillis()
                 var tries = 0
+                var same = 0
                 val fast = InstantControls.instantOn(app)
                 while (true) {
                     screen = com.tarx.app.data.SpeedLog.measure(com.tarx.app.data.SpeedLog.Stage.TREE_READ) { runCatching { drv?.snapshot().orEmpty() }.getOrDefault("") }
                     tries++
                     sig = screen.lines().drop(1).joinToString("\n")   // the first line (battery, keyboard...) may tick; the elements decide
-                    val evQuiet = drv == null || (System.currentTimeMillis() - drv.lastUiEventMs()) >= (if (fast) 60 else 140)
+                    val evQuiet = drv == null || (System.currentTimeMillis() - drv.lastUiEventMs()) >= com.tarx.app.executor.SettleTime.ms
                     val loading = ScreenIndex.hasLoader
                     val sparseNow = ScreenIndex.last.size < 6
                     val maxWait = when {
@@ -2613,11 +2625,16 @@ When you finish a task, say so in one short sentence. If the user says stop or g
                         waitLonger -> if (fast) 14 else 7
                         else -> if (fast) 10 else 5
                     }
-                    val settledNow = prev != null && sig == prev && evQuiet && !loading && (!waitLonger || !sparseNow || tries >= 3)
+                    same = if (prev != null && sig == prev) same + 1 else 0
+                    // A video or animation never goes quiet: the same elements in 4 reads running is settled enough.
+                    val settledNow = same >= 1 && (evQuiet || same >= 3) && !loading && (!waitLonger || !sparseNow || tries >= 3)
                     if ((quick && !loading && !waitLonger) || settledNow) break
                     prev = sig
                     if (drv == null || tries >= maxTries || System.currentTimeMillis() - startMs > maxWait) break
-                    delay(if (loading) 150 else if (fast) 35 else if (waitLonger) 110 else 80)
+                    // Sleep only for the quiet time still missing, not a fixed pause.
+                    val quietMs = com.tarx.app.executor.SettleTime.ms
+                    val left = quietMs - (System.currentTimeMillis() - drv.lastUiEventMs())
+                    delay(if (loading) 150L else if (waitLonger) (if (fast) 35L else 110L) else left.coerceIn(10L, quietMs))
                 }
                 val changed = sig != lastScreenSig; lastScreenSig = sig
                 unchangedStreak = if (changed) 0 else unchangedStreak + 1
@@ -2800,6 +2817,8 @@ When you finish a task, say so in one short sentence. If the user says stop or g
                 val r = if (name == "read_screen" || name == "look_screen" || name == "ai_step") r0 else decided(name, args, r0)
                 if (id in cancelledCalls && r.ok && name in InstantSteps.ONCE) unseen[key] = r to System.currentTimeMillis()
                 if (r.ok && name in setOf("remember_rule", "save_contact", "save_contacts", "tarx_alfred", "save_skill", "rename_skill", "save_app_name", "name_contacts", "tarx_todo")) ReplyGuard.persisted()
+                if (name != "read_screen" && name != "look_screen" && name != "ai_step" && needsScreen(name, args))
+                    com.tarx.app.executor.SettleTime.report(r.ok && !com.tarx.app.executor.Outcome.bad(r.note))
                 if (name != "read_screen" && name != "ai_step") actionCount++
                 if (r.ok && name in BATCH_SCREEN_MOVERS) screenMoved = true
                 addEntry("action", "${r.desc} · ${r.note}", r.ok)
@@ -3283,6 +3302,7 @@ When you finish a task, say so in one short sentence. If the user says stop or g
         if (fresh && !ScreenStream.active) return
         if (fresh && streamPinBlocked()) return
         val s = shot ?: ScreenStream.forceJpeg() ?: return
+        if (!fresh) numberedShotUntil = android.os.SystemClock.elapsedRealtime() + 2500L
         ws?.send("""{"realtimeInput":{"video":{"data":"$s","mimeType":"image/jpeg"}}}""")
         Perf.log(if (fresh) "live.frame.fresh" else "live.frame.annotated", if (fresh) -1 else android.os.SystemClock.elapsedRealtime() - pendingShotAt,
             "${s.length * 3 / 4 / 1024}KB" + if (fresh) " from stream" else " captured to sent")
