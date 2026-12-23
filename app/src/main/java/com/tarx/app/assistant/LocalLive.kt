@@ -1704,6 +1704,9 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
 
 
 
+        // Commands for the browser inside Tarx.
+        if (kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { com.tarx.app.browser.BrowserVoice.handle(text) { confirmQuietly(it) } }) return
+
         // The file manager sheet: while it is open (or after "open file manager") every file word goes to it, in any engine mode.
         if (FileManagerOverlay.isOpen || FileVoice.startsWithManager(text)) { if (tryFileVoice(text, mySeq)) return }
         else FileVoice.parseDirect(text)?.let { if (tryFileVoice(text, mySeq, it)) return }   // plain file commands with the sheet closed: on the phone, no cloud round trip

@@ -1,0 +1,136 @@
+package com.tarx.app.browser
+
+import android.content.Intent
+import android.net.Uri
+import org.json.JSONObject
+
+/** One command set for spoken phrases and the Gemini Live "browser" tool. Main thread only. */
+object BrowserVoice {
+    var space: BrowserWorkspace? = null
+    private val sites = mapOf("gemini" to "Gemini", "claude" to "Claude", "chatgpt" to "ChatGPT", "chat gpt" to "ChatGPT")
+
+    fun command(action: String, target: String = "", text: String = "", pane: String = "", done: (String) -> Unit) {
+        val s = space?.takeIf { it.isOnScreen() } ?: return done("error: open Tarx first")
+        if (action !in setOf("open", "dual") && s.mode == "hidden") return done("error: the browser is closed")
+        val p = s.paneFor(sites[pane.lowercase()] ?: pane)
+        fun ok() = done("ok")
+        fun dom(cmd: String, args: JSONObject = JSONObject()) =
+            (p.agent()?.run(cmd, args) { done(it.ifBlank { "nothing found" }) }) ?: done("error: no page")
+        when (action) {
+            "open" -> {
+                if (s.mode == "hidden" || s.mode == "full") s.set("half")
+                val site = sites[target.lowercase()]
+                if (site != null) p.show(site) else if (target.isNotBlank()) p.go(target)
+                ok()
+            }
+            "dual" -> { s.set("dual"); ok() }
+            "hide" -> { s.set("hidden"); ok() }
+            "full" -> { s.set("full"); ok() }
+            "split" -> { s.set("half"); text.toIntOrNull()?.let { s.split(it) }; ok() }
+            "back" -> { p.back(); ok() }
+            "reload" -> { p.reload(); ok() }
+            "next_account" -> { s.nextAccount(); ok() }
+            "switch_account" -> if (p.switchAccount(target)) ok() else done("error: no account called $target")
+            "add_account" -> if (p.addAccount()) ok() else done("error: this phone supports one account")
+            "which_account" -> done("Account ${p.accountName}")
+            "account_menu" -> { p.openMenu(); ok() }
+            "forward" -> { p.forward(); ok() }
+            "stop_loading" -> { p.stopLoading(); ok() }
+            "swap" -> { s.swap(); ok() }
+            "new_chat" -> { p.newChat(); ok() }
+            "zoom_in" -> { p.zoom(15); ok() }
+            "zoom_out" -> { p.zoom(-15); ok() }
+            "zoom_reset" -> { p.zoom(0); ok() }
+            "fix_login" -> { p.fixLogin(); ok() }
+            "copy_url" -> { copy(p.url); ok() }
+            "share_url", "open_external" -> {
+                val intent = if (action == "share_url") Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, p.url)
+                    else Intent(Intent.ACTION_VIEW, Uri.parse(p.url))
+                runCatching { s.activity.startActivity(Intent.createChooser(intent, null)) }
+                ok()
+            }
+            "read_page" -> dom("page")
+            "copy_reply" -> dom("lastReply")
+            "stop_reply" -> dom("stop")
+            "send" -> dom("send")
+            "top", "bottom" -> dom("edge", JSONObject().put("up", action == "top"))
+            "scroll_to" -> dom("show", JSONObject().put("target", target))
+            "snapshot" -> dom("snapshot")
+            "read_reply" -> dom("lastReply")
+            "copy_code" -> dom("code", JSONObject().put("index", (text.toIntOrNull() ?: 1) - 1))
+            "scroll_up", "scroll_down" -> dom("scroll", JSONObject().put("up", action == "scroll_up"))
+            "find" -> { p.find(text); ok() }
+            "find_next" -> { p.findNext(); ok() }
+            "new_tab" -> { p.newTab(); if (target.isNotBlank()) p.go(target); ok() }
+            "close_tab" -> { p.closeTab(); ok() }
+            "tabs" -> { p.showTabs(); ok() }
+            "switch_tab" -> if (p.switchTab(text.toIntOrNull() ?: 0)) ok() else done("error: no tab $text")
+            "bookmark" -> { p.bookmark(); ok() }
+            "bookmarks", "history" -> { p.showList(action); ok() }
+            "click" -> dom("click", JSONObject().put("target", target))
+            "type", "type_send" -> dom("type", JSONObject().put("target", target.ifBlank { "composer" }).put("text", text).put("submit", action == "type_send"))
+            else -> done("error: unknown browser action")
+        }
+    }
+
+    /** True if the phrase was a browser command. "say" gets the result. */
+    fun handle(phrase: String, say: (String) -> Unit): Boolean {
+        val s = space?.takeIf { it.isOnScreen() } ?: return false
+        var t = phrase.trim().trimEnd('.', '!', '?')
+        var pane = ""
+        Regex("(?i)\\s+(?:in|on) (gemini|claude|chatgpt|chat gpt)$").find(t)?.let { pane = it.groupValues[1]; t = t.substring(0, it.range.first) }
+        fun match(r: String) = Regex(r, RegexOption.IGNORE_CASE).matchEntire(t)?.groupValues
+        fun go(action: String, target: String = "", text: String = ""): Boolean {
+            command(action, target, text, pane) { r -> if (action.startsWith("copy_") && action != "copy_url" && !r.startsWith("error")) copy(r); say(if (r == "ok") "Done" else r.take(400)) }
+            return true
+        }
+        match("open (?:both(?: in half)?|gemini and claude(?: in half)?)")?.let { return go("dual") }
+        match("(?:split (.+)|open (.+) in half)")?.let { return go("open", it[1].ifEmpty { it[2] }) }
+        if (s.mode == "hidden") return false
+        match("(?:hide|close) (?:the )?browser")?.let { return go("hide") }
+        match("(?:make (?:it|the browser) )?full ?screen")?.let { return go("full") }
+        match("give (?:the )?browser (\\d+) ?(?:%|percent)")?.let { return go("split", text = it[1]) }
+        match("(?:switch|next) account")?.let { return go("next_account") }
+        match("go forward")?.let { return go("forward") }
+        match("stop loading")?.let { return go("stop_loading") }
+        match("swap (?:the )?(?:panes|screens)")?.let { return go("swap") }
+        match("(?:start (?:a )?)?new chat")?.let { return go("new_chat") }
+        match("zoom (in|out|reset)")?.let { return go("zoom_" + it[1].lowercase()) }
+        match("fix (?:the )?log ?in")?.let { return go("fix_login") }
+        match("copy (?:the )?(?:link|url|address)")?.let { return go("copy_url") }
+        match("share (?:this )?(?:page|link)")?.let { return go("share_url") }
+        match("open (?:this )?(?:page )?(?:in (?:chrome|my browser)|outside)")?.let { return go("open_external") }
+        match("read (?:this |the )?page")?.let { return go("read_page") }
+        match("copy (?:the )?(?:last )?reply")?.let { return go("copy_reply") }
+        match("stop (?:generating|the reply)")?.let { return go("stop_reply") }
+        match("send(?: it| (?:the )?message)?|press enter")?.let { return go("send") }
+        match("(?:scroll|go) to (?:the )?(top|bottom)")?.let { return go(it[1].lowercase()) }
+        match("scroll to (.+)")?.let { return go("scroll_to", it[1]) }
+        match("add (?:a )?(?:new )?account")?.let { return go("add_account") }
+        match("which account(?: am i on)?")?.let { return go("which_account") }
+        match("switch account to (.+)|switch to (.+?) account")?.let { return go("switch_account", it[1].ifEmpty { it[2] }) }
+        match("(?:account|browser) (?:menu|settings)")?.let { return go("account_menu") }
+        match("(?:open (?:a )?)?new tab")?.let { return go("new_tab") }
+        match("close (?:this )?tab")?.let { return go("close_tab") }
+        match("(?:show|list) (?:my )?tabs")?.let { return go("tabs") }
+        match("(?:switch to |go to )?tab (\\d+)")?.let { return go("switch_tab", text = it[1]) }
+        match("bookmark (?:this|the)(?: page)?")?.let { return go("bookmark") }
+        match("(?:show|open) (?:my )?(bookmarks|history)")?.let { return go(it[1].lowercase()) }
+        match("(?:find )?next match")?.let { return go("find_next") }
+        match("scroll (up|down)")?.let { return go("scroll_" + it[1].lowercase()) }
+        match("go back")?.let { return go("back") }
+        match("reload|refresh")?.let { return go("reload") }
+        match("read (?:the )?(?:last )?reply")?.let { return go("read_reply") }
+        match("copy code(?: block)? ?(\\d*)")?.let { return go("copy_code", text = it[1]) }
+        match("find (.+?) on (?:the )?page")?.let { return go("find", text = it[1]) }
+        match("(?:click|tap) (.+)")?.let { return go("click", it[1]) }
+        match("type (.+) and send")?.let { return go("type_send", text = it[1]) }
+        match("type (.+)")?.let { return go("type", text = it[1]) }
+        return false
+    }
+
+    private fun copy(text: String) {
+        space?.activity?.getSystemService(android.content.ClipboardManager::class.java)
+            ?.setPrimaryClip(android.content.ClipData.newPlainText("code", text))
+    }
+}

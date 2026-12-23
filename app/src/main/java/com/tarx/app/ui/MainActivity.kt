@@ -32,6 +32,9 @@ import java.io.File
 class MainActivity : ComponentActivity() {
     lateinit var web: WebView
     private lateinit var bridge: WebBridge
+    lateinit var ai: com.tarx.app.browser.AiPane
+    lateinit var workspace: com.tarx.app.browser.BrowserWorkspace
+    private var secondPane: com.tarx.app.browser.AiPane? = null
 
     val permLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { bridge.emit("resume", JsonNull) }
     val permsLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { bridge.emit("resume", JsonNull) }
@@ -70,6 +73,9 @@ class MainActivity : ComponentActivity() {
                 if (Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(true); setTurnScreenOn(true) }
                 else @Suppress("DEPRECATION") window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
                 super.onCreate(savedInstanceState)
+        if (com.tarx.app.CrashGuard.needsRecovery(this)) {
+            startActivity(Intent(this, com.tarx.app.SafeRecoveryActivity::class.java)); finish(); return
+        }
         window.attributes = window.attributes.apply { preferredRefreshRate = 120f }
         if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true)   // chrome://inspect to edit the UI live
         val bg = if (isDark) Color.parseColor("#050505") else Color.parseColor("#F6F3F4")
@@ -92,7 +98,12 @@ class MainActivity : ComponentActivity() {
         bridge = WebBridge(this)
         web.addJavascriptInterface(bridge, "TarxNative")
         // A WebView ignores its own padding for page content, so a frame around it holds the system-bar spacing.
-        val frame = android.widget.FrameLayout(this).apply { addView(web) }
+        ai = com.tarx.app.browser.AiPane(this, web.webChromeClient!!)
+        val second = com.tarx.app.browser.AiPane(this, web.webChromeClient!!, "second")
+        secondPane = second
+        workspace = com.tarx.app.browser.BrowserWorkspace(this, ai, second, web)
+        com.tarx.app.browser.BrowserVoice.space = workspace
+        val frame = android.widget.FrameLayout(this).apply { addView(workspace.view) }
         setContentView(frame)
         // ask for the panel's highest refresh rate at the current resolution
         @Suppress("DEPRECATION") val screen = windowManager.defaultDisplay
@@ -102,9 +113,11 @@ class MainActivity : ComponentActivity() {
             val b = i.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())
             v.setPadding(b.left, b.top, b.right, b.bottom); WindowInsetsCompat.CONSUMED
         }
+        com.tarx.app.dev.HotSync.onAppStart(this)
         loadUi()
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                if (workspace.back()) return
                 web.evaluateJavascript("(window.__back&&window.__back())===true") { r ->
                     if (r != "true") { isEnabled = false; onBackPressedDispatcher.onBackPressed(); isEnabled = true }
                 }
@@ -113,6 +126,7 @@ class MainActivity : ComponentActivity() {
         val app = TarxApp.get(this)
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch { com.tarx.app.dev.HotSync.watch(this@MainActivity, ::reloadHot) }
                 launch { app.controller.state.map { bridge.assistantJson(it) }.distinctUntilChanged().collect { bridge.emit("assistant", it) } }
                 // The window behind the page (status / navigation bar areas) follows the Tarx theme live, not the phone's dark mode.
                 launch { app.settings.prefs.map { pr -> runCatching { org.json.JSONObject(pr.widgets.ifBlank { "{}" }).let { it.optBoolean("appDark", it.optBoolean("bdark", isDark)) } }.getOrDefault(isDark) }.distinctUntilChanged().collect { applyChrome(it) } }
@@ -139,6 +153,12 @@ class MainActivity : ComponentActivity() {
         ic.isAppearanceLightNavigationBars = !dark
     }
 
+    /** Applies hot-pushed files to what is on screen. */
+    fun reloadHot(ui: Boolean, browser: Boolean) {
+        if (ui) loadUi()
+        if (browser) { ai.rescript(); secondPane?.rescript() }
+    }
+
     fun loadUi() { if (customUi.exists()) web.loadUrl("file://" + customUi.absolutePath) else web.loadUrl("file:///android_asset/ui/index.html") }
     private fun hideBars() {
         val c = WindowCompat.getInsetsController(window, window.decorView)
@@ -149,5 +169,6 @@ class MainActivity : ComponentActivity() {
     override fun onResume() { super.onResume(); hideBars(); if (::bridge.isInitialized) bridge.emit("resume", JsonNull) }
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); handleIntent(intent) }
     private fun handleIntent(i: Intent?) { i?.getStringExtra("listen")?.let { src -> window.decorView.post { TarxApp.get(this).live.start(src) } } }
-    override fun onDestroy() { web.removeJavascriptInterface("TarxNative"); web.destroy(); super.onDestroy() }
+    override fun onPause() { ai.flush(); secondPane?.flush(); super.onPause() }
+    override fun onDestroy() { if (::web.isInitialized) { ai.destroy(); secondPane?.destroy(); if (com.tarx.app.browser.BrowserVoice.space === workspace) com.tarx.app.browser.BrowserVoice.space = null; web.removeJavascriptInterface("TarxNative"); web.destroy() }; super.onDestroy() }
 }

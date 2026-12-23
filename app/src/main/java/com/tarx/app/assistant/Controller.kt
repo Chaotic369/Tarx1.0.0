@@ -65,6 +65,8 @@ class Controller(private val ctx: Context, private val repo: Repo, private val s
     fun handle(command: String) {
         scope.launch {
             set { it.copy(heard = command, error = null, status = "Understanding…", log = emptyList()) }
+            com.tarx.app.git.GitProfiles.handle(ctx, command)?.let { r -> set { it.copy(status = r, error = null) }; return@launch }
+            if (com.tarx.app.browser.BrowserVoice.handle(command) { r -> set { it.copy(status = r, error = null) } }) return@launch
             AppVoice.handle(ctx, command)?.let { v -> set { it.copy(status = v.say, error = null) }; return@launch }
                         val (apps, actions, aliases) = repo.snapshot()
             val matched: LocalIntent = when (val ins = InstantControls.find(ctx, command, apps, actions = actions)) {

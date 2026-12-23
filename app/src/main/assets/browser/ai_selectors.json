@@ -1,0 +1,5 @@
+{
+ "gemini.google.com": {"composer": "rich-textarea [contenteditable=true]", "send": "button[aria-label*='Send']", "stop": "button[aria-label*='Stop']", "reply": "model-response"},
+ "claude.ai": {"composer": "div.ProseMirror[contenteditable=true]", "send": "button[aria-label*='Send']", "stop": "button[aria-label*='Stop']", "reply": ".font-claude-response, .font-claude-message"},
+ "chatgpt.com": {"composer": "#prompt-textarea", "send": "button[data-testid='send-button']", "stop": "button[data-testid='stop-button']", "reply": "[data-message-author-role='assistant']"}
+}
