@@ -25,7 +25,7 @@ android {
     }
 
     namespace = "com.tarx.app"
-    compileSdk = 35
+    compileSdk = 36
     defaultConfig {
         applicationId = "com.tarx.app"
         minSdk = 26
@@ -54,6 +54,7 @@ android {
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity)
+    implementation(libs.androidx.webkit)
     implementation(libs.androidx.lifecycle.runtime)
     implementation(libs.room.runtime); implementation(libs.room.ktx); ksp(libs.room.compiler)
     implementation(libs.datastore)

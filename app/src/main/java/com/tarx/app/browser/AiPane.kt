@@ -344,13 +344,16 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
         addView(iconButton(R.drawable.ic_br_stop, "Close find") { clearFind() }, LinearLayout.LayoutParams(dp(32), -1))
     }
 
+    private val fullButton: View by lazy { iconButton(R.drawable.ic_br_fit, "Full screen") { onFull?.invoke() } }
+    var onFull: (() -> Unit)? = null
+        set(value) { field = value; fullButton.visibility = if (value == null) View.GONE else View.VISIBLE }
+
     val view = LinearLayout(a).apply {
         orientation = LinearLayout.VERTICAL
         setBackgroundColor(Color.BLACK)
         visibility = View.GONE
         // Top: back, address (lock, reload), tabs, menu. Everything else is in the menu sheet.
-        val top = LinearLayout(a).apply { setPadding(dp(2), 0, dp(2), 0) }
-        top.addView(backButton, LinearLayout.LayoutParams(dp(34), -1))
+        val top = LinearLayout(a).apply { setPadding(dp(4), 0, dp(4), 0); setBackgroundColor(Color.parseColor("#0E0F12")) }
         val field = LinearLayout(a).apply {
             background = pillShape("#1C1E23")
             gravity = android.view.Gravity.CENTER_VERTICAL
@@ -360,14 +363,20 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
             addView(reloadButton, LinearLayout.LayoutParams(dp(30), -1))
         }
         reloadButton.setPadding(dp(8), dp(8), dp(8), dp(8))
-        top.addView(field, LinearLayout.LayoutParams(0, dp(30), 1f).apply { gravity = android.view.Gravity.CENTER_VERTICAL })
-        top.addView(tabButton, LinearLayout.LayoutParams(dp(32), -1))
-        top.addView(iconButton(R.drawable.ic_br_more, "Menu") { menu() }, LinearLayout.LayoutParams(dp(32), -1))
-        addView(top, LinearLayout.LayoutParams(-1, dp(40)))
+        top.addView(field, LinearLayout.LayoutParams(0, dp(36), 1f).apply { gravity = android.view.Gravity.CENTER_VERTICAL })
+        addView(top, LinearLayout.LayoutParams(-1, dp(48)))
         addView(progress, LinearLayout.LayoutParams(-1, dp(2)))
         addView(findBar, LinearLayout.LayoutParams(-1, dp(38)))
-        addView(host, LinearLayout.LayoutParams(-1, 0, 1f))
-        val bar = LinearLayout(a).apply { setPadding(dp(8), 0, dp(8), 0) }
+        // Side bar, grouped: page, sites, view. It scrolls when the pane is short.
+        val rail = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(4), 0, dp(4)) }
+        fun put(v: View) = rail.addView(v, LinearLayout.LayoutParams(dp(44), dp(40)))
+        fun line() = rail.addView(View(a).apply { setBackgroundColor(Color.parseColor("#2A2D33")) },
+            LinearLayout.LayoutParams(dp(24), dp(1)).apply { gravity = android.view.Gravity.CENTER_HORIZONTAL; topMargin = dp(4); bottomMargin = dp(4) })
+        put(backButton)
+        put(iconButton(R.drawable.ic_br_forward, "Forward") { forward() })
+        put(tabButton)
+        put(iconButton(R.drawable.ic_br_plus, "New tab") { newTab() })
+        line()
         sites.forEach { (name, _) ->
             val tab = button(name) { show(name) }
             tab.textSize = 10f
@@ -383,9 +392,22 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
             tab.compoundDrawablePadding = dp(2)
             tab.setPadding(0, dp(6), 0, dp(4))
             siteTabs[name] = tab
-            bar.addView(tab, LinearLayout.LayoutParams(0, -1, 1f))
+            rail.addView(tab, LinearLayout.LayoutParams(dp(44), dp(44)))
         }
-        addView(bar, LinearLayout.LayoutParams(-1, dp(40)))
+        line()
+        fullButton.visibility = View.GONE
+        put(fullButton)
+        put(iconButton(R.drawable.ic_br_more, "Menu") { menu() })
+        put(iconButton(R.drawable.ic_br_close, "Close browser") { hide() })
+        val side = android.widget.ScrollView(a).apply {
+            isVerticalScrollBarEnabled = false
+            setBackgroundColor(Color.parseColor("#0E0F12"))
+            addView(rail)
+        }
+        val body = LinearLayout(a)
+        body.addView(host, LinearLayout.LayoutParams(0, -1, 1f))
+        body.addView(side, LinearLayout.LayoutParams(dp(44), -1))
+        addView(body, LinearLayout.LayoutParams(-1, 0, 1f))
     }
 
     private fun button(label: String, tap: () -> Unit) = TextView(a).apply {
@@ -413,7 +435,7 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
 
     private fun markSite() = siteTabs.forEach { (name, tab) ->
         val on = name == current
-        tab.background = if (on) InsetDrawable(pillShape("#1C1E23"), dp(6), dp(2), dp(6), dp(2)) else null
+        tab.background = if (on) InsetDrawable(pillShape("#1C1E23"), dp(2), dp(2), dp(2), dp(2)) else null
         val color = Color.parseColor(if (on) "#F2F3F5" else "#8A8F99")
         tab.setTextColor(color)
         tab.compoundDrawables[1]?.setTint(color)

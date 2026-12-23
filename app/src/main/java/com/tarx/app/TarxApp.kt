@@ -26,6 +26,7 @@ class TarxApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        CrashGuard.start(this)
         // Record any crash to crash.txt, then let Android handle it as before.
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->

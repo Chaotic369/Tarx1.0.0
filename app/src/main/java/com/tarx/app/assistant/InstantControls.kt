@@ -791,6 +791,7 @@ object InstantControls {
     /** Opens [url] straight away, in [pkg] when that app is installed (App Links), else in whatever handles it. No screen read, no tool lock. */
     fun view(ctx: Context, url: String, pkg: String?): Boolean {
         val c: Context = TarxAccessibilityService.instance ?: ctx
+        if (com.tarx.app.browser.BrowserVoice.web(c, url, pkg)) return true
         fun go(p: String?): Boolean = runCatching {
             c.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)).apply { if (p != null) setPackage(p); addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }); true
         }.getOrDefault(false)

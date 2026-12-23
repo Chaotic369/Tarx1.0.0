@@ -1,6 +1,7 @@
 package com.tarx.app.dev
 
 import android.content.Context
+import com.tarx.app.browser.BrowserRelay
 import com.tarx.app.data.GitToken
 import com.tarx.app.data.SettingsRepo
 import kotlinx.coroutines.runBlocking
@@ -23,6 +24,12 @@ class DevLoop(private val c: Context, private val repo: String, private val forc
 
     companion object {
         fun cfg(c: Context) = c.getSharedPreferences("dev_cfg", Context.MODE_PRIVATE)
+        /** The Tarx browser page that does the work: the one picked with "Use …", otherwise Claude. */
+        fun site(c: Context) = cfg(c).getString("ai_pkg", null)?.takeIf { it.startsWith("browser:") }?.removePrefix("browser:") ?: "Claude"
+        /** True while a job runs: hot push and auto update wait, so they cannot reload the AI chat or restart the app. */
+        @Volatile var running = false
+            private set
+        private val PROTECTED = Regex("(?i)(CrashGuard\\.kt|SafeRecoveryActivity\\.kt|AndroidManifest\\.xml|build\\.gradle\\.kts|dev-signing|^\\.github/|DevLoop\\.kt|DevProtocol\\.kt|HotSync\\.kt|AppUpdater\\.kt|GitHubFetch\\.kt|InstallReceiver\\.kt|BrowserRelay\\.kt)")
         private val SKIP = setOf("png", "webp", "jpg", "ttf", "onnx", "tflite", "jar", "b64", "jks", "task", "bin")
     }
 
@@ -45,6 +52,20 @@ class DevLoop(private val c: Context, private val repo: String, private val forc
     private var broken = false
 
     fun run(task: String): File {
+        running = true
+        try { return job(task) } finally { running = false }
+    }
+
+    private fun latestError(): String {
+        val runs = get("/actions/runs?branch=main&status=completed&per_page=20").getJSONArray("workflow_runs")
+        val last = (0 until runs.length()).map { runs.getJSONObject(it) }
+            .firstOrNull { it.optString("conclusion") in setOf("success", "failure") } ?: error("No finished build found.")
+        check(last.getString("conclusion") == "failure") { "The latest build passed. Nothing to fix." }
+        return buildError(last.getLong("id"))
+    }
+
+    private fun job(request: String): File {
+        val task = if (request == DevVoice.FIX_BUILD) "$request. Log:\n${latestError()}" else request
         fetch()
         val notes = listOf("TARX.md", "README.md").map { File(root, it) }.firstOrNull { it.isFile }?.readText().orEmpty()
         brief = safe(DevContext.brief(repo, task, notes, cfg(c).getString("done_$repo", "").orEmpty(), DevContext.tree(files())))
@@ -64,7 +85,7 @@ class DevLoop(private val c: Context, private val repo: String, private val forc
         var next = brief
         var failures = 0
         var idle = 0
-        for (turn in 1..30) {
+        for (turn in 1..60) {
             val reply = ask(next, turn == 1)
             var done: String? = null
             var failedEdit = false
@@ -96,11 +117,11 @@ class DevLoop(private val c: Context, private val repo: String, private val forc
                 if (done != null) out.append(if (failedEdit) "@@DONE was ignored because a command failed. The edits marked OK are kept; fix only the failed one.\n"
                     else "@@DONE was ignored: nothing has been edited yet.\n")
                 val all = out.toString()
-                next = (if (all.length > 30_000) all.take(30_000) + "\n(CUT: ask for smaller ranges)" else all)
+                next = (if (all.length > 60_000) all.take(60_000) + "\n(CUT here: ask again for what is missing)" else all)
                     .ifBlank { "No valid command found. Reply with the @@ commands inside one code block, or @@ASK your question." }
             }
         }
-        error("Stopped after 30 turns without a finished build.")
+        error("Stopped after 60 turns without a finished build.")
     }
 
     private fun remember(change: String) {
@@ -125,8 +146,13 @@ class DevLoop(private val c: Context, private val repo: String, private val forc
             val lines = DevProtocol.file(root, path).readLines()
             val from = (range?.groupValues?.get(1)?.toInt() ?: 1).coerceAtLeast(1)
             val to = minOf(range?.groupValues?.get(2)?.toInt() ?: lines.size, from + 399, lines.size)
-            val text = (from..to).joinToString("\n") { "$it| " + lines[it - 1].take(600) }
-            safe("(${lines.size} lines total)\n$text".take(30_000))
+            val text = StringBuilder("(${lines.size} lines total)\n")
+            for (n in from..to) {
+                val line = "$n| ${lines[n - 1]}\n"
+                if (n > from && text.length + line.length > 30_000) { text.append("(STOPPED before line $n: READ from $n for the rest)\n"); break }
+                text.append(line)
+            }
+            safe(text.toString())
         }
         "TREE" -> {
             val dir = cmd.arg.trim().trimEnd('/')
@@ -148,6 +174,11 @@ class DevLoop(private val c: Context, private val repo: String, private val forc
         "EDIT", "NEW", "DELETE" -> {
             val f = DevProtocol.file(root, cmd.arg)
             val path = f.relativeTo(root.canonicalFile).invariantSeparatorsPath
+            if (PROTECTED.containsMatchIn(path)) {
+                val q = "Allow the AI to ${cmd.op.lowercase()} the protected file $path? Reply yes to allow."
+                val answer = DevBridge.ask(q) { DevService.ask(c, q); DevVoice.say(c, "A protected file needs your approval.") }
+                require(answer?.trim()?.trimEnd('.')?.lowercase() == "yes") { "The user did not approve changing $path. Do it without that file." }
+            }
             if (path !in originals) originals[path] = if (f.isFile) f.readBytes() else null
             when (cmd.op) {
                 "EDIT" -> f.writeText(DevProtocol.replaceOnce(f.readText(), cmd.find, cmd.body))
@@ -169,10 +200,8 @@ class DevLoop(private val c: Context, private val repo: String, private val forc
     private fun turnOf(role: String, text: String) = JSONObject().put("role", role).put("parts", JSONArray().put(JSONObject().put("text", text)))
 
     private fun ask(message: String, first: Boolean): String {
-        val pkg = cfg(c).getString("ai_pkg", AiApps.ALL[0].pkg)
-        if (forceApi || pkg == "api") return askGemini(message)
-        log("Waiting for the AI app")
-        val app = AiApps.ALL.firstOrNull { it.pkg == pkg } ?: AiApps.ALL[0]
+        if (forceApi) return askGemini(message)
+        log("Waiting for the reply in the Tarx browser")
         val fresh = first || DevBridge.chatFull
         DevBridge.chatFull = false
         val body = when {
@@ -180,7 +209,8 @@ class DevLoop(private val c: Context, private val repo: String, private val forc
             fresh -> DevProtocol.SYSTEM + "\n\n" + DevContext.recap(brief, changed, message)
             else -> message
         }
-        return DevBridge.exchange(safe(body), fresh) { if (AutoRelay.ready(c)) AutoRelay.start(c, app, it) }
+        // Always the page inside Tarx: no accessibility taps, no clipboard, no API.
+        return safe(BrowserRelay.ask(site(c), safe(body), fresh))
     }
 
     /** Hands-free route: the free tier of the Gemini API, with the key saved in Tarx settings. */
@@ -225,7 +255,7 @@ class DevLoop(private val c: Context, private val repo: String, private val forc
         val start = System.currentTimeMillis()
         var dispatched = false
         while (System.currentTimeMillis() - start < 40 * 60_000) {
-            Thread.sleep(20_000)
+            Thread.sleep(5_000)
             val runs = get("/actions/runs?head_sha=$sha&per_page=20").getJSONArray("workflow_runs")
             val list = (0 until runs.length()).map { runs.getJSONObject(it) }
             if (list.isEmpty()) {

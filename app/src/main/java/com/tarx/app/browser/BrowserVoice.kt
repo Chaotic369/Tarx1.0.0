@@ -73,6 +73,30 @@ object BrowserVoice {
         }
     }
 
+    private val APP_HOSTS = Regex("(?i)(^|\\.)(youtube\\.com|youtu\\.be|spotify\\.com|wa\\.me|t\\.me|play\\.google\\.com)$")
+    private val BROWSERS = listOf("chrome", "browser", "firefox", "brave", "emmx", "opera")
+
+    /** Web pages and searches open inside Tarx, never in an outside browser. False = not a web page, open it as before. */
+    fun web(ctx: android.content.Context, url: String, pkg: String?): Boolean {
+        val uri = Uri.parse(url)
+        if (uri.scheme?.lowercase() !in setOf("http", "https")) return false
+        if (pkg != null && BROWSERS.none { pkg.contains(it, true) }) return false
+        if (pkg == null && APP_HOSTS.containsMatchIn(uri.host.orEmpty())) return false
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        if (space?.isOnScreen() != true) runCatching {
+            ctx.startActivity(Intent(ctx, com.tarx.app.ui.MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP))
+        }.onFailure { return false }
+        fun load(tries: Int) {
+            val s = space
+            if (s == null || !s.isOnScreen()) { if (tries > 0) main.postDelayed({ load(tries - 1) }, 250); return }
+            if (s.mode == "hidden" || s.mode == "full") s.set("half")
+            s.top.show("Web")
+            s.top.go(url)
+        }
+        main.post { load(24) }
+        return true
+    }
+
     /** True if the phrase was a browser command. "say" gets the result. */
     fun handle(phrase: String, say: (String) -> Unit): Boolean {
         val s = space?.takeIf { it.isOnScreen() } ?: return false
@@ -86,9 +110,12 @@ object BrowserVoice {
         }
         match("open (?:both(?: in half)?|gemini and claude(?: in half)?)")?.let { return go("dual") }
         match("(?:split (.+)|open (.+) in half)")?.let { return go("open", it[1].ifEmpty { it[2] }) }
+        match("open (?:the )?(browser|chrome|claude|chatgpt|gemini)(?: browser)?")?.let { return go("open", if (it[1].lowercase() in setOf("browser", "chrome")) "" else it[1]) }
+        match("(?:search|google)(?: for)? (.+?) (?:in|on) (?:the )?(?:browser|chrome)")?.let { return go("open", "https://www.google.com/search?q=" + Uri.encode(it[1])) }
         if (s.mode == "hidden") return false
         match("(?:hide|close) (?:the )?browser")?.let { return go("hide") }
-        match("(?:make (?:it|the browser) )?full ?screen")?.let { return go("full") }
+        match("(?:exit|close|leave) full ?screen")?.let { return go("split") }
+        match("(?:make (?:it|the browser) |browser )?full ?screen(?: the browser)?")?.let { return go("full") }
         match("give (?:the )?browser (\\d+) ?(?:%|percent)")?.let { return go("split", text = it[1]) }
         match("(?:switch|next) account")?.let { return go("next_account") }
         match("go forward")?.let { return go("forward") }

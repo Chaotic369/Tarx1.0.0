@@ -42,6 +42,7 @@ object IntentBypass {
         val ruled = ruledApp(ctx, target)
         val asked = ruled ?: preferredPackage?.takeIf { it.isNotBlank() }
         val pkg = asked ?: taughtAppFor(ctx, target)
+        if (com.tarx.app.browser.BrowserVoice.web(ctx, target, pkg)) return true
         return try {
             val compose = target.startsWith("mailto:", true) || target.startsWith("smsto:", true) || target.startsWith("sms:", true)
             val i = Intent(if (compose) Intent.ACTION_SENDTO else Intent.ACTION_VIEW, Uri.parse(target)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

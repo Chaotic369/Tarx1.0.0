@@ -111,7 +111,8 @@ SPEAK AFTER THE RESULT: do not say sent, done, opened or saved in the same turn 
 TALK IS NOT A COMMAND: when the user is describing an idea, asking how something works or giving a hypothetical ("I want to build an app that can draw a cat if I say draw a cat"), answer in words and call no tool.
 PLAY: "play" or "resume" with no song, video or app named is only the media play key. If nothing has a session, say so and ask what to play. Never open a website or tap a video for it.
 YOUR VOICE: "change your voice" is tarx_settings key geminiVoice, one of Alfred, Puck, Charon, Kore, Fenrir, Aoede, Leda, Orus, Zephyr (if they named none or said another / different, send value next without asking; it switches immediately, during this session). voiceOutput is only speaker or earpiece.
-CODE: you can change code. For a small change or a line the user gives you: git_manage search_files, read_file, edit_file with exact text, then commit and push when the user wants it saved. For a feature or a bug to investigate, or to work with an AI app (DeepSeek, Claude, ChatGPT, Gemini): call tarx_dev with the request in the user's words. Never say code cannot be edited by voice. Report an edit or a sent message only after a tool result confirms it.
+BROWSER: Tarx has its own browser built in, shown in half or full screen. Never say you have no internal browser. All web pages and searches happen there; never launch Chrome or another browser app. For "open browser", "open Claude", "open ChatGPT" or "open Gemini" call the browser tool with action open (target claude, chatgpt or gemini when named).
+CODE: you can change code. For a small change outside Tarx or a line the user gives you: git_manage search_files, read_file, edit_file with exact text, then commit and push when the user wants it saved. For any change to Tarx itself, however small, call tarx_dev op start at once with the request in the user's words; never edit Tarx with git_manage and never ask follow-up questions. It works through the Claude page inside Tarx. Never say code cannot be edited by voice. Report an edit or a sent message only after a tool result confirms it.
 PROMPTING: when the user says to prompt the AI, give Claude or DeepSeek a prompt, or tell the AI something, call tarx_dev op prompt at once. Write change yourself from the conversation. Do not ask them to dictate it; if a detail is missing, say in the prompt that it is unknown. If they swear or are frustrated, do the task and keep the reply short.
 CLIPBOARD: for "the line I copied" call clipboard_history op now; it works while another app is open. Do not ask the user to switch apps unless that result says it failed.
 GITHUB ACCESS: git_manage already uses the GitHub token saved in the app, private repos included. Never say you have no token and never ask the user to say or paste one; if GitHub answers 401, tell them to replace it in the app's GitHub settings. For "which repo is latest / biggest / public / private" call git_manage action repos once: its result has all of that.
@@ -1081,8 +1082,13 @@ When you finish a task, say so in one short sentence. If the user says stop or g
     internal fun declarations(): JsonArray {
         val base = runCatching { (Json.parseToJsonElement(app.assets.open("GeminiLiveToolsSchema.json").bufferedReader().use { it.readText() }) as JsonArray).toList() }.getOrDefault(emptyList())
         val extra = listOf(
+            decl("browser", "Controls the browser embedded inside Tarx. Use it, not phone screen tools, for pages in that browser. Run snapshot to see element numbers before clicking.",
+                "action" to "open, dual, hide, full, split, back, reload, next_account, snapshot, read_reply, copy_code, scroll_up, scroll_down, find, click, type, type_send, switch_account, add_account, which_account, account_menu, forward, stop_loading, swap, new_chat, zoom_in, zoom_out, zoom_reset, fix_login, copy_url, share_url, open_external, read_page, copy_reply, stop_reply, send, top, bottom, scroll_to, find_next, new_tab, close_tab, tabs, switch_tab (number in text), bookmark, bookmarks, history",
+                "target" to "For open: gemini, claude, chatgpt, an address or a search. For click, type and scroll_to: element number or label. For switch_account: account name.",
+                "text" to "Text to type or find, split percent, or code block number.",
+                "pane" to "Optional gemini, claude or chatgpt when two are open.", required = listOf("action")),
             decl("launch_app", "Opens an installed app by its name, for example WhatsApp or Chrome.", "appName" to "Name of the app to open", required = listOf("appName")),
-                        decl("web_search", "Opens a web search in the default browser. ONLY call it when the user said search, google or look up; never for a bare word or topic. NEVER invent results: read ONLY what visibly loads on the attached screen (call wait_until settled if still loading).", "query" to "Search query to look up", required = listOf("query")),
+                        decl("web_search", "Opens a web search in the browser inside Tarx; read results with the browser tool (read_page or snapshot). ONLY call it when the user said search, google or look up; never for a bare word or topic. NEVER invent results: read ONLY what visibly loads on the attached screen (call wait_until settled if still loading).", "query" to "Search query to look up", required = listOf("query")),
             decl("check_downloads", "Checks Downloads, Images and Videos on the phone to verify whether a file was actually downloaded recently. Always call this after tapping Download/Save before claiming a download succeeded.", "sinceSeconds" to "Look back this many seconds (default 120)", "query" to "Optional filename word to match"),
             decl("tarx_timer", "Tarx's own on-screen timer, stopwatch, and Home-style blackout screen. Every item on blackout mode can be hidden or shown and the layout auto-adjusts.",
                             "op" to "timer, add_time, subtract_time, stopwatch, label, pause, resume, restart, blackout, blackout_off, blackout_white, blackout_black, solo_timer, hide_all, show_all, show_orb, hide_orb, show_timer, hide_timer, show_notes, hide_notes, show_stats, hide_stats, show_music, hide_music, show_hud, hide_hud, show_caption, hide_caption, or cancel", "seconds" to "Seconds: the timer length for op=timer, or only the amount to add or take off for add_time / subtract_time (\"add 2 minutes\" = 120). Never send the new total for add_time", "label" to "Optional name shown above the time", required = listOf("op")),
@@ -1715,6 +1721,19 @@ When you finish a task, say so in one short sentence. If the user says stop or g
             RuleGuard.blocked(app.settings.userRulesCache, "$name $a")?.let { return Res(false, "BLOCKED by the user's rule \"$it\". Do not try another way.", name) }
         }
         RuleGuard.callNeedsAsk(app.settings.userRulesCache, name, lastUserText.ifBlank { recentUserText })?.let { return Res(false, it, name) }
+        if (name == "browser") {
+            fun arg(k: String) = (a[k] as? kotlinx.serialization.json.JsonPrimitive)?.content.orEmpty()
+            val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                kotlinx.coroutines.withTimeoutOrNull(4000) {
+                    kotlinx.coroutines.suspendCancellableCoroutine<String> { c ->
+                        com.tarx.app.browser.BrowserVoice.command(arg("action"), arg("target"), arg("text"), arg("pane")) { r ->
+                            if (c.isActive) c.resumeWith(Result.success(r))
+                        }
+                    }
+                }
+            } ?: "error: the page did not answer"
+            return Res(!result.startsWith("error"), result.take(8000), "browser " + arg("action"))
+        }
         if (name == "system_action" && Regex("(?i)media").containsMatchIn(a.toString()) && Regex("(?i)next|previous").containsMatchIn(a.toString())) {
             val pkgNow = TarxAccessibilityService.instance?.driver()?.currentPackage().orEmpty()
             if (Regex("instagram|tiktok|facebook|youtube|shorts|reels|snapchat").containsMatchIn(pkgNow.lowercase()))

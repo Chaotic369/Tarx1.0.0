@@ -46,6 +46,7 @@ class BrowserWorkspace(val activity: ComponentActivity, val top: AiPane, private
             true
         }
         top.onHide = { set("hidden") }
+        top.onFull = { set(if (mode == "full") "half" else "full") }
         bottom.onHide = { set("half") }
         set("hidden")
     }
@@ -72,6 +73,11 @@ class BrowserWorkspace(val activity: ComponentActivity, val top: AiPane, private
         weight(top.view, if (m == "half") pct else 1)
         weight(bottom.view, 1)
         weight(tarx, if (m == "half") 100 - pct else 1)
+        // Full screen also hides the status and navigation bars; a swipe from the edge shows them for a moment.
+        val bars = androidx.core.view.WindowCompat.getInsetsController(activity.window, view)
+        bars.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        val types = androidx.core.view.WindowInsetsCompat.Type.systemBars()
+        if (m == "full") bars.hide(types) else bars.show(types)
     }
 
     fun swap() {
@@ -89,5 +95,10 @@ class BrowserWorkspace(val activity: ComponentActivity, val top: AiPane, private
         if (mode == "dual") bottom.show()
     }
 
-    fun back(): Boolean = if (mode == "dual" && bottom.back()) true else top.back()
+    fun back(): Boolean {
+        if (mode == "dual" && bottom.back()) return true
+        if (top.back()) return true
+        if (mode == "full") { set("half"); return true }
+        return false
+    }
 }

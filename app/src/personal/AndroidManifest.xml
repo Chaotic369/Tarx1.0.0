@@ -1,38 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Personal build only: Play does not allow an app to update itself. Merged into the main manifest. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"/>
-    <!-- Personal build only: Google Play restricts SMS and call-log permissions. -->
-    <uses-permission android:name="android.permission.SEND_SMS"/>
-    <uses-permission android:name="android.permission.READ_SMS"/>
-    <uses-permission android:name="android.permission.READ_CALL_LOG"/>
-    <uses-permission android:name="android.permission.ANSWER_PHONE_CALLS"/>
-    <uses-permission android:name="android.permission.READ_PHONE_STATE"/>
-    <uses-permission android:name="android.permission.READ_CALENDAR"/>
-    <uses-permission android:name="android.permission.WRITE_CALENDAR"/>
-    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>
-    <!-- Personal build only: uninstall prompt for app_control, call blocking for block_number. -->
-    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES"/>
-    <!-- Dev mode: self-update -->
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
-    <queries>
-        <package android:name="com.deepseek.chat"/>
-        <package android:name="com.anthropic.claude"/>
-        <package android:name="com.openai.chatgpt"/>
-        <package android:name="com.google.android.apps.bard"/>
-    </queries>
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <application>
-        <activity android:name="com.tarx.app.dev.DevActivity" android:exported="true" android:label="Tarx Dev" android:launchMode="singleTop"
-            android:taskAffinity="com.tarx.app.dev" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
-            <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
-            <intent-filter><action android:name="android.intent.action.SEND"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="text/plain"/></intent-filter>
-            <intent-filter><action android:name="android.intent.action.PROCESS_TEXT"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="text/plain"/></intent-filter>
-        </activity>
-        <service android:name="com.tarx.app.dev.DevService" android:exported="false" android:foregroundServiceType="dataSync"/>
-        <service
-            android:name="com.tarx.app.executor.TarxCallScreener"
-            android:exported="true"
-            android:permission="android.permission.BIND_SCREENING_SERVICE">
-            <intent-filter><action android:name="android.telecom.CallScreeningService"/></intent-filter>
-        </service>
+        <receiver android:name="com.tarx.app.dev.InstallReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>
