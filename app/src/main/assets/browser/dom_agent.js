@@ -14,6 +14,21 @@
     }
     return out;
   }
+  function qAll(selector, root = document, out = []) {
+    if (!selector) return out;
+    try { out.push(...root.querySelectorAll(selector)); } catch (_) {}
+    if (out.length && root === document) return out;
+    for (const e of root.querySelectorAll('*')) {
+      if (e.shadowRoot) qAll(selector, e.shadowRoot, out);
+    }
+    return out;
+  }
+  const qOne = selector => {
+    if (!selector) return null;
+    try { const d = document.querySelector(selector); if (d) return d; } catch (_) {}
+    return qAll(selector)[0] || null;
+  };
+
   const visible = e => {
     const r = e.getBoundingClientRect(), s = getComputedStyle(e);
     return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.opacity !== '0';
@@ -21,7 +36,7 @@
   const inView = e => { const r = e.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; };
   const clean = t => (t || '').replace(/\s+/g, ' ').replace(/,/g, ';').trim().slice(0, 60);
   const label = e => clean(e.getAttribute('aria-label') || e.placeholder || e.innerText || e.title || e.name);
-  const find = q => sel.composer && q === 'composer' ? document.querySelector(sel.composer) : null;
+  const find = q => q === 'composer' ? composer() : null;
 
   function pick(t) {
     if (typeof t === 'number' || /^\d+$/.test(t)) return els[t - 1];
@@ -36,9 +51,9 @@
     return hit[0];
   }
 
-  const busy = () => !!(sel.stop && document.querySelector(sel.stop));
+  const busy = () => !!(sel.stop && qOne(sel.stop));
   const lastReply = () => {
-    const r = sel.reply ? document.querySelectorAll(sel.reply) : [];
+    const r = sel.reply ? qAll(sel.reply) : [];
     return r.length ? r[r.length - 1].innerText : '';
   };
 
@@ -60,6 +75,7 @@
       s.selectAllChildren(e);
       if (append) s.collapseToEnd();
       document.execCommand('insertText', false, text);
+      e.dispatchEvent(new Event('input', { bubbles: true }));
     } else {
       const proto = e.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
       Object.getOwnPropertyDescriptor(proto, 'value').set.call(e, append ? e.value + text : text);
@@ -67,35 +83,90 @@
       e.dispatchEvent(new Event('change', { bubbles: true }));
     }
     if (submit) setTimeout(() => {
-      const b = sel.send && document.querySelector(sel.send);
+      const b = sendButton();
       if (b) b.click();
       else if (e.form) e.form.requestSubmit();
       else e.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true }));
     }, 150);
   }
 
-  // ---- chat relay: exact text in, only the new reply out ----
+  // ---- chat relay: fast auto-scroll, clean extraction, EOF detection ----
   const squash = t => (t || '').replace(/\s+/g, '');
-  const composer = () => sel.composer && document.querySelector(sel.composer);
+  const composer = () => (sel.composer && qOne(sel.composer)) || qAll('[contenteditable="true"], textarea').filter(visible).slice(-1)[0] || null;
   const textOf = e => e.isContentEditable ? e.innerText : e.value;
-  const replies = () => sel.reply ? [...document.querySelectorAll(sel.reply)].filter(e => !e.hasAttribute('data-tarx-old')) : [];
-  const moreButton = () => [...document.querySelectorAll('button')].find(b => visible(b) && !b.disabled && /^continue( generating)?$/i.test(b.innerText.trim()));
-  const sendButton = () => sel.send && document.querySelector(sel.send);
+  const replies = () => sel.reply ? qAll(sel.reply).filter(e => !e.hasAttribute('data-tarx-old')) : [];
+  const moreButton = () => qAll('button').find(b => visible(b) && !b.disabled && /^continue( generating)?$/i.test((b.innerText || '').trim()));
+  const sendButton = () => (sel.send && qOne(sel.send)) || qAll('button[aria-label*="Send"], button[data-testid="send-button"]').find(visible) || null;
+
+  const NOISE_LINE = /^(copy|copy code|copied!?|content_copy|code|check|thumb_up|thumb_down|share|more_vert|edit|download|wrap|plaintext|text|bash|sh|kotlin|java|javascript|js|html|css|json|xml|diff)$/i;
+  const CMD_RE = /(^|\n)\s*@@(BEGIN|READ|GREP|TREE|EDIT|NEW|DELETE|ASK|DONE|END_OF_REPLY)\b/;
+  const EOF_RE = /(^|\n)\s*@@END_OF_REPLY(?:\s+\d+)?\b/;
+
+  function cleanBlock(txt) {
+    const ls = (txt || '').replace(/\r\n/g, '\n').split('\n');
+    while (ls.length && NOISE_LINE.test(ls[0].trim())) ls.shift();
+    while (ls.length && NOISE_LINE.test(ls[ls.length - 1].trim())) ls.pop();
+    return ls.join('\n').trim();
+  }
+
+  function scrollBottom() {
+    try {
+      const nodes = [];
+      const rs = replies();
+      if (rs.length) {
+        let el = rs[rs.length - 1];
+        while (el && el !== document.body && el !== document.documentElement) {
+          if (el.scrollHeight > el.clientHeight + 8) {
+            const ov = getComputedStyle(el).overflowY;
+            if (ov === 'auto' || ov === 'scroll' || ov === 'overlay') nodes.push(el);
+          }
+          el = el.parentElement;
+        }
+      }
+      if (!nodes.length) {
+        for (const el of qAll('infinite-scroller, main, [role="main"], .overflow-y-auto, .overflow-auto')) {
+          if (el.scrollHeight > el.clientHeight + 8) nodes.push(el);
+        }
+      }
+      for (const el of nodes) el.scrollTop = el.scrollHeight;
+      const se = document.scrollingElement || document.documentElement;
+      if (se) se.scrollTop = se.scrollHeight;
+      window.scrollTo(0, document.documentElement.scrollHeight);
+    } catch (_) {}
+  }
 
   function answer() {
-    return replies().map(r => {
-      const code = [...r.querySelectorAll('pre')].map(p => (p.querySelector('code') || p).innerText);
-      return code.length ? code.join('\n') : r.innerText;
-    }).join('\n');
+    scrollBottom();
+    const rs = replies();
+    return rs.map(r => {
+      const codes = [...r.querySelectorAll('pre')].map(p => cleanBlock((p.querySelector('code') || p).innerText)).filter(Boolean);
+      const cmdCodes = codes.filter(c => CMD_RE.test(c));
+      if (cmdCodes.length) return cmdCodes.join('\n');
+      const raw = (r.innerText || '').trim();
+      if (CMD_RE.test(raw)) return raw;
+      return codes.length ? codes.join('\n') : raw;
+    }).filter(Boolean).join('\n');
   }
+
   function probe() {
-    const c = composer(), b = sendButton(), text = replies().map(r => r.innerText).join('\n');
+    const c = composer(), b = sendButton(), rs = replies(), bNow = busy();
+    if (bNow || rs.length > 0) scrollBottom();
+    const text = rs.map(r => r.innerText || '').join('\n');
     let h = 0;
     for (let i = 0; i < text.length; i++) h = (h * 31 + text.charCodeAt(i)) | 0;
-    return JSON.stringify({ ready: !!c, left: c ? squash(textOf(c)).length : 0, send: !!b && !b.disabled,
-      busy: busy(), n: replies().length, sig: text.length + ':' + h, more: !!moreButton(),
-      old: sel.reply ? document.querySelectorAll(sel.reply).length : 0 });
+    return JSON.stringify({
+      ready: !!c,
+      left: c ? squash(textOf(c)).length : 0,
+      send: !!b && !b.disabled,
+      busy: bNow,
+      n: rs.length,
+      sig: text.length + ':' + h,
+      eof: EOF_RE.test(text),
+      more: !!moreButton(),
+      old: sel.reply ? qAll(sel.reply).length : 0
+    });
   }
+
   /** Puts text in the composer and checks that every non-space character arrived. */
   function compose(text) {
     const c = composer();
@@ -106,20 +177,24 @@
     else {
       getSelection().selectAllChildren(c);
       document.execCommand('insertText', false, text);
-      if (!same()) {   // some editors take a paste better than typed text
+      c.dispatchEvent(new Event('input', { bubbles: true }));
+      if (!same()) {
         getSelection().selectAllChildren(c);
         const d = new DataTransfer();
         d.setData('text/plain', text);
         c.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true }));
+        c.dispatchEvent(new Event('input', { bubbles: true }));
       }
     }
     return same() ? 'ok' : 'error: the message box changed the text';
   }
+
   function submit() {
     const b = sendButton();
     if (!b || b.disabled) return 'wait';
-    if (sel.reply) document.querySelectorAll(sel.reply).forEach(e => e.setAttribute('data-tarx-old', ''));
+    if (sel.reply) qAll(sel.reply).forEach(e => e.setAttribute('data-tarx-old', ''));
     b.click();
+    setTimeout(scrollBottom, 120);
     return 'ok';
   }
 
@@ -131,12 +206,13 @@
       if (cmd === 'compose') return compose(a.text);
       if (cmd === 'submit') return submit();
       if (cmd === 'answer') return answer();
-      if (cmd === 'continue') { const b = moreButton(); if (b) b.click(); return 'ok'; }
+      if (cmd === 'scrollBottom') { scrollBottom(); return 'ok'; }
+      if (cmd === 'continue') { const b = moreButton(); if (b) b.click(); scrollBottom(); return 'ok'; }
       if (cmd === 'code') return [...document.querySelectorAll('pre')].map(p => p.innerText)[a.index || 0] || '';
       if (cmd === 'page') return document.body.innerText.slice(0, 4000);
-      if (cmd === 'edge') { scrollTo(0, a.up ? 0 : document.documentElement.scrollHeight); return 'ok'; }
+      if (cmd === 'edge') { if (a.up) scrollTo(0, 0); else scrollBottom(); return 'ok'; }
       if (cmd === 'stop' || cmd === 'send') {
-        const b = sel[cmd] && document.querySelector(sel[cmd]);
+        const b = sel[cmd] && qOne(sel[cmd]);
         if (!b) return 'error: no ' + cmd + ' button';
         b.click(); return 'ok';
       }
@@ -161,9 +237,10 @@
     timer = setTimeout(() => {
       timer = 0;
       const now = busy();
+      if (now) scrollBottom();
       if (now === was && url === location.href) return;
       was = now; url = location.href;
       if (window.tarxBus) tarxBus.postMessage(JSON.stringify({ type: 'state', gen: now ? 1 : 0, url }));
-    }, 150);
+    }, 120);
   }).observe(document, { childList: true, subtree: true, attributes: true });
 })();

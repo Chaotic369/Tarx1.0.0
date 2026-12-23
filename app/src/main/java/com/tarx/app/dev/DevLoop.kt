@@ -4,21 +4,23 @@ import android.content.Context
 import com.tarx.app.browser.BrowserRelay
 import com.tarx.app.data.GitToken
 import com.tarx.app.data.SettingsRepo
-import kotlinx.coroutines.runBlocking
-import org.json.JSONArray
 import com.tarx.app.git.GitHubToken
 import com.tarx.app.git.RepoOps
+import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.ConcurrentHashMap
 import java.util.zip.ZipInputStream
 
-/** fetch -> AI reads and edits -> commit to main -> wait for the build -> download the APK. Blocking: run off the main thread. */
+/** RAM-cached fetch -> auto-context -> AI edits -> commit to main -> wait for build -> download APK. */
 class DevLoop(private val c: Context, private val repo: String, private val forceApi: Boolean = false, private val log: (String) -> Unit) {
     private val gh = GitHubToken(c)
     private val api = RepoOps(gh)
     private val root = File(c.filesDir, "devrepo/" + RepoOps.checkRepo(repo).substringAfter('/'))
+    private val shaFile = File(c.filesDir, "devrepo/" + RepoOps.checkRepo(repo).substringAfter('/') + ".sha")
     private val changed = LinkedHashSet<String>()
     private val originals = HashMap<String, ByteArray?>()
 
@@ -29,23 +31,147 @@ class DevLoop(private val c: Context, private val repo: String, private val forc
         /** True while a job runs: hot push and auto update wait, so they cannot reload the AI chat or restart the app. */
         @Volatile var running = false
             private set
-        private val PROTECTED = Regex("(?i)(CrashGuard\\.kt|SafeRecoveryActivity\\.kt|AndroidManifest\\.xml|build\\.gradle\\.kts|dev-signing|^\\.github/|DevLoop\\.kt|DevProtocol\\.kt|HotSync\\.kt|AppUpdater\\.kt|GitHubFetch\\.kt|InstallReceiver\\.kt|BrowserRelay\\.kt)")
-        private val SKIP = setOf("png", "webp", "jpg", "ttf", "onnx", "tflite", "jar", "b64", "jks", "task", "bin")
+
+        // Process-wide RAM hot-cache for instant READ / GREP / TREE / auto-fetch across runs.
+        private val ramCache = ConcurrentHashMap<String, String>()
+        private val ramSizes = ConcurrentHashMap<String, Long>()
+        @Volatile private var cachedRepo = ""
+        @Volatile private var cachedSha = ""
+
+        private val PROTECTED = Regex("(?i)(CrashGuard\\.kt|SafeRecoveryActivity\\.kt|AndroidManifest\\.xml|build\\.gradle\\.kts|dev-signing|^\\.github/)")
+        private val SKIP = setOf("png", "webp", "jpg", "jpeg", "gif", "ico", "ttf", "otf", "onnx", "tflite", "jar", "b64", "jks", "keystore", "task", "bin", "apk", "so", "zip")
+        private const val MAX_RAM_FILE = 650_000L
+        private const val AUTO_BUDGET = 9_500
+
+        private val DOMAIN_HINTS = listOf(
+            listOf("orb", "glow", "ring", "pulse", "shader", "wave") to listOf("OrbView", "orb.js", "index.html"),
+            listOf("browser", "url", "bar", "rail", "tab", "floating", "chrome", "splitter", "webview") to listOf("AiPane", "BrowserWorkspace", "BrowserSheet", "PageFit"),
+            listOf("patch", "dev", "loop", "relay", "scroll", "autofetch", "hotcache", "cache", "prompt") to listOf("DevLoop", "DevProtocol", "DevContext", "DevVoice", "BrowserRelay", "dom_agent.js"),
+            listOf("voice", "mic", "command", "listen", "speak", "wake", "live") to listOf("DevVoice", "LiveSession", "LocalLive", "Controller", "BrowserVoice"),
+            listOf("blackout", "timer", "stopwatch", "clock", "hud", "overlay") to listOf("BlackoutOverlay", "blackout.html", "OverlayManager"),
+            listOf("file", "files", "folder", "manager") to listOf("FileManagerOverlay", "files.html"),
+            listOf("ui", "home", "button", "color", "theme", "dark", "layout", "settings", "menu") to listOf("index.html", "MainActivity", "WebBridge")
+        )
     }
 
-    /** Replaces any local copy of the same name with the latest main. */
+    /** Hydrates the in-memory RAM cache from local disk in one fast pass. */
+    private fun hydrateRam(sha: String) {
+        ramCache.clear()
+        ramSizes.clear()
+        root.walk().filter { it.isFile }.forEach { f ->
+            val rel = f.relativeTo(root).invariantSeparatorsPath
+            if (DevProtocol.blocked(rel)) return@forEach
+            val ext = rel.substringAfterLast('.', "").lowercase()
+            if (ext in SKIP) return@forEach
+            val len = f.length()
+            ramSizes[rel] = len
+            if (len <= MAX_RAM_FILE) {
+                runCatching { ramCache[rel] = f.readText() }
+            }
+        }
+        cachedRepo = repo
+        cachedSha = sha
+        if (sha.isNotBlank()) runCatching { shaFile.parentFile?.mkdirs(); shaFile.writeText(sha) }
+    }
+
+    /** Syncs only when GitHub main SHA actually moved; otherwise instant RAM hot-cache hit. */
     fun fetch() {
         require(gh.token.isNotEmpty()) { "Add a GitHub token first." }
+        val remoteSha = runCatching { get("/commits/main").optString("sha").orEmpty() }.getOrDefault("")
+        if (remoteSha.isNotBlank() && cachedRepo == repo && cachedSha == remoteSha && ramCache.isNotEmpty() && root.isDirectory) {
+            log("RAM hot-cache hit (${ramCache.size} files @ ${remoteSha.take(7)})")
+            return
+        }
+        val diskSha = if (shaFile.isFile) runCatching { shaFile.readText().trim() }.getOrDefault("") else ""
+        if (remoteSha.isNotBlank() && diskSha == remoteSha && root.isDirectory && root.listFiles()?.isNotEmpty() == true) {
+            log("Hydrating RAM cache from disk @ ${remoteSha.take(7)}")
+            hydrateRam(remoteSha)
+            return
+        }
         log("Fetching latest main of $repo")
         val tmp = File(c.cacheDir, "devfetch").apply { deleteRecursively(); mkdirs() }
         val zip = File(c.cacheDir, "repo.zip")
-        download("https://api.github.com/repos/$repo/zipball/main", zip)
+        download("[https://api.github.com/repos/$repo/zipball/main](https://api.github.com/repos/$repo/zipball/main)", zip)
         unzip(zip, tmp)
         val top = tmp.listFiles()?.singleOrNull() ?: error("Unexpected archive from GitHub.")
         root.deleteRecursively()
         root.parentFile?.mkdirs()
         check(top.renameTo(root)) { "Could not save the repository." }
         zip.delete()
+        hydrateRam(remoteSha)
+        log("Cached ${ramCache.size} files in RAM")
+    }
+
+    /** Scores RAM files against the user task and pre-loads exact line-numbered code for Turn 1. */
+    private fun autoFetchContext(task: String): String {
+        if (ramCache.isEmpty()) return ""
+        val lowerTask = task.lowercase()
+        val stop = setOf("the", "and", "for", "with", "that", "this", "from", "into", "want", "make", "need", "like", "just", "now", "all", "app", "tarx", "code", "please", "change", "update", "fix", "add", "edit", "remove", "better", "without", "any", "should")
+        val tokens = Regex("[a-zA-Z0-9_.-]{3,}").findAll(lowerTask)
+            .map { it.value.trim('.', '-', '_') }
+            .filter { it.length >= 3 && it !in stop }
+            .toMutableSet()
+
+        val boostedNames = HashSet<String>()
+        for ((triggers, targets) in DOMAIN_HINTS) {
+            if (triggers.any { lowerTask.contains(it) }) boostedNames.addAll(targets.map { it.lowercase() })
+        }
+
+        data class Scored(val path: String, val score: Int, val text: String)
+        val ranked = ramCache.entries.mapNotNull { (path, text) ->
+            val pLow = path.lowercase()
+            val fileLow = pLow.substringAfterLast('/')
+            var score = 0
+            if (lowerTask.contains(fileLow) || lowerTask.contains(fileLow.substringBeforeLast('.'))) score += 120
+            if (boostedNames.any { fileLow.contains(it) }) score += 55
+            for (tok in tokens) {
+                if (fileLow.contains(tok)) score += 35
+                else if (pLow.contains(tok)) score += 15
+                else if (text.length < 120_000 && text.contains(tok, ignoreCase = true)) score += 6
+            }
+            if (score > 0) Scored(path, score, text) else null
+        }.sortedByDescending { it.score }.take(5)
+
+        if (ranked.isEmpty()) return ""
+        val sb = StringBuilder()
+        for (item in ranked) {
+            if (sb.length >= AUTO_BUDGET) break
+            val lines = item.text.replace("\r\n", "\n").split('\n')
+            val remaining = AUTO_BUDGET - sb.length
+            if (remaining < 400) break
+            sb.append("### ").append(item.path).append(" (").append(lines.size).append(" lines)\n")
+            if (lines.size <= 160 && item.text.length < remaining - 200) {
+                for (i in lines.indices) {
+                    val row = "${i + 1}| ${lines[i]}\n"
+                    if (sb.length + row.length > AUTO_BUDGET) break
+                    sb.append(row)
+                }
+            } else {
+                // Large file: emit compact matching hunks around the best keyword hits.
+                val hitLines = ArrayList<Int>()
+                for (i in lines.indices) {
+                    val l = lines[i].lowercase()
+                    if (tokens.any { l.contains(it) }) {
+                        if (hitLines.isEmpty() || i - hitLines.last() > 16) hitLines.add(i)
+                        if (hitLines.size >= 4) break
+                    }
+                }
+                if (hitLines.isEmpty()) hitLines.add(0)
+                for (h in hitLines) {
+                    val from = (h - 6).coerceAtLeast(0)
+                    val to = (h + 18).coerceAtMost(lines.lastIndex)
+                    for (n in from..to) {
+                        val row = "${n + 1}| ${lines[n]}\n"
+                        if (sb.length + row.length > AUTO_BUDGET) break
+                        sb.append(row)
+                    }
+                    sb.append("...\n")
+                    if (sb.length >= AUTO_BUDGET) break
+                }
+            }
+            sb.append('\n')
+        }
+        return sb.toString().trim()
     }
 
     private var brief = ""
@@ -67,12 +193,13 @@ class DevLoop(private val c: Context, private val repo: String, private val forc
     private fun job(request: String): File {
         val task = if (request == DevVoice.FIX_BUILD) "$request. Log:\n${latestError()}" else request
         fetch()
-        val notes = listOf("TARX.md", "README.md").map { File(root, it) }.firstOrNull { it.isFile }?.readText().orEmpty()
-        brief = safe(DevContext.brief(repo, task, notes, cfg(c).getString("done_$repo", "").orEmpty(), DevContext.tree(files())))
+        val notes = listOf("TARX.md", "README.md").firstNotNullOfOrNull { ramCache[it] }.orEmpty()
+        val autoCode = autoFetchContext(task)
+        if (autoCode.isNotBlank()) log("Auto-fetched ${autoCode.length} chars of relevant code from RAM")
+        brief = safe(DevContext.brief(repo, task, notes, cfg(c).getString("done_$repo", "").orEmpty(), DevContext.tree(files()), autoCode))
         try {
             return work()
         } catch (e: Exception) {
-            // Whatever went wrong (no reply, network, user gone), never leave a build we broke on main.
             if (broken) {
                 val restored = runCatching { revert() }.isSuccess
                 error("${e.message}. " + if (restored) "main was restored." else "main still has the failed commit; restore it on GitHub.")
@@ -86,15 +213,18 @@ class DevLoop(private val c: Context, private val repo: String, private val forc
         var failures = 0
         var idle = 0
         for (turn in 1..60) {
-            val reply = ask(next, turn == 1)
+            val reply = ask("TURN $turn\n$next", turn == 1)
             var done: String? = null
             var failedEdit = false
             val out = StringBuilder()
-            val cmds = try { DevProtocol.parse(reply) } catch (e: Exception) { failedEdit = true; out.append(e.message); emptyList() }
+            val cmds = try { DevProtocol.parse(reply) } catch (e: Exception) { failedEdit = true; out.append("PARSE ERROR: ${e.message}\n"); emptyList() }
             for (cmd in cmds) {
                 if (cmd.op == "DONE") { done = cmd.arg.ifBlank { "Dev mode change" }; continue }
                 log("${cmd.op} ${cmd.arg}")
-                val result = runCatching { apply(cmd) }.getOrElse { if (cmd.op in setOf("EDIT", "NEW", "DELETE")) failedEdit = true; "ERROR: ${it.message}" }
+                val result = runCatching { apply(cmd) }.getOrElse {
+                    if (cmd.op in setOf("EDIT", "NEW", "DELETE")) failedEdit = true
+                    "ERROR: ${it.message}"
+                }
                 out.append("## ${cmd.op} ${cmd.arg}\n").append(result).append('\n')
             }
             idle = if (cmds.isEmpty()) idle + 1 else 0
@@ -103,6 +233,8 @@ class DevLoop(private val c: Context, private val repo: String, private val forc
                 val started = System.currentTimeMillis()
                 log("Committing ${changed.size} file(s) to main")
                 val sha = api.commit(repo, "main", changed.associateWith { p -> File(root, p).takeIf { it.isFile }?.readBytes() }, done)
+                cachedSha = sha
+                runCatching { shaFile.writeText(sha) }
                 val problem = waitForBuild(sha) { broken = true }
                 if (problem == null) {
                     broken = false
@@ -114,11 +246,13 @@ class DevLoop(private val c: Context, private val repo: String, private val forc
                 log("Build failed, sending the log to the AI ($failures/3)")
                 next = "The pushed build FAILED. Fix it, then send @@DONE again.\n$problem"
             } else {
-                if (done != null) out.append(if (failedEdit) "@@DONE was ignored because a command failed. The edits marked OK are kept; fix only the failed one.\n"
-                    else "@@DONE was ignored: nothing has been edited yet.\n")
+                if (done != null) out.append(
+                    if (failedEdit) "@@DONE was ignored because a command failed. The edits marked OK are kept; fix only the failed one.\n"
+                    else "@@DONE was ignored: nothing has been edited yet.\n"
+                )
                 val all = out.toString()
                 next = (if (all.length > 60_000) all.take(60_000) + "\n(CUT here: ask again for what is missing)" else all)
-                    .ifBlank { "No valid command found. Reply with the @@ commands inside one code block, or @@ASK your question." }
+                    .ifBlank { "No valid command found. Reply with ONLY ONE code block starting with @@BEGIN and ending with @@END_OF_REPLY $turn." }
             }
         }
         error("Stopped after 60 turns without a finished build.")
@@ -131,32 +265,56 @@ class DevLoop(private val c: Context, private val repo: String, private val forc
 
     private fun revert() {
         log("Restoring main")
-        api.commit(repo, "main", originals, "Revert failed Dev mode change")
+        val revSha = api.commit(repo, "main", originals, "Revert failed Dev mode change")
+        originals.forEach { (path, bytes) ->
+            val f = File(root, path)
+            if (bytes == null) {
+                f.delete()
+                ramCache.remove(path)
+                ramSizes.remove(path)
+            } else {
+                f.parentFile?.mkdirs()
+                f.writeBytes(bytes)
+                ramSizes[path] = bytes.size.toLong()
+                if (bytes.size <= MAX_RAM_FILE) ramCache[path] = String(bytes)
+            }
+        }
+        cachedSha = revSha
+        runCatching { shaFile.writeText(revSha) }
     }
 
-    private fun files() = root.walk().filter { it.isFile }
-        .map { it.relativeTo(root).invariantSeparatorsPath to it.length() }
-        .filter { !DevProtocol.blocked(it.first) && it.first.substringAfterLast('.') !in SKIP }
-        .toList()
+    private fun files(): List<Pair<String, Long>> =
+        if (ramSizes.isNotEmpty()) ramSizes.entries.map { it.key to it.value }.sortedBy { it.first }
+        else root.walk().filter { it.isFile }
+            .map { it.relativeTo(root).invariantSeparatorsPath to it.length() }
+            .filter { !DevProtocol.blocked(it.first) && it.first.substringAfterLast('.').lowercase() !in SKIP }
+            .sortedBy { it.first }
+            .toList()
+
+    private fun readTextFast(rel: String, f: File): String = ramCache[rel] ?: f.readText().also {
+        if (it.length <= MAX_RAM_FILE) ramCache[rel] = it
+    }
 
     private fun apply(cmd: DevProtocol.Cmd): String = when (cmd.op) {
         "READ" -> {
             val range = Regex("\\s+(\\d+)-(\\d+)$").find(cmd.arg)
-            val path = if (range == null) cmd.arg else cmd.arg.substring(0, range.range.first)
-            val lines = DevProtocol.file(root, path).readLines()
+            val path = (if (range == null) cmd.arg else cmd.arg.substring(0, range.range.first)).trim()
+            val f = DevProtocol.file(root, path)
+            val rel = f.relativeTo(root.canonicalFile).invariantSeparatorsPath
+            val lines = readTextFast(rel, f).replace("\r\n", "\n").split('\n')
             val from = (range?.groupValues?.get(1)?.toInt() ?: 1).coerceAtLeast(1)
-            val to = minOf(range?.groupValues?.get(2)?.toInt() ?: lines.size, from + 399, lines.size)
+            val to = minOf(range?.groupValues?.get(2)?.toInt() ?: lines.size, from + 499, lines.size)
             val text = StringBuilder("(${lines.size} lines total)\n")
             for (n in from..to) {
                 val line = "$n| ${lines[n - 1]}\n"
-                if (n > from && text.length + line.length > 30_000) { text.append("(STOPPED before line $n: READ from $n for the rest)\n"); break }
+                if (n > from && text.length + line.length > 36_000) { text.append("(STOPPED before line $n: READ from $n for the rest)\n"); break }
                 text.append(line)
             }
             safe(text.toString())
         }
         "TREE" -> {
             val dir = cmd.arg.trim().trimEnd('/')
-            files().filter { dir == "." || it.first.startsWith("$dir/") }
+            files().filter { dir == "." || dir.isEmpty() || it.first.startsWith("$dir/") }
                 .joinToString("\n") { "${it.first} ${it.second}" }.take(20_000).ifEmpty { "No files there." }
         }
         "ASK" -> {
@@ -165,11 +323,21 @@ class DevLoop(private val c: Context, private val repo: String, private val forc
                 ?.let { "USER ANSWER: $it" } ?: "No answer from the user. Choose the safest option and say what you assumed in the commit message."
         }
         "GREP" -> {
-            require(cmd.arg.length >= 3) { "Search text is too short." }
-            safe(root.walk().filter { it.isFile && it.extension !in SKIP && !DevProtocol.blocked(it.relativeTo(root).invariantSeparatorsPath) }
-                .flatMap { f -> f.readLines().asSequence().mapIndexedNotNull { n, l ->
-                    if (l.contains(cmd.arg, true)) "${f.relativeTo(root).invariantSeparatorsPath}:${n + 1}: ${l.trim().take(200)}" else null } }
-                .take(60).joinToString("\n").ifEmpty { "No match." })
+            require(cmd.arg.length >= 2) { "Search text is too short." }
+            val q = cmd.arg
+            val hits = ArrayList<String>(80)
+            for ((rel, content) in ramCache) {
+                if (hits.size >= 80) break
+                if (!content.contains(q, ignoreCase = true)) continue
+                val lines = content.replace("\r\n", "\n").split('\n')
+                for (i in lines.indices) {
+                    if (lines[i].contains(q, ignoreCase = true)) {
+                        hits.add("$rel:${i + 1}: ${lines[i].trim().take(200)}")
+                        if (hits.size >= 80) break
+                    }
+                }
+            }
+            safe(hits.joinToString("\n").ifEmpty { "No match." })
         }
         "EDIT", "NEW", "DELETE" -> {
             val f = DevProtocol.file(root, cmd.arg)
@@ -181,9 +349,30 @@ class DevLoop(private val c: Context, private val repo: String, private val forc
             }
             if (path !in originals) originals[path] = if (f.isFile) f.readBytes() else null
             when (cmd.op) {
-                "EDIT" -> f.writeText(DevProtocol.replaceOnce(f.readText(), cmd.find, cmd.body))
-                "NEW" -> { require(!f.exists()) { "File exists, use EDIT." }; f.parentFile?.mkdirs(); f.writeText(cmd.body + "\n") }
-                else -> require(f.delete()) { "Could not delete." }
+                "EDIT" -> {
+                    val cur = readTextFast(path, f)
+                    val updated = try {
+                        DevProtocol.replaceOnce(cur, cmd.find, cmd.body)
+                    } catch (e: Exception) {
+                        throw IllegalArgumentException(e.message + DevProtocol.nearHint(cur, cmd.find))
+                    }
+                    f.writeText(updated)
+                    ramCache[path] = updated
+                    ramSizes[path] = f.length()
+                }
+                "NEW" -> {
+                    require(!f.exists()) { "File exists, use EDIT." }
+                    f.parentFile?.mkdirs()
+                    val body = cmd.body + "\n"
+                    f.writeText(body)
+                    ramCache[path] = body
+                    ramSizes[path] = f.length()
+                }
+                else -> {
+                    require(f.delete()) { "Could not delete." }
+                    ramCache.remove(path)
+                    ramSizes.remove(path)
+                }
             }
             changed.add(path)
             "OK"
@@ -209,7 +398,6 @@ class DevLoop(private val c: Context, private val repo: String, private val forc
             fresh -> DevProtocol.SYSTEM + "\n\n" + DevContext.recap(brief, changed, message)
             else -> message
         }
-        // Always the page inside Tarx: no accessibility taps, no clipboard, no API.
         return safe(BrowserRelay.ask(site(c), safe(body), fresh))
     }
 
@@ -222,7 +410,7 @@ class DevLoop(private val c: Context, private val repo: String, private val forc
             .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", DevProtocol.SYSTEM))))
         repeat(5) {
             log("Asking Gemini")
-            val h = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent").openConnection() as HttpURLConnection
+            val h = URL("[https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent](https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent)").openConnection() as HttpURLConnection
             h.requestMethod = "POST"; h.doOutput = true; h.connectTimeout = 30_000; h.readTimeout = 300_000
             h.setRequestProperty("content-type", "application/json")
             h.setRequestProperty("x-goog-api-key", key)
@@ -280,7 +468,7 @@ class DevLoop(private val c: Context, private val repo: String, private val forc
         val job = (0 until jobs.length()).map { jobs.getJSONObject(it) }.firstOrNull { it.optString("conclusion") == "failure" }
             ?: error("The build did not succeed and no job failed (cancelled?).")
         val f = File(c.cacheDir, "job.log")
-        download("https://api.github.com/repos/$repo/actions/jobs/${job.getLong("id")}/logs", f)
+        download("[https://api.github.com/repos/$repo/actions/jobs/$](https://api.github.com/repos/$repo/actions/jobs/$){job.getLong("id")}/logs", f)
         val lines = f.readLines()
         val hits = lines.filter { it.contains("error:", true) || it.contains(" e: ") || it.contains("What went wrong") }.take(60)
         return safe((hits + "--- end of log ---" + lines.takeLast(60)).joinToString("\n").takeLast(15_000))

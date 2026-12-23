@@ -15,6 +15,8 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.graphics.Color
+import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
 import android.view.View
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
@@ -348,12 +350,69 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
     var onFull: (() -> Unit)? = null
         set(value) { field = value; fullButton.visibility = if (value == null) View.GONE else View.VISIBLE }
 
-    val view = LinearLayout(a).apply {
+    private val stage = FrameLayout(a)
+    private var floatMoved = false
+    private var lastTouchX = -1f
+    private var lastTouchY = -1f
+
+    private fun attachDrag(target: View) {
+        var sx = 0f
+        var sy = 0f
+        var bx = 0f
+        var by = 0f
+        target.setOnTouchListener { v, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    sx = e.rawX
+                    sy = e.rawY
+                    bx = floatingBar.x
+                    by = floatingBar.y
+                    v.parent?.requestDisallowInterceptTouchEvent(true)
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val pad = dp(6).toFloat()
+                    val maxX = (stage.width - floatingBar.width - pad).coerceAtLeast(pad)
+                    val maxY = (stage.height - floatingBar.height - pad).coerceAtLeast(pad)
+                    floatingBar.x = (bx + (e.rawX - sx)).coerceIn(pad, maxX)
+                    floatingBar.y = (by + (e.rawY - sy)).coerceIn(pad, maxY)
+                    floatMoved = true
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> true
+                else -> false
+            }
+        }
+    }
+
+    private val floatingBar: LinearLayout = LinearLayout(a).apply {
         orientation = LinearLayout.VERTICAL
-        setBackgroundColor(Color.BLACK)
         visibility = View.GONE
-        // Top: back, address (lock, reload), tabs, menu. Everything else is in the menu sheet.
-        val top = LinearLayout(a).apply { setPadding(dp(4), 0, dp(4), 0); setBackgroundColor(Color.parseColor("#0E0F12")) }
+        elevation = dp(10).toFloat()
+        isClickable = true
+        setPadding(dp(8), dp(2), dp(8), dp(6))
+        background = GradientDrawable().apply {
+            setColor(Color.parseColor("#EB14161B"))
+            cornerRadius = dp(14).toFloat()
+            setStroke(dp(1), Color.parseColor("#30FFFFFF"))
+        }
+
+        // Drag grip header
+        val gripWrap = FrameLayout(a).apply {
+            addView(
+                View(a).apply {
+                    background = GradientDrawable().apply {
+                        setColor(Color.parseColor("#66FFFFFF"))
+                        cornerRadius = 999f
+                    }
+                },
+                FrameLayout.LayoutParams(dp(36), dp(4), android.view.Gravity.CENTER)
+            )
+        }
+        addView(gripWrap, LinearLayout.LayoutParams(-1, dp(18)))
+
+        // Row 1: URL field (lock, address, reload/stop) + hide bar button
+        val urlRow = LinearLayout(a).apply { gravity = android.view.Gravity.CENTER_VERTICAL }
         val field = LinearLayout(a).apply {
             background = pillShape("#1C1E23")
             gravity = android.view.Gravity.CENTER_VERTICAL
@@ -363,23 +422,35 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
             addView(reloadButton, LinearLayout.LayoutParams(dp(30), -1))
         }
         reloadButton.setPadding(dp(8), dp(8), dp(8), dp(8))
-        top.addView(field, LinearLayout.LayoutParams(0, dp(36), 1f).apply { gravity = android.view.Gravity.CENTER_VERTICAL })
-        addView(top, LinearLayout.LayoutParams(-1, dp(48)))
-        addView(progress, LinearLayout.LayoutParams(-1, dp(2)))
-        addView(findBar, LinearLayout.LayoutParams(-1, dp(38)))
-        // Side bar, grouped: page, sites, view. It scrolls when the pane is short.
-        val rail = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(4), 0, dp(4)) }
-        fun put(v: View) = rail.addView(v, LinearLayout.LayoutParams(dp(44), dp(40)))
-        fun line() = rail.addView(View(a).apply { setBackgroundColor(Color.parseColor("#2A2D33")) },
-            LinearLayout.LayoutParams(dp(24), dp(1)).apply { gravity = android.view.Gravity.CENTER_HORIZONTAL; topMargin = dp(4); bottomMargin = dp(4) })
-        put(backButton)
-        put(iconButton(R.drawable.ic_br_forward, "Forward") { forward() })
-        put(tabButton)
-        put(iconButton(R.drawable.ic_br_plus, "New tab") { newTab() })
-        line()
+        urlRow.addView(field, LinearLayout.LayoutParams(0, dp(34), 1f))
+        urlRow.addView(
+            iconButton(R.drawable.ic_br_down, "Hide floating bar") { hideFloatingBar() },
+            LinearLayout.LayoutParams(dp(32), dp(34)).apply { leftMargin = dp(4) }
+        )
+        addView(urlRow, LinearLayout.LayoutParams(-1, dp(36)).apply { bottomMargin = dp(4) })
+
+        // Row 2: Back, Forward, Tabs, New Tab | Fullscreen, Menu, Close browser
+        val navRow = LinearLayout(a).apply { gravity = android.view.Gravity.CENTER_VERTICAL }
+        fun putNav(v: View) = navRow.addView(v, LinearLayout.LayoutParams(0, dp(36), 1f))
+        putNav(backButton)
+        putNav(iconButton(R.drawable.ic_br_forward, "Forward") { forward() })
+        putNav(tabButton)
+        putNav(iconButton(R.drawable.ic_br_plus, "New tab") { newTab() })
+        navRow.addView(
+            View(a).apply { setBackgroundColor(Color.parseColor("#2A2D33")) },
+            LinearLayout.LayoutParams(dp(1), dp(18)).apply { leftMargin = dp(3); rightMargin = dp(3) }
+        )
+        fullButton.visibility = View.GONE
+        putNav(fullButton)
+        putNav(iconButton(R.drawable.ic_br_more, "Menu") { menu() })
+        putNav(iconButton(R.drawable.ic_br_close, "Close browser") { hide() })
+        addView(navRow, LinearLayout.LayoutParams(-1, dp(36)).apply { bottomMargin = dp(2) })
+
+        // Row 3: Sites (Gemini, Claude, ChatGPT, Web)
+        val siteRow = LinearLayout(a).apply { gravity = android.view.Gravity.CENTER_VERTICAL }
         sites.forEach { (name, _) ->
             val tab = button(name) { show(name) }
-            tab.textSize = 10f
+            tab.textSize = 9.5f
             tab.includeFontPadding = false
             val res = when (name) {
                 "Gemini" -> R.drawable.ic_br_gemini
@@ -387,27 +458,69 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
                 "ChatGPT" -> R.drawable.ic_br_chatgpt
                 else -> R.drawable.ic_br_web
             }
-            val tabIcon = a.getDrawable(res)!!.mutate().apply { setBounds(0, 0, dp(15), dp(15)) }
+            val tabIcon = a.getDrawable(res)!!.mutate().apply { setBounds(0, 0, dp(14), dp(14)) }
             tab.setCompoundDrawables(null, tabIcon, null, null)
             tab.compoundDrawablePadding = dp(2)
             tab.setPadding(0, dp(6), 0, dp(4))
             siteTabs[name] = tab
-            rail.addView(tab, LinearLayout.LayoutParams(dp(44), dp(44)))
+            siteRow.addView(tab, LinearLayout.LayoutParams(0, dp(40), 1f))
         }
-        line()
-        fullButton.visibility = View.GONE
-        put(fullButton)
-        put(iconButton(R.drawable.ic_br_more, "Menu") { menu() })
-        put(iconButton(R.drawable.ic_br_close, "Close browser") { hide() })
-        val side = android.widget.ScrollView(a).apply {
-            isVerticalScrollBarEnabled = false
-            setBackgroundColor(Color.parseColor("#0E0F12"))
-            addView(rail)
+        addView(siteRow, LinearLayout.LayoutParams(-1, dp(40)))
+
+        attachDrag(gripWrap)
+        attachDrag(this)
+    }
+
+    private fun clampFloatingBar() {
+        if (stage.width <= 0 || stage.height <= 0 || floatingBar.width <= 0 || floatingBar.height <= 0) return
+        val pad = dp(6).toFloat()
+        val maxX = (stage.width - floatingBar.width - pad).coerceAtLeast(pad)
+        val maxY = (stage.height - floatingBar.height - pad).coerceAtLeast(pad)
+        floatingBar.x = floatingBar.x.coerceIn(pad, maxX)
+        floatingBar.y = floatingBar.y.coerceIn(pad, maxY)
+    }
+
+    fun showFloatingBar(nearX: Float = -1f, nearY: Float = -1f) {
+        floatingBar.visibility = View.VISIBLE
+        floatingBar.bringToFront()
+        floatingBar.post {
+            val pad = dp(6).toFloat()
+            val maxX = (stage.width - floatingBar.width - pad).coerceAtLeast(pad)
+            val maxY = (stage.height - floatingBar.height - pad).coerceAtLeast(pad)
+            if (!floatMoved) {
+                val tx = if (nearX >= 0f) nearX - floatingBar.width / 2f else (stage.width - floatingBar.width) / 2f
+                val ty = if (nearY >= 0f) nearY - floatingBar.height / 2f else dp(12).toFloat()
+                floatingBar.x = tx.coerceIn(pad, maxX)
+                floatingBar.y = ty.coerceIn(pad, maxY)
+            } else {
+                clampFloatingBar()
+            }
         }
-        val body = LinearLayout(a)
-        body.addView(host, LinearLayout.LayoutParams(0, -1, 1f))
-        body.addView(side, LinearLayout.LayoutParams(dp(44), -1))
-        addView(body, LinearLayout.LayoutParams(-1, 0, 1f))
+    }
+
+    fun hideFloatingBar() {
+        address.clearFocus()
+        a.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(address.windowToken, 0)
+        floatingBar.visibility = View.GONE
+    }
+
+    fun toggleFloatingBar(nearX: Float = -1f, nearY: Float = -1f) {
+        if (floatingBar.visibility == View.VISIBLE) hideFloatingBar() else showFloatingBar(nearX, nearY)
+    }
+
+    val view = LinearLayout(a).apply {
+        orientation = LinearLayout.VERTICAL
+        setBackgroundColor(Color.BLACK)
+        visibility = View.GONE
+        addView(progress, LinearLayout.LayoutParams(-1, dp(2)))
+        addView(findBar, LinearLayout.LayoutParams(-1, dp(38)))
+        stage.addView(host, FrameLayout.LayoutParams(-1, -1))
+        val barWidth = minOf(dp(308), a.resources.displayMetrics.widthPixels - dp(16))
+        stage.addView(floatingBar, FrameLayout.LayoutParams(barWidth, FrameLayout.LayoutParams.WRAP_CONTENT))
+        stage.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            if (floatingBar.visibility == View.VISIBLE) clampFloatingBar()
+        }
+        addView(stage, LinearLayout.LayoutParams(-1, 0, 1f))
     }
 
     private fun button(label: String, tap: () -> Unit) = TextView(a).apply {
@@ -477,8 +590,7 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
             t.contains('.') && !t.contains(' ') -> "https://$t"
             else -> "https://www.google.com/search?q=" + Uri.encode(t)
         }
-        address.clearFocus()
-        a.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(address.windowToken, 0)
+        hideFloatingBar()
         show(if (current in tabs) current else "Web")
         webs[key()]?.loadUrl(url)
     }
@@ -494,10 +606,25 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
                 w.setFindListener { active, total, _ ->
                     if (w === webs[key()]) findCount.text = if (total == 0) "0/0" else "${active + 1}/$total"
                 }
+                w.setOnTouchListener { _, ev ->
+                    if (ev.action == MotionEvent.ACTION_DOWN) {
+                        lastTouchX = ev.x
+                        lastTouchY = ev.y
+                    }
+                    false
+                }
                 w.setOnLongClickListener {
                     val hit = w.hitTestResult
                     val link = hit.extra
-                    if (hit.type == WebView.HitTestResult.SRC_ANCHOR_TYPE && link != null) { linkSheet(link); true } else false
+                    when {
+                        hit.type == WebView.HitTestResult.SRC_ANCHOR_TYPE && link != null -> { linkSheet(link); true }
+                        hit.type == WebView.HitTestResult.EDIT_TEXT_TYPE -> false
+                        else -> {
+                            w.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                            toggleFloatingBar(lastTouchX, lastTouchY)
+                            true
+                        }
+                    }
                 }
                 host.addView(w, FrameLayout.LayoutParams(-1, -1))
                 PageFit.attach(w)
@@ -562,6 +689,7 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
     fun flush() = webs.values.forEach { LoginWebView.flush(it) }
 
     fun hide() {
+        hideFloatingBar()
         flush()
         view.visibility = View.GONE
         onHide()
@@ -670,6 +798,7 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
     fun back(): Boolean {
         if (view.visibility != View.VISIBLE) return false
         if (findBar.visibility == View.VISIBLE) { clearFind(); return true }
+        if (floatingBar.visibility == View.VISIBLE) { hideFloatingBar(); return true }
         val w = webs[key()]
         if (w != null && w.canGoBack()) w.goBack() else hide()
         return true

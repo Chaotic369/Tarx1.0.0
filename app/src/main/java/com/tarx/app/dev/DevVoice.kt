@@ -28,14 +28,41 @@ object DevVoice {
 
     const val FIX_BUILD = "Fix the failing build"
 
-    /** Direct voice commands for self patch, matched on the phone without any AI. */
+    private val EXPLICIT_DEV = Regex(
+        "(?:self[- ]?patch|patch (?:tarx|the app|this app|my app|app|code|loop)|dev mode[: ]+|(?:change|fix|update|edit|modify|upgrade|improve|redesign|refactor|rewrite|rebuild) (?:tarx|this app|the app|my app|app code|the code|source code|codebase))",
+        RegexOption.IGNORE_CASE
+    )
+    private val EDIT_VERB = Regex(
+        "\\b(?:change|fix|add|update|remove|delete|edit|modify|patch|upgrade|improve|refactor|redesign|rewrite|rebuild|implement|create|make|hide|move|resize|recolor|replace|optimize|speed up|banao|bana|badal|hata|theek|thik|karo|kar do)\\b",
+        RegexOption.IGNORE_CASE
+    )
+    private val APP_TARGET = Regex(
+        "(?:\\btarx\\b|\\b(?:this|the|my) app\\b|\\bapp code\\b|\\bsource code\\b|\\bcodebase\\b|\\brepo\\b|\\bapk\\b|\\bpatching loop\\b|\\bdev loop\\b|\\bhot ?cache\\b|\\bram cache\\b|\\bauto ?scroll\\b|\\bauto ?fetch\\b|\\bfloating bar\\b|\\burl bar\\b|\\baddress bar\\b|\\bside rail\\b|\\bsplitter\\b|\\borb\\b|\\bwebview\\b|\\bbrowser pane\\b|\\bai pane\\b|\\bblackout\\b|\\bdom agent\\b|\\bhot ?push\\b|\\bhot ?sync\\b|\\btoolbar\\b|\\bhome screen\\b|\\bshader\\b|\\bui\\b|\\blayout\\b|\\btheme\\b|\\bbutton\\b|\\bicon\\b|\\bprompt\\b|\\bprompts\\b|\\bcrash\\b|\\bbug\\b|\\b\\S+\\.(?:kt|kts|html|css|js|json|xml|gradle|md)\\b)",
+        RegexOption.IGNORE_CASE
+    )
+    private val DEVICE_GUARD = Regex(
+        "\\b(?:brightness|volume|wifi|wi-fi|bluetooth|flashlight|torch|hotspot|dnd|ringer|alarm|alarms|timer|timers|stopwatch|reminder|calendar|contact|contacts|whatsapp|sms|email|song|music|playlist|wallpaper|ringtone|mobile data|airplane|battery saver|dark mode)\\b",
+        RegexOption.IGNORE_CASE
+    )
+    private val HARD_CODE_WORD = Regex(
+        "(?:self[- ]?patch|\\bpatch\\b|\\btarx\\b|\\bapp code\\b|\\bcode\\b|\\brepo\\b|\\b\\S+\\.(?:kt|kts|html|css|js|json|xml)\\b)",
+        RegexOption.IGNORE_CASE
+    )
+
+    /** Direct voice/text commands for self-patch, matched locally before any cloud/local LLM. */
     fun handle(c: Context, phrase: String, reply: (String) -> Unit): Boolean {
         val t = phrase.trim().trimEnd('.', '!', '?')
+        if (t.isBlank()) return false
         fun has(r: String) = Regex(r, RegexOption.IGNORE_CASE).matches(t)
+        if (has("(?:dev|patch|self[- ]?patch) status")) {
+            reply(run(c, "status", ""))
+            return true
+        }
         val task = when {
-            has("fix (?:the )?build(?: error)?") -> FIX_BUILD
-            has("(?:self patch|patch tarx|change tarx|fix tarx|update tarx code)[,: ]+.+") -> t
-            has("(?:change|fix|add|update|remove|edit)\\b.+\\b(?:in|to|from) (?:tarx|(?:the )?(?:app )?code|(?:the )?file \\S+|\\S+\\.(?:kt|kts|html|js|json|xml))") -> t
+            has("fix (?:the )?build(?: error| failure)?") -> FIX_BUILD
+            EXPLICIT_DEV.containsMatchIn(t) -> t
+            EDIT_VERB.containsMatchIn(t) && APP_TARGET.containsMatchIn(t) &&
+                (!DEVICE_GUARD.containsMatchIn(t) || HARD_CODE_WORD.containsMatchIn(t)) -> t
             else -> return false
         }
         reply(run(c, "start", task))
@@ -48,10 +75,8 @@ object DevVoice {
         if (change.isBlank()) return "Ask what to change."
         val p = DevLoop.cfg(c)
         if (p.getString("repo", "").isNullOrBlank()) return "Dev mode is not set up. Open Tarx Dev once and add the repository and token."
-        // The screen watch needs Android's consent dialog, which only a screen can show.
         if (p.getBoolean("watch", false) && !com.tarx.app.assistant.ScreenStream.active)
             runCatching { c.startActivity(Intent(c, DevActivity::class.java).putExtra("watch", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-        // Open Claude (or the chosen site) in half screen right away.
         android.os.Handler(android.os.Looper.getMainLooper()).post {
             com.tarx.app.browser.BrowserVoice.space?.takeIf { it.isOnScreen() }?.let { s ->
                 if (s.mode == "hidden" || s.mode == "full") s.set("half")

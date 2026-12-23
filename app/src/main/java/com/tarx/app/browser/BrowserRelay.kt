@@ -9,12 +9,12 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Sends a message to Gemini, Claude or ChatGPT in the Tarx browser and returns the complete new reply.
- * There is no fixed wait: it ends when the page stops generating and the reply stops changing.
+ * Auto-scrolls while streaming and captures immediately once generation ends and @@END_OF_REPLY arrives.
  * Blocking, so call it off the main thread. One exchange at a time.
  */
 object BrowserRelay {
-    private const val PART = 12_000      // longer messages go in numbered parts
-    private const val POLL = 250L
+    private const val PART = 22_000      // keeps turn 1 + auto-fetched code in a single paste
+    private const val POLL = 120L
     private const val SILENCE = 180_000L // give up after this long with no change at all
     private const val LIMIT = 900_000L
     private val main = Handler(Looper.getMainLooper())
@@ -22,7 +22,6 @@ object BrowserRelay {
     @Synchronized
     fun ask(site: String, message: String, newChat: Boolean): String {
         check(Looper.myLooper() != Looper.getMainLooper()) { "Relay must not run on the main thread." }
-        // Switching to another app pauses the job instead of failing it.
         until(600_000, "Tarx was not on screen for 10 minutes.") { onMain { BrowserVoice.space?.isOnScreen() == true } }
         val pane = onMain {
             val space = BrowserVoice.space?.takeIf { it.isOnScreen() } ?: error("Open Tarx and keep it on screen.")
@@ -32,7 +31,7 @@ object BrowserRelay {
             if (newChat) p.newChat()
             p
         }
-        if (newChat) Thread.sleep(800)   // let the old page go before looking at the new one
+        if (newChat) Thread.sleep(450)
         until(45_000, "The $site page did not become ready. Are you signed in?") {
             val s = probe(pane)
             s != null && s.getBoolean("ready") && !s.getBoolean("busy") && (!newChat || s.getInt("old") == 0)
@@ -64,13 +63,17 @@ object BrowserRelay {
     }
 
     private fun exchange(pane: AiPane, text: String): String {
-        val put = run(pane, "compose", JSONObject().put("text", text))
+        var put = ""
+        repeat(3) { attempt ->
+            put = run(pane, "compose", JSONObject().put("text", text))
+            if (put == "ok") return@repeat
+            if (attempt < 2) Thread.sleep(250)
+        }
         check(put == "ok") { put }
         until(10_000, "The send button did not become active.") { run(pane, "submit") == "ok" }
-        // Never pressed twice: a second press could send the message again.
         until(20_000, "The message was not sent.") {
             val s = probe(pane)
-            s != null && (s.getInt("left") == 0 || s.getBoolean("busy"))
+            s != null && (s.getInt("left") == 0 || s.getBoolean("busy") || s.getInt("n") > 0)
         }
         val start = SystemClock.elapsedRealtime()
         var changed = start
@@ -84,11 +87,22 @@ object BrowserRelay {
             val s = probe(pane) ?: continue
             val busy = s.getBoolean("busy")
             if (busy) sawBusy = true
-            if (s.getString("sig") != sig) { sig = s.getString("sig"); changed = now }
+            val curSig = s.getString("sig")
+            if (curSig != sig) { sig = curSig; changed = now }
             check(now - changed < SILENCE) { "Nothing changed for 3 minutes." }
-            val quiet = if (sawBusy) 1_200L else 4_000L   // longer when the page never showed a stop button
+            val eof = s.optBoolean("eof", false)
+            val quiet = when {
+                eof && !busy -> 250L
+                sawBusy -> 800L
+                else -> 2_200L
+            }
             if (busy || s.getInt("n") == 0 || now - changed < quiet) continue
-            if (s.getBoolean("more") && continues < 5) { run(pane, "continue"); continues++; changed = now; continue }
+            if (!eof && s.getBoolean("more") && continues < 5) {
+                run(pane, "continue")
+                continues++
+                changed = now
+                continue
+            }
             return run(pane, "answer").also { check(it.isNotBlank() && !it.startsWith("error:")) { "Could not read the reply." } }
         }
     }
