@@ -111,6 +111,7 @@ TALK IS NOT A COMMAND: when the user is describing an idea, asking how something
 PLAY: "play" or "resume" with no song, video or app named is only the media play key. If nothing has a session, say so and ask what to play. Never open a website or tap a video for it.
 YOUR VOICE: "change your voice" is tarx_settings key geminiVoice, one of Alfred, Puck, Charon, Kore, Fenrir, Aoede, Leda, Orus, Zephyr (if they named none or said another / different, send value next without asking; it switches immediately, during this session). voiceOutput is only speaker or earpiece.
 CODE: you can change code. For a small change or a line the user gives you: git_manage search_files, read_file, edit_file with exact text, then commit and push when the user wants it saved. For a feature or a bug to investigate, or to work with an AI app (DeepSeek, Claude, ChatGPT, Gemini): call tarx_dev with the request in the user's words. Never say code cannot be edited by voice. Report an edit or a sent message only after a tool result confirms it.
+PROMPTING: when the user says to prompt the AI, give Claude or DeepSeek a prompt, or tell the AI something, call tarx_dev op prompt at once. Write change yourself from the conversation. Do not ask them to dictate it; if a detail is missing, say in the prompt that it is unknown. If they swear or are frustrated, do the task and keep the reply short.
 CLIPBOARD: for "the line I copied" call clipboard_history op now; it works while another app is open. Do not ask the user to switch apps unless that result says it failed.
 GITHUB ACCESS: git_manage already uses the GitHub token saved in the app, private repos included. Never say you have no token and never ask the user to say or paste one; if GitHub answers 401, tell them to replace it in the app's GitHub settings. For "which repo is latest / biggest / public / private" call git_manage action repos once: its result has all of that.
 NO WATCHING: you only see the screen when a tool result attaches it. Never say you are monitoring or tracking something in the background.
@@ -1233,8 +1234,9 @@ When you finish a task, say so in one short sentence. If the user says stop or g
             decl("forget_app_name", "Deletes a saved app name so it no longer points at one specific app.",
                 "alias" to "The saved app name", required = listOf("alias")),
             decl("tarx_dev", "Changes the Tarx app itself: edits its code, pushes to main, builds and prepares the update. Use when the user asks to change, fix or add something in Tarx. " +
-                "Pass the request in the user's own words. It runs in the background and announces when done.",
-                "op" to "start or status", "change" to "What to change, for op start", required = listOf("op")),
+                "op prompt: write a prompt and send it to an AI app, without changing anything. op start: make the change, build it, run in the background and announce when done. " +
+                "Fill change yourself with the full request and every detail from the conversation; never ask the user what to write.",
+                "op" to "prompt, start or status", "change" to "The full request, for op prompt or start", "app" to "AI app named by the user: DeepSeek, Claude, ChatGPT or Gemini", required = listOf("op")),
             decl("git_manage", "Everything for git, GitHub and the files inside a repository. Pick ONE action and pass only the fields it needs. " +
                 "GIT on the phone: clone, init, set_remote, status, add, commit(message), log(limit,path), diff(path), show(ref), branches, create_branch, switch_branch, delete_branch, merge, fetch, pull, push, force_push, push_tags, tag(ref,message), tags, stash, stash_pop, revert(ref), reset_hard, restore(path), zip_import, zip_export, job_status. " +
                 "FILES in a repo (a GitHub repo not on the phone is cloned automatically; changes stay local until commit and push): " +
@@ -2422,7 +2424,12 @@ When you finish a task, say so in one short sentence. If the user says stop or g
                 }
                 "tarx_dev" -> {
                     desc = "Tarx Dev " + s("op")
-                    com.tarx.app.dev.DevVoice.run(app, s("op"), (a["change"] as? JsonPrimitive)?.contentOrNull.orEmpty())
+                    val change = (a["change"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+                    val talk = chat.value.filter { it.kind == "you" || it.kind == "tarx" }.takeLast(16)
+                        .map { (if (it.kind == "you") "Me: " else "Tarx: ") + it.text }
+                    if (s("op").equals("prompt", true)) withContext(Dispatchers.IO) { com.tarx.app.dev.DevVoice.prompt(app, change, s("app"), talk) }
+                    else com.tarx.app.dev.DevVoice.run(app, s("op"),
+                        if (s("op").equals("start", true) && talk.isNotEmpty()) "$change\n\nConversation for context:\n${talk.joinToString("\n").takeLast(3000)}".trim() else change)
                 }
                 "git_manage" -> {
                     desc = "Git " + s("action")

@@ -43,11 +43,22 @@ object AutoRelay {
         }
     }
 
-    private class Run(val c: Context, val app: AiApp, val m: DevBridge.Message) {
+    /** Types one message into a new chat and sends it. Returns only after the send is confirmed. Call off the main thread. */
+    fun sendOnly(c: Context, app: AiApp, text: String): Result<Unit> =
+        runCatching { runBlocking { Run(c.applicationContext, app, null).prompt(text) } }
+
+    private class Run(val c: Context, val app: AiApp, val m: DevBridge.Message?) {
         private val service = TarxAccessibilityService.instance ?: throw Stop("accessibility is off")
         private val drv: ScreenDriver = service.driver()
 
+        suspend fun prompt(text: String) {
+            open()
+            tap(AiApps.NEW_CHAT); delay(1200)
+            send(text)
+        }
+
         suspend fun go() {
+            val m = m ?: return
             open()
             if (m.newChat) { tap(AiApps.NEW_CHAT); delay(1200) }
             send(m.text)
@@ -61,7 +72,7 @@ object AutoRelay {
             if (!collect()) throw Stop("the reply could not be copied")
         }
 
-        private fun alive() { if (DevBridge.pending !== m) throw Gone() }
+        private fun alive() { if (m != null && DevBridge.pending !== m) throw Gone() }
 
         private suspend fun inFront() = drv.currentPackage() == app.pkg
 

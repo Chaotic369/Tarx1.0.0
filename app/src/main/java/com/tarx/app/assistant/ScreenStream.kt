@@ -53,6 +53,20 @@ object ScreenStream {
     @Volatile var sink: ((String) -> Unit)? = null
 
     private var proj: MediaProjection? = null
+
+    /** Dev mode watch: send 3 frames a second even when nothing moves. */
+    @Volatile var continuous = false
+        set(v) { field = v; if (v) handler?.post(beat) }
+    private val beat: Runnable = object : Runnable {
+        override fun run() {
+            val h = handler ?: return
+            h.removeCallbacks(this)
+            if (!continuous || !active) return
+            synchronized(frameLock) { if (frame != null) dirty = true }
+            pump()
+            h.postDelayed(this, 333L)
+        }
+    }
     private var projCb: MediaProjection.Callback? = null
     private var thread: HandlerThread? = null
     private var handler: Handler? = null
@@ -95,6 +109,7 @@ object ScreenStream {
         mp.registerCallback(cb, h)   // Android 14 needs the callback before the display exists
         if (!buildDisplay(ctx)) { stop(); return }
         active = true
+        if (continuous) h.post(beat)
         Perf.log("stream.start", SystemClock.elapsedRealtime() - t0, "${outW}x$outH q$QUALITY max ${1000 / MIN_GAP_MS} fps")
     }
 
@@ -227,7 +242,7 @@ object ScreenStream {
 
     private fun scheduleSend() {
         val h = handler ?: return
-        if (sendPending) return
+        if (sendPending || continuous) return
         sendPending = true
         h.postDelayed({ sendPending = false; pump() }, maxOf(0L, lastSendAt + MIN_GAP_MS - SystemClock.elapsedRealtime()))
     }

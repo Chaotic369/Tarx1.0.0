@@ -29,6 +29,8 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.FileProvider
+import com.tarx.app.assistant.ScreenStream
+import com.tarx.app.assistant.ScreenStreamService
 import com.tarx.app.git.GitHubToken
 import java.io.File
 import kotlin.concurrent.thread
@@ -72,11 +74,17 @@ class DevActivity : Activity() {
             isChecked = p.getBoolean("auto", true)
             setOnCheckedChangeListener { _, on -> p.edit().putBoolean("auto", on).apply() }
         })
+        box.addView(android.widget.CheckBox(this).apply {
+            text = "Watch my screen while Dev mode runs (3 fps, sent to Gemini in a Live session)"
+            isChecked = p.getBoolean("watch", false)
+            setOnCheckedChangeListener { _, on -> p.edit().putBoolean("watch", on).apply() }
+        })
         val task = field("What should change? (or your answer to the AI)")
         fun start(what: String) {
             p.edit().putString("repo", repo.text.toString().trim()).apply()
             if (token.text.isNotBlank()) { GitHubToken(this).token = token.text.toString(); token.setText("") }
             startForegroundService(Intent(this, DevService::class.java).putExtra("task", what))
+            if (what.isNotEmpty() && p.getBoolean("watch", false)) watch()
         }
         button("Fetch latest") { start("") }
         button("Change, push and build") { if (task.text.isNotBlank()) start(task.text.toString()) }
@@ -91,7 +99,24 @@ class DevActivity : Activity() {
         logView = TextView(this).apply { setTextIsSelectable(true) }
         box.addView(logView)
         setContentView(ScrollView(this).apply { addView(box) })
+        if (intent?.getBooleanExtra("watch", false) == true) watch()
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+    }
+
+    /** Android asks the user to allow screen capture each time; Tarx does not tap it for them. */
+    private fun watch() {
+        ScreenStream.continuous = true
+        if (ScreenStream.active) return
+        val mpm = getSystemService(android.media.projection.MediaProjectionManager::class.java)
+        @Suppress("DEPRECATION") startActivityForResult(mpm.createScreenCaptureIntent(), 7)
+    }
+
+    @Deprecated("plain Activity")
+    override fun onActivityResult(request: Int, result: Int, data: Intent?) {
+        super.onActivityResult(request, result, data)
+        if (request != 7) return
+        if (result == RESULT_OK && data != null) { DevService.startedWatch = true; ScreenStreamService.start(this, result, data) }
+        else ScreenStream.continuous = false
     }
 
     /** First message: shared into a new chat. Later ones: copied, so they are pasted into that same chat. */
@@ -117,6 +142,7 @@ class DevActivity : Activity() {
 
     override fun onNewIntent(i: Intent) {
         super.onNewIntent(i)
+        if (i.getBooleanExtra("watch", false)) { watch(); return }
         if (takeShared(i) == DevBridge.Got.PART) moveTaskToBack(true)
     }
 
@@ -147,6 +173,7 @@ class DevService : Service() {
     companion object {
         private val lines = ArrayList<String>()
         @Volatile private var busy = false
+        @Volatile var startedWatch = false
         fun running() = busy
         fun text(): String = synchronized(lines) { lines.takeLast(80).joinToString("\n") }
         private fun add(s: String) { synchronized(lines) { lines.add(s) } }
@@ -207,6 +234,9 @@ class DevService : Service() {
                 if (wake.isHeld) wake.release()
                 busy = false
             }
+            // End the watch with the job; a stream the user started themselves stays on.
+            ScreenStream.continuous = false
+            if (startedWatch) { startedWatch = false; ScreenStreamService.stop(this) }
             add(result)
             DevVoice.say(this, "Tarx Dev. $result")
             stopForeground(STOP_FOREGROUND_REMOVE)
