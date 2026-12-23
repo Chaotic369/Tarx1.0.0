@@ -298,7 +298,6 @@ class ScreenStreamService : Service() {
         if (data == null || code == 0) { stopSelf(); return START_NOT_STICKY }
         try {
             val mp = getSystemService(MediaProjectionManager::class.java).getMediaProjection(code, data)
-            if (mp == null) { stopSelf(); return START_NOT_STICKY }
             ScreenStream.begin(applicationContext, mp)
             if (!ScreenStream.active) stopSelf()
         } catch (e: Throwable) {
