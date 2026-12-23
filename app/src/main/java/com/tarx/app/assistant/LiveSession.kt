@@ -2361,7 +2361,10 @@ When you finish a task, say so in one short sentence. If the user says stop or g
                 "remember_rule" -> {
                     val rule = s("rule").trim()
                     if (rule.isEmpty()) throw StepFailure("What should I remember?")
-                    s("replaces").trim().takeIf { it.isNotEmpty() }?.let { app.settings.removeUserRule(it) }
+                    val whenSteps = s("steps").trim()
+                    // Check everything before changing anything, and never let "replaces" wipe the whole list.
+                    if (s("when").isNotBlank() && whenSteps.isNotEmpty() && runCatching { Json.parseToJsonElement(whenSteps) as JsonArray }.isFailure) throw StepFailure("steps must be a JSON array of {tool, args}.")
+                    s("replaces").trim().takeIf { it.isNotEmpty() && !it.equals("all", true) && !it.equals("everything", true) }?.let { app.settings.removeUserRule(it) }
                     app.settings.addUserRule(rule)
                     val phrase = s("when").trim(); val steps = s("steps").trim()
                     if (phrase.isNotEmpty() && steps.isNotEmpty()) {

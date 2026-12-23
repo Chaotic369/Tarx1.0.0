@@ -33,7 +33,7 @@ object DevVoice {
         RegexOption.IGNORE_CASE
     )
     private val EDIT_VERB = Regex(
-        "\\b(?:change|fix|add|update|remove|delete|edit|modify|patch|upgrade|improve|refactor|redesign|rewrite|rebuild|implement|create|make|hide|move|resize|recolor|replace|optimize|speed up|banao|bana|badal|hata|theek|thik|karo|kar do)\\b",
+        "\\b(?:change|fix|add|reduce|increase|update|remove|delete|edit|modify|patch|upgrade|improve|refactor|redesign|rewrite|rebuild|implement|create|make|hide|move|resize|recolor|replace|optimize|speed up|banao|bana|badal|hata|theek|thik|karo|kar do)\\b",
         RegexOption.IGNORE_CASE
     )
     private val HOT_ON = Regex(
@@ -57,7 +57,7 @@ object DevVoice {
         RegexOption.IGNORE_CASE
     )
     private val HARD_CODE_WORD = Regex(
-        "(?:self[- ]?patch|\\bpatch\\b|\\btarx\\b|\\bapp code\\b|\\bcode\\b|\\brepo\\b|\\b\\S+\\.(?:kt|kts|html|css|js|json|xml)\\b)",
+        "(?:self[- ]?patch|\\bpatch\\b|\\btarx\\b|\\bapp code\\b|\\bcode\\b|\\brepo\\b|\\borb\\b|\\b\\S+\\.(?:kt|kts|html|css|js|json|xml)\\b)",
         RegexOption.IGNORE_CASE
     )
 

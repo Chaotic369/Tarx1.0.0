@@ -73,7 +73,7 @@ class FileLaneStore(private val file: File) : LaneStore {
         }.getOrDefault(emptyMap())
     }
     override fun saveAll(map: Map<String, LaneState>) = synchronized(lock) {
-        runCatching { file.writeText(AppJson.encodeToString(map)) }
+        runCatching { com.tarx.app.data.writeSafe(file, AppJson.encodeToString(map)) }
         Unit
     }
     override fun clear() = synchronized(lock) { file.delete(); Unit }
@@ -140,7 +140,7 @@ class LaneEngine(
             if (s.lastFast == d.fast && why.isBlank()) s
             else s.copy(
                 lastFast = d.fast,
-                history = (s.history + "${stamp()} Â· ${if (d.fast) "Fast" else "Slow"}: ${why.ifBlank { d.reason }}").takeLast(5),
+                history = (s.history + "${stamp()} · ${if (d.fast) "Fast" else "Slow"}: ${why.ifBlank { d.reason }}").takeLast(5),
             )
         }
     }

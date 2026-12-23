@@ -31,8 +31,8 @@ object ContactBook {
     /** Changes whenever the saved book changes (used to rebuild the in-memory list). */
     fun stamp(c: Context): Long = runCatching { file(c).let { it.lastModified() + it.length() } }.getOrDefault(0L)
 
-    fun load(c: Context): Book = synchronized(lock) { runCatching { AppJson.decodeFromString<Book>(file(c).readText()) }.getOrDefault(Book()) }
-    private fun write(c: Context, b: Book) { runCatching { file(c).writeText(AppJson.encodeToString(b)) } }
+    fun load(c: Context): Book = synchronized(lock) { runCatching { AppJson.decodeFromString<Book>(file(c).readText()) }.onFailure { keepBad(file(c)) }.getOrDefault(Book()) }
+    private fun write(c: Context, b: Book) { runCatching { com.tarx.app.data.writeSafe(file(c), AppJson.encodeToString(b)) } }
 
     fun save(c: Context, name: String, number: String, wa: String, tg: String): BookContact = synchronized(lock) {
         val b = load(c); val key = norm(name)

@@ -229,12 +229,20 @@ class SettingsRepo(private val ctx: Context) {
         return null
     }
     suspend fun setAutoPinPay(v: Boolean) { autoPinPayNow = v; edit { it[K.autoPinPay] = v } }
+    /** A rule list that cannot be read is copied aside before the next change replaces it. */
+    private fun keepBadRules(p: MutablePreferences) {
+        val raw = p[K.userRules] ?: return
+        if (runCatching { AppJson.decodeFromString<List<String>>(raw) }.isFailure) p[stringPreferencesKey("user_rules_bad")] = raw
+    }
     suspend fun userRulesNow(): List<String> = decodeRules(ctx.store.data.first()[K.userRules]).also { userRulesCache = it }
     suspend fun addUserRule(rule: String): List<String> {
-        val clean = rule.trim().replace(Regex("\\s+"), " ").take(600)
+        val flat = rule.trim().replace(Regex("\\s+"), " ")
+        // A cut "WHEN phrase => steps" rule is broken JSON, so only plain sentences are shortened.
+        val clean = if (flat.startsWith("WHEN ")) flat else flat.take(600)
         if (clean.isEmpty()) return userRulesNow()
         var out: List<String> = emptyList()
         edit { p ->
+            keepBadRules(p)
             val cur = decodeRules(p[K.userRules]).filterNot { it.equals(clean, true) || (!clean.startsWith("WHEN ") && !it.startsWith("WHEN ") && !clean.startsWith("ON ") && !it.startsWith("ON ") && !clean.startsWith("SAY ") && !it.startsWith("SAY ") && !clean.contains("zoom after", true) && !it.contains("zoom after", true) && (com.tarx.app.assistant.RuleGuard.similar(it, clean) || com.tarx.app.assistant.RuleGuard.contradicts(it, clean))) }
             // Also store the runnable form, replacing an older one with the same screen text or phrase.
             val run = com.tarx.app.assistant.RuleGuard.compile(clean)
@@ -251,6 +259,7 @@ class SettingsRepo(private val ctx: Context) {
         var removed: String? = null
         var out: List<String> = emptyList()
         edit { p ->
+            keepBadRules(p)
             val cur = decodeRules(p[K.userRules])
             if (q.equals("all", true) || q.equals("everything", true)) {
                 if (cur.isNotEmpty()) removed = "all ${cur.size} remembered rules"

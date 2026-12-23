@@ -14,7 +14,7 @@ object SkillStore {
     private val lock = Any()
     private fun file(c: Context) = java.io.File(c.filesDir, "live_skills.json")
     fun load(c: Context): List<SkillMeta> = synchronized(lock) { runCatching { AppJson.decodeFromString<List<SkillMeta>>(file(c).readText()) }.onFailure { keepBad(file(c)) }.getOrDefault(emptyList()) }
-    private fun write(c: Context, l: List<SkillMeta>) { runCatching { file(c).writeText(AppJson.encodeToString(l)) } }
+    private fun write(c: Context, l: List<SkillMeta>) { runCatching { writeSafe(file(c), AppJson.encodeToString(l)) } }
     /** [changed] = the steps were learned or edited again (score starts over); false = only renamed. */
     fun learned(c: Context, id: Long, name: String, changed: Boolean = true) = synchronized(lock) {
         val all = load(c); val old = all.firstOrNull { it.actionId == id }
@@ -57,7 +57,7 @@ object RepeatStore {
         }.onFailure { keepBad(file(c)) }.getOrDefault(emptyMap())
         val counter = RepeatCounter(saved)
         val n = counter.bump(key)
-        runCatching { file(c).writeText(AppJson.encodeToString(counter.snapshot())) }
+        runCatching { writeSafe(file(c), AppJson.encodeToString(counter.snapshot())) }
         n
     }
 }
@@ -334,12 +334,12 @@ class SkillEngine(private val app: TarxApp) {
         val bound = com.tarx.app.executor.IntentBypass.bind(app, a.steps, a.packageName)
         val onEvent: (StepEvent) -> Unit = { e ->
             when (e) {
-                is StepEvent.Started -> onStep("â–¶ ${a.name} ${e.index + 1}/$total")
+                is StepEvent.Started -> onStep("▶ ${a.name} ${e.index + 1}/$total")
                 is StepEvent.Failed -> failed = e.index
                 is StepEvent.Done -> if (e.note.startsWith(AlreadyDone.PREFIX)) {
                     skipped += "${e.index + 1}. ${e.note.removePrefix(AlreadyDone.PREFIX)}"
                     if (a.steps.getOrNull(e.index)?.type != StepType.LAUNCH) untried = true
-                    onStep("âœ“ ${a.name} ${e.index + 1}/$total already done")
+                    onStep("✓ ${a.name} ${e.index + 1}/$total already done")
                 }
                 else -> {}
             }

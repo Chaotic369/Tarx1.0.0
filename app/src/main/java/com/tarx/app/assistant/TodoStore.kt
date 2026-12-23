@@ -33,7 +33,7 @@ object TodoStore {
 
     private fun loadLocked(ctx: Context): JSONObject {
         val f = file(ctx)
-        val obj = if (f.exists()) runCatching { JSONObject(f.readText()) }.getOrNull() else null
+        val obj = if (f.exists()) runCatching { JSONObject(f.readText()) }.onFailure { keepBad(f) }.getOrNull() else null
         val root = obj ?: defaultData()
         val lists = root.optJSONArray("lists") ?: JSONArray().also { root.put("lists", it) }
         val builtIns = listOf("everyday" to "My Everyday", "weekend" to "Weekend Plans", "longterm" to "Long Term")
@@ -50,7 +50,7 @@ object TodoStore {
     private fun saveLocked(ctx: Context, root: JSONObject) {
         version++
         root.put("version", version)
-        runCatching { file(ctx).writeText(root.toString()) }
+        com.tarx.app.data.writeSafe(file(ctx), root.toString())
         BlackoutOverlay.refreshTodos()
     }
 
@@ -72,7 +72,7 @@ object TodoStore {
             val t = tasks.optJSONObject(i) ?: continue
             if (t.optString("id") == id) {
                 t.put("done", !t.optBoolean("done", false))
-                saveLocked(ctx, root)
+                if (runCatching { saveLocked(ctx, root) }.isFailure) return@synchronized loadLocked(ctx).toString()
                 break
             }
         }
@@ -249,7 +249,22 @@ object TodoStore {
         return if (bestHits > 0) bestIdx else -1
     }
 
+    /** Never reports success for a change that did not reach the disk. */
     fun handle(
+        ctx: Context,
+        op: String,
+        title: String = "",
+        list: String = "",
+        time: String = "",
+        target: String = "",
+        day: String = "",
+    ): String = try {
+        handleOp(ctx, op, title, list, time, target, day)
+    } catch (e: Exception) {
+        "FAILED: the to-do change could not be saved (${e.message})."
+    }
+
+    private fun handleOp(
         ctx: Context,
         op: String,
         title: String = "",
