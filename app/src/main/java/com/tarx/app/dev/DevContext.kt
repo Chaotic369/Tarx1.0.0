@@ -1,38 +1,25 @@
 package com.tarx.app.dev
 
-/** Pure: what the AI is told, so a chat with no earlier knowledge can do the job fast. */
+/** Builds a compact, high-signal Turn 1 brief that always fits in one inline paste. */
 object DevContext {
-    private const val TREE_LIMIT = 10_000
+    private const val TREE_LIMIT = 900
 
     fun tree(files: List<Pair<String, Long>>): String {
-        val full = files.joinToString("\n") { "${it.first} ${it.second}" }
-        if (full.length <= TREE_LIMIT) return full
+        val compact = files.joinToString("\n") { it.first }
+        if (compact.length <= TREE_LIMIT) return compact
         val folders = files.groupBy { it.first.substringBeforeLast('/', ".") }
             .entries.joinToString("\n") { "${it.key}/ (${it.value.size} files)" }
-        return "Too many files to list. Folders only; use @@TREE folder to see one.\n" + folders.take(TREE_LIMIT)
+        return "Folders (use @@TREE folder or @@GREP text):\n" + folders.take(TREE_LIMIT)
     }
 
-    fun brief(
-        repo: String,
-        task: String,
-        notes: String,
-        done: String,
-        tree: String,
-        autoCode: String = ""
-    ) = buildString {
-        append("REPO: $repo (Android app, Kotlin + WebView UI)\n")
-        append("TASK:\n$task\n\n")
-        if (autoCode.isNotBlank()) {
-            append("AUTO-FETCHED CODE (ALREADY READ FROM RAM CACHE — YOU MAY @@EDIT IMMEDIATELY WITHOUT RE-READING):\n")
-            append(autoCode).append("\n\n")
-        }
-        if (notes.isNotBlank()) append("PROJECT NOTES (reference only)\n${notes.take(2500)}\n\n")
-        if (done.isNotBlank()) append("RECENT CHANGES\n$done\n\n")
-        append("FILES (bytes)\n$tree")
+    fun brief(repo: String, task: String, notes: String, done: String, tree: String, autoCode: String = "") = buildString {
+        append("REPO: $repo\nTASK: $task\n")
+        if (done.isNotBlank()) append("RECENT: ${done.lines().takeLast(3).joinToString(" | ")}\n")
+        if (autoCode.isNotBlank()) append("\nCODE IN RAM (emit @@EDIT + @@DONE now if sufficient):\n$autoCode\n")
+        if (notes.isNotBlank()) append("\nNOTES: ${notes.take(300)}\n")
+        append("\nREPO INDEX:\n$tree")
     }
 
-    /** For a fresh chat in the middle of a job. */
     fun recap(brief: String, changed: Collection<String>, latest: String) =
-        "$brief\n\nCONTINUING JOB IN FRESH CHAT\nAlready edited (saved on disk/RAM; READ before editing again): " +
-            "${changed.joinToString().ifEmpty { "none" }}\n\nLATEST RESULT\n$latest"
+        "$brief\n\nCONTINUING JOB (edited: ${changed.joinToString().ifEmpty { "none" }})\nLATEST:\n$latest"
 }

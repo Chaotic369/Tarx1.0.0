@@ -27,7 +27,8 @@ class DevLoop(private val c: Context, private val repo: String, private val forc
     companion object {
         fun cfg(c: Context) = c.getSharedPreferences("dev_cfg", Context.MODE_PRIVATE)
         /** The Tarx browser page that does the work: the one picked with "Use …", otherwise Claude. */
-        fun site(c: Context) = cfg(c).getString("ai_pkg", null)?.takeIf { it.startsWith("browser:") }?.removePrefix("browser:") ?: "Claude"
+        fun hasPinnedSite(c: Context) = cfg(c).getString("ai_pkg", null)?.startsWith("browser:") == true
+        fun site(c: Context) = cfg(c).getString("ai_pkg", null)?.takeIf { it.startsWith("browser:") }?.removePrefix("browser:") ?: "Gemini"
         /** True while a job runs: hot push and auto update wait, so they cannot reload the AI chat or restart the app. */
         @Volatile var running = false
             private set
@@ -41,7 +42,7 @@ class DevLoop(private val c: Context, private val repo: String, private val forc
         private val PROTECTED = Regex("(?i)(CrashGuard\\.kt|SafeRecoveryActivity\\.kt|AndroidManifest\\.xml|build\\.gradle\\.kts|dev-signing|^\\.github/)")
         private val SKIP = setOf("png", "webp", "jpg", "jpeg", "gif", "ico", "ttf", "otf", "onnx", "tflite", "jar", "b64", "jks", "keystore", "task", "bin", "apk", "so", "zip")
         private const val MAX_RAM_FILE = 650_000L
-        private const val AUTO_BUDGET = 9_500
+        private const val AUTO_BUDGET = 1_500
 
         private val DOMAIN_HINTS = listOf(
             listOf("orb", "glow", "ring", "pulse", "shader", "wave") to listOf("OrbView", "orb.js", "index.html"),
@@ -91,7 +92,7 @@ class DevLoop(private val c: Context, private val repo: String, private val forc
         log("Fetching latest main of $repo")
         val tmp = File(c.cacheDir, "devfetch").apply { deleteRecursively(); mkdirs() }
         val zip = File(c.cacheDir, "repo.zip")
-        download("[https://api.github.com/repos/$repo/zipball/main](https://api.github.com/repos/$repo/zipball/main)", zip)
+        download("https://api.github.com/repos/$repo/zipball/main", zip)
         unzip(zip, tmp)
         val top = tmp.listFiles()?.singleOrNull() ?: error("Unexpected archive from GitHub.")
         root.deleteRecursively()
@@ -130,7 +131,7 @@ class DevLoop(private val c: Context, private val repo: String, private val forc
                 else if (text.length < 120_000 && text.contains(tok, ignoreCase = true)) score += 6
             }
             if (score > 0) Scored(path, score, text) else null
-        }.sortedByDescending { it.score }.take(5)
+        }.sortedByDescending { it.score }.take(2)
 
         if (ranked.isEmpty()) return ""
         val sb = StringBuilder()
@@ -138,9 +139,9 @@ class DevLoop(private val c: Context, private val repo: String, private val forc
             if (sb.length >= AUTO_BUDGET) break
             val lines = item.text.replace("\r\n", "\n").split('\n')
             val remaining = AUTO_BUDGET - sb.length
-            if (remaining < 400) break
+            if (remaining < 240) break
             sb.append("### ").append(item.path).append(" (").append(lines.size).append(" lines)\n")
-            if (lines.size <= 160 && item.text.length < remaining - 200) {
+            if (lines.size <= 45 && item.text.length < remaining - 80) {
                 for (i in lines.indices) {
                     val row = "${i + 1}| ${lines[i]}\n"
                     if (sb.length + row.length > AUTO_BUDGET) break
@@ -176,8 +177,11 @@ class DevLoop(private val c: Context, private val repo: String, private val forc
 
     private var brief = ""
     private var broken = false
+    var lastHotPushed = false
+        private set
 
     fun run(task: String): File {
+        lastHotPushed = false
         running = true
         try { return job(task) } finally { running = false }
     }
@@ -230,6 +234,24 @@ class DevLoop(private val c: Context, private val repo: String, private val forc
             idle = if (cmds.isEmpty()) idle + 1 else 0
             check(idle < 3) { "The AI sent no usable command three times." + if (broken) "" else " Nothing was pushed." }
             if (done != null && !failedEdit && changed.isNotEmpty()) {
+                if (HotSync.canHotPush(changed)) {
+                    val badHot = runCatching { HotSync.validateLocal(root, changed) }.exceptionOrNull()?.message
+                    if (badHot != null) {
+                        log("Hot-push validation failed, asking AI to fix")
+                        next = "Hot-push validation FAILED (nothing was committed yet). Fix it and send @@DONE again:\n$badHot"
+                        continue
+                    }
+                    log("Hot-pushing ${changed.size} asset(s) live + committing to main")
+                    val sha = api.commit(repo, "main", changed.associateWith { p -> File(root, p).takeIf { it.isFile }?.readBytes() }, done)
+                    cachedSha = sha
+                    runCatching { shaFile.writeText(sha) }
+                    HotSync.applyLocal(c, root, changed, sha)
+                    broken = false
+                    lastHotPushed = true
+                    remember(done)
+                    log("Hot-pushed live (${changed.size} file(s))")
+                    return File(c.cacheDir, "tarx-hot.ok")
+                }
                 val started = System.currentTimeMillis()
                 log("Committing ${changed.size} file(s) to main")
                 val sha = api.commit(repo, "main", changed.associateWith { p -> File(root, p).takeIf { it.isFile }?.readBytes() }, done)
@@ -398,7 +420,7 @@ class DevLoop(private val c: Context, private val repo: String, private val forc
             fresh -> DevProtocol.SYSTEM + "\n\n" + DevContext.recap(brief, changed, message)
             else -> message
         }
-        return safe(BrowserRelay.ask(site(c), safe(body), fresh))
+        return safe(BrowserRelay.ask(site(c), safe(body), fresh, allowFallback = !hasPinnedSite(c)))
     }
 
     /** Hands-free route: the free tier of the Gemini API, with the key saved in Tarx settings. */
@@ -410,7 +432,7 @@ class DevLoop(private val c: Context, private val repo: String, private val forc
             .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", DevProtocol.SYSTEM))))
         repeat(5) {
             log("Asking Gemini")
-            val h = URL("[https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent](https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent)").openConnection() as HttpURLConnection
+            val h = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent").openConnection() as HttpURLConnection
             h.requestMethod = "POST"; h.doOutput = true; h.connectTimeout = 30_000; h.readTimeout = 300_000
             h.setRequestProperty("content-type", "application/json")
             h.setRequestProperty("x-goog-api-key", key)
@@ -443,14 +465,17 @@ class DevLoop(private val c: Context, private val repo: String, private val forc
         val start = System.currentTimeMillis()
         var dispatched = false
         while (System.currentTimeMillis() - start < 40 * 60_000) {
-            Thread.sleep(5_000)
+            Thread.sleep(3_000)
             val runs = get("/actions/runs?head_sha=$sha&per_page=20").getJSONArray("workflow_runs")
             val list = (0 until runs.length()).map { runs.getJSONObject(it) }
             if (list.isEmpty()) {
-                if (!dispatched && System.currentTimeMillis() - start > 90_000) {
+                if (!dispatched && System.currentTimeMillis() - start > 15_000) {
                     val wf = api.workflows(repo).getJSONArray("workflows")
-                    check(wf.length() == 1) { "No build started. Set your workflow to run on push to main." }
-                    api.runWorkflow(repo, wf.getJSONObject(0).getLong("id"), "main")
+                    check(wf.length() >= 1) { "No GitHub Actions workflow found." }
+                    val pick = (0 until wf.length()).map { wf.getJSONObject(it) }
+                        .firstOrNull { it.optString("name").contains("build", true) } ?: wf.getJSONObject(0)
+                    log("Triggering workflow: ${pick.optString("name")}")
+                    api.runWorkflow(repo, pick.getLong("id"), "main")
                     dispatched = true
                 }
                 continue
@@ -468,7 +493,7 @@ class DevLoop(private val c: Context, private val repo: String, private val forc
         val job = (0 until jobs.length()).map { jobs.getJSONObject(it) }.firstOrNull { it.optString("conclusion") == "failure" }
             ?: error("The build did not succeed and no job failed (cancelled?).")
         val f = File(c.cacheDir, "job.log")
-        download("[https://api.github.com/repos/$repo/actions/jobs/$](https://api.github.com/repos/$repo/actions/jobs/$){job.getLong("id")}/logs", f)
+        download("https://api.github.com/repos/$repo/actions/jobs/${job.getLong("id")}/logs", f)
         val lines = f.readLines()
         val hits = lines.filter { it.contains("error:", true) || it.contains(" e: ") || it.contains("What went wrong") }.take(60)
         return safe((hits + "--- end of log ---" + lines.takeLast(60)).joinToString("\n").takeLast(15_000))
@@ -495,9 +520,10 @@ class DevLoop(private val c: Context, private val repo: String, private val forc
         }
         val rel = get("/releases/latest")
         val assets = rel.getJSONArray("assets")
-        val asset = (0 until assets.length()).map { assets.getJSONObject(it) }
-            .filter { it.getString("name").endsWith(".apk") && java.time.Instant.parse(it.getString("updated_at")).toEpochMilli() >= started - 60_000 }
-            .maxByOrNull { rank(it.getString("name")) } ?: error("Build passed but no new APK was found in artifacts or releases.")
+        val apks = (0 until assets.length()).map { assets.getJSONObject(it) }.filter { it.getString("name").endsWith(".apk") }
+        val fresh = apks.filter { runCatching { java.time.Instant.parse(it.getString("updated_at")).toEpochMilli() >= started - 300_000 }.getOrDefault(true) }
+        val asset = (if (fresh.isNotEmpty()) fresh else apks).maxByOrNull { rank(it.getString("name")) }
+            ?: error("Build passed but no APK was found in artifacts or releases.")
         download(asset.getString("url"), out, "application/octet-stream")
         return out
     }

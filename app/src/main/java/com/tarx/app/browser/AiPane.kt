@@ -508,6 +508,42 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
         if (floatingBar.visibility == View.VISIBLE) hideFloatingBar() else showFloatingBar(nearX, nearY)
     }
 
+    private val floatingPill: ImageView = ImageView(a).apply {
+        setImageResource(R.drawable.ic_br_more)
+        setColorFilter(Color.parseColor("#F2F3F5"))
+        scaleType = ImageView.ScaleType.FIT_CENTER
+        contentDescription = "Browser controls"
+        elevation = dp(9).toFloat()
+        setPadding(dp(9), dp(9), dp(9), dp(9))
+        background = GradientDrawable().apply {
+            setColor(Color.parseColor("#D914161B"))
+            cornerRadius = 999f
+            setStroke(dp(1), Color.parseColor("#40FFFFFF"))
+        }
+        var sx = 0f; var sy = 0f; var bx = 0f; var by = 0f; var moved = false
+        val slop = dp(8).toFloat()
+        setOnTouchListener { v, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    sx = e.rawX; sy = e.rawY; bx = x; by = y; moved = false
+                    v.parent?.requestDisallowInterceptTouchEvent(true); true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = e.rawX - sx; val dy = e.rawY - sy
+                    if (!moved && (Math.abs(dx) > slop || Math.abs(dy) > slop)) moved = true
+                    if (moved) {
+                        val pad = dp(6).toFloat()
+                        x = (bx + dx).coerceIn(pad, (stage.width - width - pad).coerceAtLeast(pad))
+                        y = (by + dy).coerceIn(pad, (stage.height - height - pad).coerceAtLeast(pad))
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP -> { if (!moved) toggleFloatingBar(); true }
+                else -> false
+            }
+        }
+    }
+
     val view = LinearLayout(a).apply {
         orientation = LinearLayout.VERTICAL
         setBackgroundColor(Color.BLACK)
@@ -517,6 +553,7 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
         stage.addView(host, FrameLayout.LayoutParams(-1, -1))
         val barWidth = minOf(dp(308), a.resources.displayMetrics.widthPixels - dp(16))
         stage.addView(floatingBar, FrameLayout.LayoutParams(barWidth, FrameLayout.LayoutParams.WRAP_CONTENT))
+        stage.addView(floatingPill, FrameLayout.LayoutParams(dp(36), dp(36), android.view.Gravity.TOP or android.view.Gravity.END).apply { topMargin = dp(10); rightMargin = dp(10) })
         stage.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             if (floatingBar.visibility == View.VISIBLE) clampFloatingBar()
         }

@@ -13,29 +13,42 @@ import java.util.concurrent.TimeUnit
  * Blocking, so call it off the main thread. One exchange at a time.
  */
 object BrowserRelay {
-    private const val PART = 22_000      // keeps turn 1 + auto-fetched code in a single paste
+    private const val PART = 3_600       // stays below inline-paste attachment limits
     private const val POLL = 120L
-    private const val SILENCE = 180_000L // give up after this long with no change at all
+    private const val SILENCE = 180_000L
     private const val LIMIT = 900_000L
     private val main = Handler(Looper.getMainLooper())
+    private val AI_SITES = setOf("Gemini", "Claude", "ChatGPT")
 
     @Synchronized
-    fun ask(site: String, message: String, newChat: Boolean): String {
+    fun ask(site: String, message: String, newChat: Boolean, allowFallback: Boolean = false): String {
         check(Looper.myLooper() != Looper.getMainLooper()) { "Relay must not run on the main thread." }
         until(600_000, "Tarx was not on screen for 10 minutes.") { onMain { BrowserVoice.space?.isOnScreen() == true } }
-        val pane = onMain {
-            val space = BrowserVoice.space?.takeIf { it.isOnScreen() } ?: error("Open Tarx and keep it on screen.")
-            if (space.mode == "hidden") space.set("half")
-            val p = space.paneFor(site)
-            p.show(site)
-            if (newChat) p.newChat()
-            p
+        val active = onMain { BrowserVoice.space?.top?.current?.takeIf { it in AI_SITES } }
+        val candidates = if (allowFallback) listOfNotNull(active, site, "Gemini", "Claude", "ChatGPT").distinct() else listOf(site)
+        var chosen: AiPane? = null
+        var chosenSite = candidates.first()
+        for ((idx, cand) in candidates.withIndex()) {
+            val p = onMain {
+                val space = BrowserVoice.space?.takeIf { it.isOnScreen() } ?: error("Open Tarx and keep it on screen.")
+                if (space.mode == "hidden") space.set("half")
+                space.paneFor(cand).also { it.show(cand) }
+            }
+            Thread.sleep(250)
+            val pre = probe(p)
+            android.util.Log.i("TarxDev", "Relay candidate=$cand pre=$pre newChat=$newChat")
+            if (newChat && pre != null && pre.getInt("old") > 0) { onMain { p.newChat() }; Thread.sleep(1_400) }
+            val waitMs = if (idx < candidates.lastIndex) 12_000L else 45_000L
+            val ok = runCatching {
+                until(waitMs, "not ready") {
+                    val s = probe(p)
+                    s != null && s.getBoolean("ready") && !s.getBoolean("busy") && (!newChat || s.getInt("old") == 0)
+                }
+                true
+            }.getOrDefault(false)
+            if (ok) { chosen = p; chosenSite = cand; break }
         }
-        if (newChat) Thread.sleep(450)
-        until(45_000, "The $site page did not become ready. Are you signed in?") {
-            val s = probe(pane)
-            s != null && s.getBoolean("ready") && !s.getBoolean("busy") && (!newChat || s.getInt("old") == 0)
-        }
+        val pane = chosen ?: error("The $chosenSite page did not become ready. Are you signed in?")
         val parts = split(message)
         var reply = ""
         parts.forEachIndexed { i, part ->
@@ -69,7 +82,7 @@ object BrowserRelay {
             if (put == "ok") return@repeat
             if (attempt < 2) Thread.sleep(250)
         }
-        check(put == "ok") { put }
+        android.util.Log.i("TarxDev", "compose=$put len=${text.length}"); check(put == "ok") { put }
         until(10_000, "The send button did not become active.") { run(pane, "submit") == "ok" }
         until(20_000, "The message was not sent.") {
             val s = probe(pane)
@@ -103,7 +116,7 @@ object BrowserRelay {
                 changed = now
                 continue
             }
-            return run(pane, "answer").also { check(it.isNotBlank() && !it.startsWith("error:")) { "Could not read the reply." } }
+            android.util.Log.i("TarxDev", "capturing answer"); return run(pane, "answer").also { check(it.isNotBlank() && !it.startsWith("error:")) { "Could not read the reply." } }
         }
     }
 

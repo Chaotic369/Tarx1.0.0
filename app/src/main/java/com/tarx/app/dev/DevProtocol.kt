@@ -6,36 +6,25 @@ import java.io.File
 object DevProtocol {
     class Cmd(val op: String, val arg: String, val find: String = "", val body: String = "")
 
-    val SYSTEM = """You are an expert Android/Kotlin/Web engineer editing a live repository through an automated relay.
-OUTPUT RULES (STRICT — ZERO PROSE OUTSIDE THE CODE BLOCK):
-1. Reply with ONLY ONE code block fenced with four backticks (````), no explanation before or after.
-2. First line inside the block: @@BEGIN
-3. Last line inside the block: @@END_OF_REPLY N (using the exact TURN N number from the user message).
-4. Valid commands (each starting on its own line):
-@@READ path 1-300         (read lines; up to 500 per call)
-@@GREP text               (fast RAM search across all repo files)
-@@TREE folder             (list files in a folder)
-@@EDIT path
-@@FIND
-exact existing lines (NO line-number prefixes like "12| ")
-@@REPLACE
-new replacement lines
-@@END
-@@NEW path
-full new file contents
-@@END
-@@DELETE path
-@@ASK question            (ONLY if the task is genuinely ambiguous; nothing else in that reply)
-@@DONE concise commit msg (may follow @@EDIT/@@NEW/@@DELETE in the SAME reply; ignored if any edit fails)
+    private val F4 = "`".repeat(4)
 
-SPEED & ACCURACY RULES:
-- Turn 1 already includes AUTO-FETCHED CODE from RAM. If the needed lines are already shown, emit @@EDIT + @@DONE immediately in Turn 1 without re-reading.
-- Batch all needed @@READ / @@GREP calls together, or batch all @@EDIT + @@DONE together in one reply.
-- Never guess unseen code; READ before editing unseen files.
-- Keep @@FIND short but unique (3-12 exact lines, copied verbatim without "N| " prefixes).
-- Ensure all Kotlin imports, braces, and types compile cleanly on the first Gradle build.
-- .github workflows and signing files are off limits."""
-
+    val SYSTEM = listOf(
+        "You are an Android/Kotlin/Web patch generator. Reply with ONLY ONE code block fenced with $F4 (zero prose outside).",
+        "EXACT FORMAT:",
+        F4,
+        "@@BEGIN",
+        "@@EDIT path/to/File.kt",
+        "@@FIND",
+        "exact existing lines (NO line-number prefixes)",
+        "@@REPLACE",
+        "replacement lines",
+        "@@END",
+        "@@DONE short commit message",
+        "@@END_OF_REPLY 1",
+        F4,
+        "OTHER COMMANDS: @@READ path 1-250 | @@GREP text | @@TREE folder | @@NEW path ... @@END | @@DELETE path | @@ASK question",
+        "RULES: 1) End with @@END_OF_REPLY N matching TURN N. 2) If CODE IN RAM already shows the target lines, emit @@EDIT + @@DONE in Turn 1 immediately. 3) Strip '12| ' line numbers from @@FIND. 4) Ensure valid Kotlin imports/types/braces. Never edit .github/ or signing files."
+    ).joinToString("\n")
     fun parse(reply: String): List<Cmd> {
         val lines = code(reply).replace("\r\n", "\n").split('\n')
         val out = ArrayList<Cmd>()
@@ -106,48 +95,47 @@ SPEED & ACCURACY RULES:
         return f
     }
 
-    /** Applies one replacement when text matches uniquely (exact first, then line-trimmed whitespace fallback). */
-    fun replaceOnce(text: String, find: String, with: String): String {
-        val crlf = text.contains("\r\n")
-        val t = text.replace("\r\n", "\n")
-        val f = find.replace("\r\n", "\n")
-        val w = with.replace("\r\n", "\n")
-        require(f.isNotBlank()) { "FIND is empty." }
+    private val LINE_NUM_RE = Regex("^\\s*\\d+\\|\\s?")
 
+    private fun tryApply(t: String, f: String, w: String): String? {
         val at = t.indexOf(f)
         if (at >= 0) {
-            require(t.indexOf(f, at + 1) < 0) { "FIND text appears more than once. Add more surrounding lines." }
-            val r = t.substring(0, at) + w + t.substring(at + f.length)
-            return if (crlf) r.replace("\n", "\r\n") else r
+            require(t.indexOf(f, at + 1) < 0) { "FIND matched multiple times; add 2 more context lines." }
+            return t.substring(0, at) + w + t.substring(at + f.length)
         }
-
-        // Whitespace-tolerant fallback: match trimmed lines uniquely so minor indentation/trailing-space drift never fails.
-        val tLines = t.split('\n')
-        val fLines = f.split('\n')
-        if (fLines.isNotEmpty() && fLines.size <= tLines.size) {
-            val hits = ArrayList<Int>()
-            for (start in 0..(tLines.size - fLines.size)) {
-                var ok = true
-                for (k in fLines.indices) {
-                    if (tLines[start + k].trim() != fLines[k].trim()) { ok = false; break }
-                }
-                if (ok) hits.add(start)
-            }
-            if (hits.size == 1) {
-                val idx = hits[0]
-                val out = ArrayList<String>(tLines.size - fLines.size + 8)
-                out.addAll(tLines.subList(0, idx))
-                out.addAll(w.split('\n'))
-                out.addAll(tLines.subList(idx + fLines.size, tLines.size))
-                val r = out.joinToString("\n")
-                return if (crlf) r.replace("\n", "\r\n") else r
-            }
-            if (hits.size > 1) error("FIND matched ${hits.size} places (whitespace-insensitive). Add more context lines.")
+        val tLines = t.split('\n'); val fLines = f.split('\n')
+        if (fLines.isEmpty() || fLines.size > tLines.size) return null
+        val trimHits = (0..(tLines.size - fLines.size)).filter { s -> fLines.indices.all { k -> tLines[s + k].trim() == fLines[k].trim() } }
+        if (trimHits.size == 1) {
+            val i = trimHits[0]
+            return (tLines.subList(0, i) + w.split('\n') + tLines.subList(i + fLines.size, tLines.size)).joinToString("\n")
         }
-
-        error("FIND text not found.")
+        if (trimHits.size > 1) error("FIND matched ${trimHits.size} places; add more surrounding lines.")
+        fun norm(s: String) = s.trim().replace(Regex("\\s+"), " ")
+        val nf = fLines.map(::norm)
+        val normHits = (0..(tLines.size - fLines.size)).filter { s -> fLines.indices.all { k -> norm(tLines[s + k]) == nf[k] } }
+        if (normHits.size == 1) {
+            val i = normHits[0]
+            return (tLines.subList(0, i) + w.split('\n') + tLines.subList(i + fLines.size, tLines.size)).joinToString("\n")
+        }
+        return null
     }
 
+    /** 3-tier replacement (exact -> trimmed -> collapsed spaces) + automatic '12| ' prefix rescue. */
+    fun replaceOnce(text: String, find: String, with: String): String {
+        val crlf = text.contains("\r\n")
+        val t = text.replace("\r\n", "\n"); val f = find.replace("\r\n", "\n"); val w = with.replace("\r\n", "\n")
+        require(f.isNotBlank()) { "FIND is empty." }
+        tryApply(t, f, w)?.let { return if (crlf) it.replace("\n", "\r\n") else it }
+        val fl = f.split('\n')
+        if (fl.filter { it.isNotBlank() }.all { LINE_NUM_RE.containsMatchIn(it) }) {
+            val sf = fl.joinToString("\n") { it.replaceFirst(LINE_NUM_RE, "") }
+            val wl = w.split('\n')
+            val sw = if (wl.filter { it.isNotBlank() }.all { LINE_NUM_RE.containsMatchIn(it) }) wl.joinToString("\n") { it.replaceFirst(LINE_NUM_RE, "") } else w
+            tryApply(t, sf, sw)?.let { return if (crlf) it.replace("\n", "\r\n") else it }
+        }
+        error("FIND text not found.")
+    }
     /** Returns the closest lines in the file when FIND misses, so the AI can self-correct without an extra READ turn. */
     fun nearHint(text: String, find: String): String {
         val lines = text.replace("\r\n", "\n").split('\n')

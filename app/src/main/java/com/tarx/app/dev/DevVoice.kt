@@ -36,12 +36,24 @@ object DevVoice {
         "\\b(?:change|fix|add|update|remove|delete|edit|modify|patch|upgrade|improve|refactor|redesign|rewrite|rebuild|implement|create|make|hide|move|resize|recolor|replace|optimize|speed up|banao|bana|badal|hata|theek|thik|karo|kar do)\\b",
         RegexOption.IGNORE_CASE
     )
+    private val HOT_ON = Regex(
+        "^(?:turn on|enable|start|switch on) hot ?(?:push|sync)(?: kar do| karo)?$",
+        RegexOption.IGNORE_CASE
+    )
+    private val HOT_OFF = Regex(
+        "^(?:turn off|disable|stop|switch off) hot ?(?:push|sync)(?: kar do| karo)?$",
+        RegexOption.IGNORE_CASE
+    )
+    private val HOT_NOW = Regex(
+        "^(?:(?:run|do|do a|sync|pull|trigger|apply|reload|check|force) )?hot ?(?:push|sync)(?: (?:now|ui|the ui|browser|kar do|karo))?$",
+        RegexOption.IGNORE_CASE
+    )
     private val APP_TARGET = Regex(
-        "(?:\\btarx\\b|\\b(?:this|the|my) app\\b|\\bapp code\\b|\\bsource code\\b|\\bcodebase\\b|\\brepo\\b|\\bapk\\b|\\bpatching loop\\b|\\bdev loop\\b|\\bhot ?cache\\b|\\bram cache\\b|\\bauto ?scroll\\b|\\bauto ?fetch\\b|\\bfloating bar\\b|\\burl bar\\b|\\baddress bar\\b|\\bside rail\\b|\\bsplitter\\b|\\borb\\b|\\bwebview\\b|\\bbrowser pane\\b|\\bai pane\\b|\\bblackout\\b|\\bdom agent\\b|\\bhot ?push\\b|\\bhot ?sync\\b|\\btoolbar\\b|\\bhome screen\\b|\\bshader\\b|\\bui\\b|\\blayout\\b|\\btheme\\b|\\bbutton\\b|\\bicon\\b|\\bprompt\\b|\\bprompts\\b|\\bcrash\\b|\\bbug\\b|\\b\\S+\\.(?:kt|kts|html|css|js|json|xml|gradle|md)\\b)",
+        "(?:\\btarx\\b|\\b(?:this|the|my) app\\b|\\bapp code\\b|\\bsource code\\b|\\bcodebase\\b|\\brepo\\b|\\bapk\\b|\\bpatching loop\\b|\\bdev loop\\b|\\bhot ?cache\\b|\\bram cache\\b|\\bauto ?scroll\\b|\\bauto ?fetch\\b|\\bfloating bar\\b|\\burl bar\\b|\\baddress bar\\b|\\bside rail\\b|\\bsplitter\\b|\\borb\\b|\\bwebview\\b|\\bbrowser pane\\b|\\bai pane\\b|\\bblackout\\b|\\bdom agent\\b|\\btoolbar\\b|\\bhome screen\\b|\\bshader\\b|\\bui\\b|\\blayout\\b|\\btheme\\b|\\bbutton\\b|\\bicon\\b|\\bprompt\\b|\\bprompts\\b|\\bcrash\\b|\\bbug\\b|\\b\\S+\\.(?:kt|kts|html|css|js|json|xml|gradle|md)\\b)",
         RegexOption.IGNORE_CASE
     )
     private val DEVICE_GUARD = Regex(
-        "\\b(?:brightness|volume|wifi|wi-fi|bluetooth|flashlight|torch|hotspot|dnd|ringer|alarm|alarms|timer|timers|stopwatch|reminder|calendar|contact|contacts|whatsapp|sms|email|song|music|playlist|wallpaper|ringtone|mobile data|airplane|battery saver|dark mode)\\b",
+        "\\b(?:brightness|volume|wifi|wi-fi|bluetooth|flashlight|torch|hotspot|dnd|ringer|alarm|alarms|timer|timers|stopwatch|reminder|calendar|contact|contacts|whatsapp|sms|email|song|music|playlist|wallpaper|ringtone|mobile data|airplane|battery saver|dark mode|hot ?push|hot ?sync)\\b",
         RegexOption.IGNORE_CASE
     )
     private val HARD_CODE_WORD = Regex(
@@ -49,14 +61,35 @@ object DevVoice {
         RegexOption.IGNORE_CASE
     )
 
-    /** Direct voice/text commands for self-patch, matched locally before any cloud/local LLM. */
+    /** Direct voice/text commands for hot-push & self-patch, matched locally before any cloud/local LLM. */
     fun handle(c: Context, phrase: String, reply: (String) -> Unit): Boolean {
         val t = phrase.trim().trimEnd('.', '!', '?')
         if (t.isBlank()) return false
         fun has(r: String) = Regex(r, RegexOption.IGNORE_CASE).matches(t)
-        if (has("(?:dev|patch|self[- ]?patch) status")) {
-            reply(run(c, "status", ""))
-            return true
+        when {
+            HOT_ON.matches(t) -> {
+                HotSync.setHot(c, true)
+                reply("Hot push enabled.")
+                return true
+            }
+            HOT_OFF.matches(t) -> {
+                HotSync.setHot(c, false)
+                HotSync.triggerReload(true, true)
+                reply("Hot push disabled.")
+                return true
+            }
+            HOT_NOW.matches(t) -> {
+                reply("Checking GitHub for hot push.")
+                kotlin.concurrent.thread {
+                    val msg = runCatching { HotSync.syncNow(c) }.getOrElse { "Hot push failed: ${it.message}" }
+                    say(c, msg)
+                }
+                return true
+            }
+            has("(?:dev|patch|self[- ]?patch) status") -> {
+                reply(run(c, "status", ""))
+                return true
+            }
         }
         val task = when {
             has("fix (?:the )?build(?: error| failure)?") -> FIX_BUILD

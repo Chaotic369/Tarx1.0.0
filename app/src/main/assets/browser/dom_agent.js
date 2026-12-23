@@ -91,12 +91,13 @@
   }
 
   // ---- chat relay: fast auto-scroll, clean extraction, EOF detection ----
-  const squash = t => (t || '').replace(/\s+/g, '');
-  const composer = () => (sel.composer && qOne(sel.composer)) || qAll('[contenteditable="true"], textarea').filter(visible).slice(-1)[0] || null;
-  const textOf = e => e.isContentEditable ? e.innerText : e.value;
-  const replies = () => sel.reply ? qAll(sel.reply).filter(e => !e.hasAttribute('data-tarx-old')) : [];
+  const squash = t => (t || '').replace(/[\s\u200B-\u200D\uFEFF]+/g, '');
+  const composer = () => (sel.composer && qOne(sel.composer)) || qAll('rich-textarea [contenteditable="true"], div.ProseMirror[contenteditable="true"], #prompt-textarea, [contenteditable="true"], textarea').filter(visible).slice(-1)[0] || null;
+  const textOf = e => e.isContentEditable ? (e.innerText || e.textContent || '') : (e.value || '');
+  const allReplies = () => { const r = sel.reply ? qAll(sel.reply) : []; return r.filter(el => !r.some(o => o !== el && o.contains(el))); };
+  const replies = () => allReplies().filter(e => !e.hasAttribute('data-tarx-old'));
   const moreButton = () => qAll('button').find(b => visible(b) && !b.disabled && /^continue( generating)?$/i.test((b.innerText || '').trim()));
-  const sendButton = () => (sel.send && qOne(sel.send)) || qAll('button[aria-label*="Send"], button[data-testid="send-button"]').find(visible) || null;
+  const sendButton = () => (sel.send && qOne(sel.send)) || qAll('button[aria-label*="send" i], button[data-testid="send-button"], button.send-button').find(visible) || null;
 
   const NOISE_LINE = /^(copy|copy code|copied!?|content_copy|code|check|thumb_up|thumb_down|share|more_vert|edit|download|wrap|plaintext|text|bash|sh|kotlin|java|javascript|js|html|css|json|xml|diff)$/i;
   const CMD_RE = /(^|\n)\s*@@(BEGIN|READ|GREP|TREE|EDIT|NEW|DELETE|ASK|DONE|END_OF_REPLY)\b/;
@@ -155,7 +156,7 @@
     let h = 0;
     for (let i = 0; i < text.length; i++) h = (h * 31 + text.charCodeAt(i)) | 0;
     return JSON.stringify({
-      ready: !!c,
+      ready: !!c && document.readyState === 'complete',
       left: c ? squash(textOf(c)).length : 0,
       send: !!b && !b.disabled,
       busy: bNow,
@@ -163,7 +164,7 @@
       sig: text.length + ':' + h,
       eof: EOF_RE.test(text),
       more: !!moreButton(),
-      old: sel.reply ? qAll(sel.reply).length : 0
+      old: allReplies().length
     });
   }
 
@@ -171,31 +172,48 @@
   function compose(text) {
     const c = composer();
     if (!c) return 'error: no message box';
-    const same = () => squash(textOf(c)) === squash(text);
+    const want = squash(text);
+    const same = () => {
+      const got = squash(textOf(c));
+      if (!got) return false;
+      return got === want || (got.length >= Math.floor(want.length * 0.92) && got.includes(want.slice(0, Math.min(32, want.length))));
+    };
+    const attached = () => { const b = sendButton(); return !!b && !b.disabled && squash(textOf(c)).length === 0; };
     c.focus();
     if (!c.isContentEditable) setText(c, text, false, false);
     else {
-      getSelection().selectAllChildren(c);
+      const s = getSelection();
+      s.selectAllChildren(c); document.execCommand('delete', false, null);
       document.execCommand('insertText', false, text);
       c.dispatchEvent(new Event('input', { bubbles: true }));
-      if (!same()) {
-        getSelection().selectAllChildren(c);
-        const d = new DataTransfer();
-        d.setData('text/plain', text);
+      if (!same() && !attached()) {
+        s.selectAllChildren(c); document.execCommand('delete', false, null);
+        const d = new DataTransfer(); d.setData('text/plain', text);
         c.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true }));
         c.dispatchEvent(new Event('input', { bubbles: true }));
       }
+      if (!same() && !attached()) {
+        c.textContent = text;
+        c.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertFromPaste', data: text }));
+      }
     }
-    return same() ? 'ok' : 'error: the message box changed the text';
+    return (same() || attached()) ? 'ok' : 'error: message box did not accept text';
   }
 
   function submit() {
     const b = sendButton();
-    if (!b || b.disabled) return 'wait';
-    if (sel.reply) qAll(sel.reply).forEach(e => e.setAttribute('data-tarx-old', ''));
-    b.click();
-    setTimeout(scrollBottom, 120);
-    return 'ok';
+    if (b && !b.disabled) {
+      allReplies().forEach(e => e.setAttribute('data-tarx-old', ''));
+      b.click(); setTimeout(scrollBottom, 100); return 'ok';
+    }
+    const c = composer();
+    if (c && squash(textOf(c)).length > 0) {
+      allReplies().forEach(e => e.setAttribute('data-tarx-old', ''));
+      c.focus();
+      c.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
+      setTimeout(scrollBottom, 100); return 'ok';
+    }
+    return 'wait';
   }
 
   function run(cmd, a) {

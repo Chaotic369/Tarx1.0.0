@@ -3278,7 +3278,7 @@ apply();draw();
 (()=>{const ph=document.getElementById('ph'),orb=document.getElementById('orb');if(!orb)return;
 const cv=document.createElement('canvas');cv.id='orbfr';cv.setAttribute('aria-hidden','true');orb.appendChild(cv);
 const g=cv.getContext('2d'),N=49,fr=[];let got=0;
-for(let i=0;i<N;i++){const im=new Image();im.onload=()=>{if(++got===N)orb.classList.add('frames')};im.src='../orb/'+String(i).padStart(3,'0')+'.webp';fr.push(im)}
+for(let i=0;i<N;i++){const im=new Image();im.onload=()=>{if(++got===N)orb.classList.add('frames')};im.src='file:///android_asset/orb/'+String(i).padStart(3,'0')+'.webp';fr.push(im)}
 /* speed, size, opacity, spin (rad/s), echo (second copy of the animation) */
 const LOOK={idle:[.6,1,.9,0,0],connecting:[1.5,.9,.6,.6,0],listening:[1.1,1.08,1,0,0],thinking:[3,.94,1,2.6,.55],speaking:[1.4,1.02,1,0,.3]};
 const calm=matchMedia('(prefers-reduced-motion:reduce)');
@@ -3318,7 +3318,7 @@ const sync=()=>{const a=S.asst||{},m=S.live?S.liveMode:0;
   const h=document.getElementById('hgS'),t=TXT[n]||'Tap the orb to talk';if(h&&h.textContent!==t)h.textContent=t};
 setInterval(sync,150);sync()})();
 </script>
-<script src="../shader/orb.js"></script>
+<script src="file:///android_asset/shader/orb.js"></script>
 <script>(function(){
 var o=document.getElementById('orb'),ph=document.getElementById('ph');if(!o||!ph)return;
 var c=document.createElement('canvas'),g=c.getContext('webgl');if(!g)return;

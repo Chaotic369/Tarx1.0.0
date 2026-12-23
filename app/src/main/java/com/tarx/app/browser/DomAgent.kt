@@ -26,7 +26,7 @@ class DomAgent(private val web: WebView, onState: (generating: Boolean, url: Str
         if (early) WebViewCompat.addDocumentStartJavaScript(web, script, setOf("*"))
     }
 
-    fun onPageFinished() { if (!early) web.evaluateJavascript(script, null) }
+    fun onPageFinished() { web.evaluateJavascript(script, null) }
 
     /** cmd: snapshot, lastReply, code, scroll, find, click, type, where. */
     fun run(cmd: String, args: JSONObject = JSONObject(), done: (String) -> Unit = {}) {

@@ -176,7 +176,7 @@ class DevService : Service() {
         @Volatile var startedWatch = false
         fun running() = busy
         fun text(): String = synchronized(lines) { lines.takeLast(80).joinToString("\n") }
-        private fun add(s: String) { synchronized(lines) { lines.add(s) } }
+        private fun add(s: String) { android.util.Log.i("TarxDev", s); synchronized(lines) { lines.add(s) } }
         fun ask(c: Context, text: String) {
             add(text)
             val tap = PendingIntent.getActivity(c, 1, Intent(c, DevActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
@@ -220,13 +220,23 @@ class DevService : Service() {
                 }
                 if (task.isEmpty()) loop.fetch() else {
                     loop.run(task)
-                    check(packageManager.getPackageArchiveInfo(apk(this).path, 0)?.packageName == packageName) {
-                        "The downloaded APK is not this app (wrong build flavour?)."
+                    if (loop.lastHotPushed) {
+                        result = "Hot-pushed live."
+                    } else {
+                        check(packageManager.getPackageArchiveInfo(apk(this).path, 0)?.packageName == packageName) {
+                            "The downloaded APK is not this app (wrong build flavour?)."
+                        }
+                        result = "Update ready. Opening installer."
+                        tap = installIntent(this)
+                        val pi = PendingIntent.getActivity(this, 9, tap, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+                        runCatching { startActivity(tap) }
+                        runCatching { pi.send() }
+                        val alert = Notification.Builder(this, "dev")
+                            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+                            .setContentTitle("Tarx Update Ready").setContentText("Tap to install updated APK")
+                            .setContentIntent(pi).setFullScreenIntent(pi, true).setAutoCancel(true).build()
+                        nm.notify(74, alert)
                     }
-                    result = "Update ready. Tap to install."
-                    tap = installIntent(this)
-                    // Android only lets this open by itself while Tarx is on screen; otherwise the notification does it.
-                    runCatching { startActivity(tap) }
                 }
             } catch (e: Exception) {
                 result = e.message ?: e.javaClass.simpleName
