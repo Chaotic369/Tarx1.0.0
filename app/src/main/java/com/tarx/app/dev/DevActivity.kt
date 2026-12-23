@@ -179,7 +179,7 @@ class DevService : Service() {
         private fun add(s: String) { android.util.Log.i("TarxDev", s); synchronized(lines) { lines.add(s) } }
         fun ask(c: Context, text: String) {
             add(text)
-            val tap = PendingIntent.getActivity(c, 1, Intent(c, DevActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            val tap = PendingIntent.getActivity(c, 1, Intent(c, com.tarx.app.ui.MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             c.getSystemService(NotificationManager::class.java).notify(73, Notification.Builder(c, "dev")
                 .setSmallIcon(android.R.drawable.stat_notify_chat).setContentTitle("Tarx Dev: your turn").setContentText(text)
@@ -200,7 +200,7 @@ class DevService : Service() {
             .setSmallIcon(android.R.drawable.stat_sys_download_done).setContentTitle("Tarx Dev").setContentText(text)
             .setContentIntent(PendingIntent.getActivity(this, 0, tap, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
             .setAutoCancel(true).build()
-        val screen = Intent(this, DevActivity::class.java)
+        val screen = Intent(this, com.tarx.app.ui.MainActivity::class.java)
         if (Build.VERSION.SDK_INT >= 29) startForeground(71, note("Working...", screen), android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC) else startForeground(71, note("Working...", screen))
         if (busy) { add("A job is already running."); return START_NOT_STICKY }
         busy = true
@@ -213,12 +213,15 @@ class DevService : Service() {
             var result = "Fetched."
             var tap = screen
             try {
-                val loop = DevLoop(this, DevLoop.cfg(this).getString("repo", "").orEmpty(), intent?.getBooleanExtra("api", false) == true) { line ->
+                val resolvedRepo = DevRepoResolver.resolve(this, task)
+                add("Repo: $resolvedRepo")
+                val loop = DevLoop(this, resolvedRepo, intent?.getBooleanExtra("api", false) == true) { line ->
                     add(line)
                     if (line.startsWith("Committing")) DevVoice.say(this, "Pushing the change.")
                     if (line.startsWith("Build failed")) DevVoice.say(this, "The build failed. Trying a fix.")
                 }
                 if (task.isEmpty()) loop.fetch() else {
+                    loop.fetch()
                     loop.run(task)
                     if (loop.lastHotPushed) {
                         result = "Hot-pushed live."
@@ -256,4 +259,5 @@ class DevService : Service() {
         return START_NOT_STICKY
     }
 }
+
 
