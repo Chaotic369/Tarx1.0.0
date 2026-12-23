@@ -1081,11 +1081,6 @@ When you finish a task, say so in one short sentence. If the user says stop or g
     internal fun declarations(): JsonArray {
         val base = runCatching { (Json.parseToJsonElement(app.assets.open("GeminiLiveToolsSchema.json").bufferedReader().use { it.readText() }) as JsonArray).toList() }.getOrDefault(emptyList())
         val extra = listOf(
-            decl("browser", "Controls the browser embedded inside Tarx. Use it, not phone screen tools, for pages in that browser. Run snapshot to see element numbers before clicking.",
-                "action" to "open, dual, hide, full, split, back, reload, next_account, snapshot, read_reply, copy_code, scroll_up, scroll_down, find, click, type, type_send, switch_account, add_account, which_account, account_menu, forward, stop_loading, swap, new_chat, zoom_in, zoom_out, zoom_reset, fix_login, copy_url, share_url, open_external, read_page, copy_reply, stop_reply, send, top, bottom, scroll_to, find_next, new_tab, close_tab, tabs, switch_tab (number in text), bookmark, bookmarks, history",
-                "target" to "For open: gemini, claude, chatgpt, an address or a search. For click, type and scroll_to: element number or label. For switch_account: account name.",
-                "text" to "Text to type or find, split percent, or code block number.",
-                "pane" to "Optional gemini, claude or chatgpt when two are open.", required = listOf("action")),
             decl("launch_app", "Opens an installed app by its name, for example WhatsApp or Chrome.", "appName" to "Name of the app to open", required = listOf("appName")),
                         decl("web_search", "Opens a web search in the default browser. ONLY call it when the user said search, google or look up; never for a bare word or topic. NEVER invent results: read ONLY what visibly loads on the attached screen (call wait_until settled if still loading).", "query" to "Search query to look up", required = listOf("query")),
             decl("check_downloads", "Checks Downloads, Images and Videos on the phone to verify whether a file was actually downloaded recently. Always call this after tapping Download/Save before claiming a download succeeded.", "sinceSeconds" to "Look back this many seconds (default 120)", "query" to "Optional filename word to match"),
@@ -1720,19 +1715,6 @@ When you finish a task, say so in one short sentence. If the user says stop or g
             RuleGuard.blocked(app.settings.userRulesCache, "$name $a")?.let { return Res(false, "BLOCKED by the user's rule \"$it\". Do not try another way.", name) }
         }
         RuleGuard.callNeedsAsk(app.settings.userRulesCache, name, lastUserText.ifBlank { recentUserText })?.let { return Res(false, it, name) }
-        if (name == "browser") {
-            fun arg(k: String) = (a[k] as? kotlinx.serialization.json.JsonPrimitive)?.content.orEmpty()
-            val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                kotlinx.coroutines.withTimeoutOrNull(4000) {
-                    kotlinx.coroutines.suspendCancellableCoroutine<String> { c ->
-                        com.tarx.app.browser.BrowserVoice.command(arg("action"), arg("target"), arg("text"), arg("pane")) { r ->
-                            if (c.isActive) c.resumeWith(Result.success(r))
-                        }
-                    }
-                }
-            } ?: "error: the page did not answer"
-            return Res(!result.startsWith("error"), result.take(8000), "browser " + arg("action"))
-        }
         if (name == "system_action" && Regex("(?i)media").containsMatchIn(a.toString()) && Regex("(?i)next|previous").containsMatchIn(a.toString())) {
             val pkgNow = TarxAccessibilityService.instance?.driver()?.currentPackage().orEmpty()
             if (Regex("instagram|tiktok|facebook|youtube|shorts|reels|snapchat").containsMatchIn(pkgNow.lowercase()))

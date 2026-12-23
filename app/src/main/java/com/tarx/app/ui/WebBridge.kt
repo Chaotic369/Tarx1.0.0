@@ -135,7 +135,6 @@ class WebBridge(private val a: MainActivity) {
         }
     }
 
-    @JavascriptInterface fun openAi() { a.runOnUiThread { a.workspace.set("half") } }
     @JavascriptInterface fun isDark(): Boolean = a.isDark
     @JavascriptInterface fun powerSave(): Boolean = (a.getSystemService(Context.POWER_SERVICE) as PowerManager).isPowerSaveMode
     @JavascriptInterface fun uiSource(): String = if (a.customUi.exists()) a.customUi.absolutePath else "bundled (assets/ui/index.html)"
