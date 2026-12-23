@@ -1,4 +1,4 @@
-package com.tarx.app.dev
+﻿package com.tarx.app.dev
 
 /** Builds a compact, high-signal Turn 1 brief that always fits in one inline paste. */
 object DevContext {
@@ -14,9 +14,9 @@ object DevContext {
 
     fun brief(repo: String, task: String, notes: String, done: String, tree: String, autoCode: String = "") = buildString {
         append("REPO: $repo\nTASK: $task\n")
-        if (done.isNotBlank()) append("RECENT: ${done.lines().takeLast(3).joinToString(" | ")}\n")
-        if (autoCode.isNotBlank()) append("\nCODE IN RAM (emit @@EDIT + @@DONE now if sufficient):\n$autoCode\n")
-        if (notes.isNotBlank()) append("\nNOTES: ${notes.take(300)}\n")
+        if (done.isNotBlank()) append("RECENT: ${done.lines().takeLast(2).joinToString(" | ")}\n")
+        if (autoCode.isNotBlank()) append("\nCODE IN RAM (emit @@EDIT + @@DONE now in Turn 1 without @@READ if sufficient):\n${autoCode.take(5_500)}\n")
+        if (notes.isNotBlank()) append("\nNOTES: ${notes.take(250)}\n")
         append("\nREPO INDEX:\n$tree")
     }
 

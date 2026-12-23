@@ -1,4 +1,4 @@
-package com.tarx.app.dev
+﻿package com.tarx.app.dev
 
 import android.Manifest
 import android.app.Activity
@@ -201,7 +201,7 @@ class DevService : Service() {
             .setContentIntent(PendingIntent.getActivity(this, 0, tap, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
             .setAutoCancel(true).build()
         val screen = Intent(this, DevActivity::class.java)
-        startForeground(71, note("Working…", screen))
+        if (Build.VERSION.SDK_INT >= 29) startForeground(71, note("Working...", screen), android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC) else startForeground(71, note("Working...", screen))
         if (busy) { add("A job is already running."); return START_NOT_STICKY }
         busy = true
         synchronized(lines) { lines.clear() }
@@ -256,3 +256,4 @@ class DevService : Service() {
         return START_NOT_STICKY
     }
 }
+

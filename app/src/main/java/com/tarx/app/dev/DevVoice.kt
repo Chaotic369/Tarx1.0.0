@@ -96,6 +96,10 @@ object DevVoice {
                 return true
             }
         }
+        if (has("(?:self[- ]?patch|patch(?: tarx| the app| this app| my app)?|dev mode)")) {
+            reply("Say what you want to patch, for example: patch Tarx UI change background to red.")
+            return true
+        }
         val task = when {
             has("fix (?:the )?build(?: error| failure)?") -> FIX_BUILD
             EXPLICIT_DEV.containsMatchIn(t) -> t
@@ -132,5 +136,6 @@ object DevVoice {
         tts = TextToSpeech(c.applicationContext) { if (it == TextToSpeech.SUCCESS) tts?.speak(text, TextToSpeech.QUEUE_ADD, null, text) }
     }
 }
+
 
 

@@ -36,6 +36,7 @@
         <package android:name="com.brave.browser"/>
     </queries>
 
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
     <application
         android:name=".TarxApp"
         android:label="Tarx"
@@ -45,7 +46,7 @@
         android:theme="@style/Theme.Tarx">
         <activity android:name=".SafeRecoveryActivity" android:exported="false"/>
         <activity android:name=".dev.DevActivity" android:exported="true"/>
-        <service android:name=".dev.DevService" android:exported="false"/>
+        <service android:name=".dev.DevService" android:exported="false" android:foregroundServiceType="dataSync"/>
         <activity android:name=".ui.MainActivity" android:exported="true" android:windowSoftInputMode="adjustResize">
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
             <intent-filter><action android:name="android.intent.action.ASSIST"/><category android:name="android.intent.category.DEFAULT"/></intent-filter>
@@ -94,4 +95,5 @@
         </provider>
     </application>
 </manifest>
+
 

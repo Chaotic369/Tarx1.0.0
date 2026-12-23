@@ -42,7 +42,7 @@ class DevLoop(private val c: Context, rawRepo: String, private val forceApi: Boo
         private val PROTECTED = Regex("(?i)(CrashGuard\\.kt|SafeRecoveryActivity\\.kt|AndroidManifest\\.xml|build\\.gradle\\.kts|dev-signing|^\\.github/)")
         private val SKIP = setOf("png", "webp", "jpg", "jpeg", "gif", "ico", "ttf", "otf", "onnx", "tflite", "jar", "b64", "jks", "keystore", "task", "bin", "apk", "so", "zip")
         private const val MAX_RAM_FILE = 650_000L
-        private const val AUTO_BUDGET = 4_800
+        private const val AUTO_BUDGET = 3_600
 
         private val DOMAIN_HINTS = listOf(
             listOf("orb", "glow", "ring", "pulse", "shader", "wave") to listOf("OrbView", "orb.js", "index.html"),
@@ -559,5 +559,6 @@ class DevLoop(private val c: Context, rawRepo: String, private val forceApi: Boo
         }
     }
 }
+
 
 

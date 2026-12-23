@@ -23,7 +23,7 @@ object DevProtocol {
         "@@END_OF_REPLY 1",
         F4,
         "OTHER COMMANDS: @@READ path 1-120 | @@GREP text | @@TREE folder | @@NEW path ... @@END | @@DELETE path | @@ASK question",
-        "REPO MAP: UI/colors/theme/home -> app/src/main/assets/ui/index.html (hot-pushes live in 2s); default prefs -> app/src/main/java/com/tarx/app/data/Settings.kt; overlay -> app/src/main/assets/overlay/blackout.html.\nRULES: 1) End with @@END_OF_REPLY N matching TURN N. 2) Edit directly in Turn 1 from CODE IN RAM whenever possible; never READ over 120 lines. 3) Strip '12| ' line numbers from @@FIND. 4) Ensure valid syntax. Never edit .github/ or signing files."
+        "REPO MAP: UI colors/theme/bg/accent -> app/src/main/assets/ui/index.html line 8 :root{--bg:#050505;--sf:#101010;...--pr:#b3202b;--red:#ec3b46;...--shell:#08060c} (hot-pushes live in 2s); default prefs -> app/src/main/java/com/tarx/app/data/Settings.kt; overlay -> app/src/main/assets/overlay/blackout.html.\nRULES: 1) End with @@END_OF_REPLY N matching TURN N. 2) NEVER call @@READ or @@GREP when CODE IN RAM or REPO MAP already gives the target line — emit @@EDIT + @@DONE in Turn 1. 3) Strip '12| ' line numbers from @@FIND. 4) Ensure valid syntax. Never edit .github/ or signing files."
     ).joinToString("\n")
     fun parse(reply: String): List<Cmd> {
         val lines = code(reply).replace("\r\n", "\n").split('\n')
@@ -150,4 +150,5 @@ object DevProtocol {
         }
     }
 }
+
 
