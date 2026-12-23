@@ -34,36 +34,16 @@ class BrowserWorkspace(val activity: ComponentActivity, val top: AiPane, private
 
     init {
         var lastTap = 0L
-        var downX = 0f
-        var downY = 0f
-        var longFired = false
-        val slop = 10f * activity.resources.displayMetrics.density
-        val lp = Runnable {
-            longFired = true
-            handle.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
-            top.toggleFloatingBar()
-        }
         handle.setOnTouchListener { _, e ->
             when (e.action) {
                 MotionEvent.ACTION_DOWN -> {
                     if (e.eventTime - lastTap < 300) split(50)
                     lastTap = e.eventTime
-                    downX = e.rawX
-                    downY = e.rawY
-                    longFired = false
-                    handle.removeCallbacks(lp)
-                    handle.postDelayed(lp, 420L)
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    if (Math.abs(e.rawY - downY) > slop || Math.abs(e.rawX - downX) > slop) {
-                        handle.removeCallbacks(lp)
-                    }
-                    if (!longFired) {
-                        val at = IntArray(2).also { view.getLocationOnScreen(it) }
-                        split(((e.rawY - at[1]) * 100 / view.height).toInt())
-                    }
+                    val at = IntArray(2).also { view.getLocationOnScreen(it) }
+                    split(((e.rawY - at[1]) * 100 / view.height).toInt())
                 }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> handle.removeCallbacks(lp)
             }
             true
         }

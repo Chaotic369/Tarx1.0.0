@@ -949,6 +949,10 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
     }
 
     private suspend fun tryTodoCommand(norm: String, rawText: String): Boolean {
+        HomeCards.parse(norm)?.let { (key, on) ->
+            say(live.handleTarxSetting("set", key, on.toString()))
+            return true
+        }
         suspend fun runTodo(op: String, title: String = "", list: String = "", time: String = "", target: String = "", day: String = ""): Boolean {
             val (_, note) = live.runLocalTool("tarx_todo", buildJsonObject {
                 put("op", op)

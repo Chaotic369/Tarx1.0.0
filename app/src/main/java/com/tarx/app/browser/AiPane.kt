@@ -16,7 +16,6 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.graphics.Color
 import android.view.HapticFeedbackConstants
-import android.view.MotionEvent
 import android.view.View
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
@@ -35,6 +34,9 @@ import android.webkit.WebResourceRequest
 import org.json.JSONArray
 import org.json.JSONObject
 import android.widget.ImageView
+import android.widget.PopupWindow
+import android.widget.ScrollView
+import android.view.ViewGroup
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
 import com.tarx.app.R
@@ -66,99 +68,171 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
             .setPositiveButton("Yes") { _, _ -> yes() }.show()
     }
 
+    private class Item(val icon: Int, val name: String, val checked: Boolean? = null, val tap: () -> Unit)
+
+    private var popup: PopupWindow? = null
+
+    /** Chrome-style overflow list, dropped from the three-dot button. [header] is the icon strip on top; null is a divider. */
+    private fun popupMenu(items: List<Item?>, header: List<Item> = emptyList()) {
+        popup?.dismiss()
+        if (!menuButton.isAttachedToWindow) return
+        val list = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(4), 0, dp(4)) }
+        val window = PopupWindow(a)
+        fun tint(v: ImageView, color: String) = v.apply { setColorFilter(Color.parseColor(color)) }
+        fun divider() = list.addView(View(a).apply { setBackgroundColor(Color.parseColor("#3C4043")) },
+            LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(4); bottomMargin = dp(4) })
+        if (header.isNotEmpty()) {
+            val strip = LinearLayout(a)
+            header.forEach { h ->
+                strip.addView(tint(iconButton(h.icon, h.name) { window.dismiss(); h.tap() },
+                    if (h.checked == true) "#8AB4F8" else "#E8EAED"), LinearLayout.LayoutParams(0, dp(44), 1f))
+            }
+            list.addView(strip)
+            divider()
+        }
+        items.forEach { item ->
+            if (item == null) { divider(); return@forEach }
+            val line = LinearLayout(a).apply {
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                setPadding(dp(16), 0, dp(16), 0)
+                setBackgroundResource(android.util.TypedValue().also {
+                    a.theme.resolveAttribute(android.R.attr.selectableItemBackground, it, true)
+                }.resourceId)
+                setOnClickListener { window.dismiss(); item.tap() }
+            }
+            line.addView(tint(ImageView(a).apply { setImageResource(item.icon) }, "#BDC1C6"), LinearLayout.LayoutParams(dp(18), dp(18)))
+            line.addView(TextView(a).apply {
+                text = item.name
+                textSize = 14f
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                setTextColor(Color.parseColor("#E8EAED"))
+                setPadding(dp(16), 0, dp(8), 0)
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            item.checked?.let { on ->
+                line.addView(TextView(a).apply {
+                    text = if (on) "\u2611" else "\u2610"
+                    textSize = 18f
+                    setTextColor(Color.parseColor(if (on) "#8AB4F8" else "#BDC1C6"))
+                })
+                line.contentDescription = item.name + if (on) ", on" else ", off"
+            }
+            list.addView(line, LinearLayout.LayoutParams(-1, dp(44)))
+        }
+        window.contentView = ScrollView(a).apply { addView(list) }
+        window.width = dp(256)
+        window.height = ViewGroup.LayoutParams.WRAP_CONTENT
+        window.isFocusable = true
+        window.isOutsideTouchable = true
+        window.elevation = dp(8).toFloat()
+        window.setBackgroundDrawable(GradientDrawable().apply { setColor(Color.parseColor("#2D2E31")); cornerRadius = dp(8).toFloat() })
+        popup = window
+        window.showAsDropDown(menuButton, 0, -menuButton.height, android.view.Gravity.END)
+    }
+
     private fun menu() {
         val web = webs[key()]
-        val page = url
-        BrowserSheet(a).apply {
-            grid(
-                BrowserSheet.Tile(R.drawable.ic_br_forward, "Forward") { forward() },
-                BrowserSheet.Tile(R.drawable.ic_br_home, "Home") { newChat() },
-                BrowserSheet.Tile(R.drawable.ic_br_plus, "New tab") { newTab() },
-                BrowserSheet.Tile(R.drawable.ic_br_close, "Close") { hide() },
-            )
-            title("This page")
-            val marked = page in BrowserData.list(a, "bookmarks")
-            grid(
-                BrowserSheet.Tile(R.drawable.ic_br_star, if (marked) "Saved" else "Bookmark", marked) { bookmark() },
-                BrowserSheet.Tile(R.drawable.ic_br_search, "Find") { openFind() },
-                BrowserSheet.Tile(R.drawable.ic_br_share, "Share") { share() },
-                BrowserSheet.Tile(R.drawable.ic_br_copy, "Copy link") { copy(page, "Link copied") },
-                BrowserSheet.Tile(R.drawable.ic_br_desktop, "Desktop site", web != null && web in desktop) { toggleDesktop() },
-                BrowserSheet.Tile(R.drawable.ic_br_open, "Open outside") { openOutside(page) },
-                BrowserSheet.Tile(R.drawable.ic_br_print, "Print or PDF") { printPage() },
-                BrowserSheet.Tile(R.drawable.ic_br_code, "Copy snapshot") {
-                    agent()?.run("snapshot") { copy(it, "Snapshot copied") }
-                },
-            )
-            title("Zoom ${web?.let { PageFit.get(it) } ?: 100}%")
-            grid(
-                BrowserSheet.Tile(R.drawable.ic_br_minus, "Smaller") { zoom(-15) },
-                BrowserSheet.Tile(R.drawable.ic_br_plus, "Larger") { zoom(15) },
-                BrowserSheet.Tile(R.drawable.ic_br_fit, "Fit") { zoom(0) },
-            )
-            title("Library")
-            grid(
-                BrowserSheet.Tile(R.drawable.ic_br_star, "Bookmarks") { showList("bookmarks") },
-                BrowserSheet.Tile(R.drawable.ic_br_history, "History") { showList("history") },
-                BrowserSheet.Tile(R.drawable.ic_br_download, "Downloads") {
-                    runCatching { a.startActivity(Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS)) }
-                },
-            )
-            title("Account: ${accounts.label}")
-            val account = mutableListOf(
-                BrowserSheet.Tile(R.drawable.ic_br_user, "Switch") { nextAccount() },
-                BrowserSheet.Tile(R.drawable.ic_br_plus, "Add") { if (!addAccount()) noProfiles() },
-            )
-            if (accounts.supported) account.add(BrowserSheet.Tile(R.drawable.ic_br_edit, "Rename") { renameDialog() })
-            if (accounts.supported && accounts.active != 0) account.add(BrowserSheet.Tile(R.drawable.ic_br_trash, "Delete") {
-                confirm("Delete account ${accounts.label} and its logins?") {
-                    drop("${accounts.active}:"); accounts.delete(); this@AiPane.show()
-                }
-            })
-            grid(*account.toTypedArray())
-            title("Sign-in and privacy")
-            grid(
-                BrowserSheet.Tile(R.drawable.ic_br_layers, "Popups", popups) {
-                    prefs.edit().putBoolean("popups", !popups).apply(); drop(""); this@AiPane.show()
-                },
-                BrowserSheet.Tile(R.drawable.ic_br_reload, "Fix login") { fixLogin() },
-                BrowserSheet.Tile(R.drawable.ic_br_lock, "Clear cookies") {
-                    confirm("Sign account ${accounts.label} out of every site?") {
-                        webs[key()]?.let { AccountProfiles.cookies(it).removeAllCookies { _ -> drop("${accounts.active}:"); this@AiPane.show() } }
-                    }
-                },
-                BrowserSheet.Tile(R.drawable.ic_br_trash, "Clear history") {
-                    confirm("Clear browsing history?") { BrowserData.clearHistory(a) }
-                },
-            )
-            title("Updates from GitHub")
-            val hot = HotSync.hotOn(a)
-            val auto = HotSync.updateOn(a)
-            grid(
-                BrowserSheet.Tile(R.drawable.ic_br_chatgpt, "Hot push", hot) {
-                    if (hot) { HotSync.setHot(a, false); (a as? MainActivity)?.reloadHot(true, true) }
-                    else confirm("Anyone who can push to your repository's main branch can then change what Tarx runs. Turn on?") {
-                        HotSync.setHot(a, true)
-                    }
-                },
-                BrowserSheet.Tile(R.drawable.ic_br_download, "Auto update", auto) {
-                    if (auto) HotSync.setUpdate(a, false)
-                    else confirm("Install new releases from your repository automatically?") { HotSync.setUpdate(a, true) }
-                },
-                BrowserSheet.Tile(R.drawable.ic_br_reload, "Check now") { updateNow() },
-            )
-            if (current in listOf("Gemini", "Claude", "ChatGPT")) {
-                title("Dev mode")
-                val dev = DevLoop.cfg(a)
-                val mine = "browser:$current"
-                val using = dev.getString("ai_pkg", null) == mine
-                grid(BrowserSheet.Tile(R.drawable.ic_br_code, "Use $current", using) {
-                    val edit = dev.edit()
-                    if (!using) edit.putString("ai_pkg", mine) else edit.remove("ai_pkg")
-                    edit.apply()
-                })
+        val marked = url in BrowserData.list(a, "bookmarks")
+        val items = mutableListOf<Item?>(
+            Item(R.drawable.ic_br_plus, "New tab") { newTab() },
+            Item(R.drawable.ic_br_history, "History") { showList("history") },
+            Item(R.drawable.ic_br_download, "Downloads") { showDownloads() },
+            Item(R.drawable.ic_br_star, "Bookmarks") { showList("bookmarks") },
+            Item(R.drawable.ic_br_layers, "Recent tabs") { showTabs() },
+            null,
+            Item(R.drawable.ic_br_share, "Share\u2026") { share() },
+            Item(R.drawable.ic_br_search, "Find in page") { openFind() },
+            Item(R.drawable.ic_br_desktop, "Desktop site", web != null && web in desktop) { toggleDesktop() },
+            Item(R.drawable.ic_br_fit, "Zoom (${web?.let { PageFit.get(it) } ?: 100}%)") { zoomMenu() },
+        )
+        if (onFull != null) items += Item(R.drawable.ic_br_fit, "Full screen") { onFull?.invoke() }
+        items += listOf(
+            null,
+            Item(R.drawable.ic_br_user, "Account: ${accounts.label}") { accountMenu() },
+            Item(R.drawable.ic_br_code, "More tools") { toolsMenu() },
+            Item(R.drawable.ic_br_close, "Close browser") { hide() },
+        )
+        popupMenu(items, listOf(
+            Item(R.drawable.ic_br_back, "Back") { webs[key()]?.goBack() },
+            Item(R.drawable.ic_br_forward, "Forward") { forward() },
+            Item(R.drawable.ic_br_star, "Bookmark", marked) { bookmark() },
+            Item(R.drawable.ic_br_download, "Downloads") { showDownloads() },
+            Item(R.drawable.ic_br_reload, "Reload") { reload() },
+        ))
+    }
+
+    private fun showDownloads() {
+        runCatching { a.startActivity(Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS)) }
+    }
+
+    private fun zoomMenu() {
+        popupMenu(listOf(
+            Item(R.drawable.ic_br_plus, "Larger") { zoom(15); zoomMenu() },
+            Item(R.drawable.ic_br_minus, "Smaller") { zoom(-15); zoomMenu() },
+            Item(R.drawable.ic_br_fit, "Reset to 100%") { zoom(0) },
+        ))
+    }
+
+    private fun accountMenu() {
+        val items = mutableListOf<Item?>(
+            Item(R.drawable.ic_br_user, "Switch account") { nextAccount() },
+            Item(R.drawable.ic_br_plus, "Add account") { if (!addAccount()) noProfiles() },
+        )
+        if (accounts.supported) items += Item(R.drawable.ic_br_edit, "Rename account") { renameDialog() }
+        if (accounts.supported && accounts.active != 0) items += Item(R.drawable.ic_br_trash, "Delete account") {
+            confirm("Delete account ${accounts.label} and its logins?") {
+                drop("${accounts.active}:"); accounts.delete(); this@AiPane.show()
             }
-        }.show()
+        }
+        popupMenu(items)
+    }
+
+    private fun toolsMenu() {
+        val page = url
+        val hot = HotSync.hotOn(a)
+        val auto = HotSync.updateOn(a)
+        val items = mutableListOf<Item?>(
+            Item(R.drawable.ic_br_copy, "Copy link") { copy(page, "Link copied") },
+            Item(R.drawable.ic_br_open, "Open outside") { openOutside(page) },
+            Item(R.drawable.ic_br_print, "Print or save PDF") { printPage() },
+            Item(R.drawable.ic_br_code, "Copy snapshot") { agent()?.run("snapshot") { copy(it, "Snapshot copied") } },
+            null,
+            Item(R.drawable.ic_br_layers, "Allow popups", popups) {
+                prefs.edit().putBoolean("popups", !popups).apply(); drop(""); this@AiPane.show()
+            },
+            Item(R.drawable.ic_br_reload, "Fix login") { fixLogin() },
+            Item(R.drawable.ic_br_lock, "Clear cookies") {
+                confirm("Sign account ${accounts.label} out of every site?") {
+                    webs[key()]?.let { AccountProfiles.cookies(it).removeAllCookies { _ -> drop("${accounts.active}:"); this@AiPane.show() } }
+                }
+            },
+            Item(R.drawable.ic_br_trash, "Clear history") {
+                confirm("Clear browsing history?") { BrowserData.clearHistory(a) }
+            },
+            null,
+            Item(R.drawable.ic_br_chatgpt, "Hot push", hot) {
+                if (hot) { HotSync.setHot(a, false); (a as? MainActivity)?.reloadHot(true, true) }
+                else confirm("Anyone who can push to your repository's main branch can then change what Tarx runs. Turn on?") {
+                    HotSync.setHot(a, true)
+                }
+            },
+            Item(R.drawable.ic_br_download, "Auto update", auto) {
+                if (auto) HotSync.setUpdate(a, false)
+                else confirm("Install new releases from your repository automatically?") { HotSync.setUpdate(a, true) }
+            },
+            Item(R.drawable.ic_br_reload, "Check for update") { updateNow() },
+        )
+        if (current in listOf("Gemini", "Claude", "ChatGPT")) {
+            val dev = DevLoop.cfg(a)
+            val mine = "browser:$current"
+            val using = dev.getString("ai_pkg", null) == mine
+            items += Item(R.drawable.ic_br_code, "Dev mode: use $current", using) {
+                val edit = dev.edit()
+                if (!using) edit.putString("ai_pkg", mine) else edit.remove("ai_pkg")
+                edit.apply()
+            }
+        }
+        popupMenu(items)
     }
 
     private fun updateNow() {
@@ -285,20 +359,19 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
     private val reloadButton = iconButton(R.drawable.ic_br_reload, "Reload or stop") {
         if (loading) { stopLoading(); setLoading(false) } else reload()
     }
-    private val backButton = iconButton(R.drawable.ic_br_back, "Back") { webs[key()]?.goBack() }
     private val tabButton = TextView(a).apply {
-        textSize = 10f
+        textSize = 11f
         gravity = android.view.Gravity.CENTER
         includeFontPadding = false
-        setTextColor(Color.parseColor("#0E0F12"))
+        setTextColor(Color.parseColor("#E8EAED"))
         setTypeface(typeface, android.graphics.Typeface.BOLD)
-        background = InsetDrawable(GradientDrawable().apply { setColor(Color.parseColor("#F2F3F5")); cornerRadius = dp(5).toFloat() }, dp(7), dp(10), dp(7), dp(10))
+        background = InsetDrawable(GradientDrawable().apply { setStroke(dp(2), Color.parseColor("#E8EAED")); cornerRadius = dp(4).toFloat() }, dp(8), dp(12), dp(8), dp(12))
         contentDescription = "Tabs"
         setOnClickListener { showTabs() }
     }
     private val progress = ProgressBar(a, null, android.R.attr.progressBarStyleHorizontal).apply {
         max = 100
-        progressTintList = ColorStateList.valueOf(Color.parseColor("#F2F3F5"))
+        progressTintList = ColorStateList.valueOf(Color.parseColor("#8AB4F8"))
         progressBackgroundTintList = ColorStateList.valueOf(Color.TRANSPARENT)
         visibility = View.INVISIBLE
     }
@@ -346,111 +419,40 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
         addView(iconButton(R.drawable.ic_br_stop, "Close find") { clearFind() }, LinearLayout.LayoutParams(dp(32), -1))
     }
 
-    private val fullButton: View by lazy { iconButton(R.drawable.ic_br_fit, "Full screen") { onFull?.invoke() } }
     var onFull: (() -> Unit)? = null
-        set(value) { field = value; fullButton.visibility = if (value == null) View.GONE else View.VISIBLE }
+
+    private val menuButton = iconButton(R.drawable.ic_br_more, "Menu") { menu() }
 
     private val stage = FrameLayout(a)
-    private var floatMoved = false
-    private var lastTouchX = -1f
-    private var lastTouchY = -1f
 
-    private fun attachDrag(target: View) {
-        var sx = 0f
-        var sy = 0f
-        var bx = 0f
-        var by = 0f
-        target.setOnTouchListener { v, e ->
-            when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    sx = e.rawX
-                    sy = e.rawY
-                    bx = floatingBar.x
-                    by = floatingBar.y
-                    v.parent?.requestDisallowInterceptTouchEvent(true)
-                    true
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    val pad = dp(6).toFloat()
-                    val maxX = (stage.width - floatingBar.width - pad).coerceAtLeast(pad)
-                    val maxY = (stage.height - floatingBar.height - pad).coerceAtLeast(pad)
-                    floatingBar.x = (bx + (e.rawX - sx)).coerceIn(pad, maxX)
-                    floatingBar.y = (by + (e.rawY - sy)).coerceIn(pad, maxY)
-                    floatMoved = true
-                    true
-                }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> true
-                else -> false
-            }
-        }
-    }
-
-    private val floatingBar: LinearLayout = LinearLayout(a).apply {
-        orientation = LinearLayout.VERTICAL
-        visibility = View.GONE
-        elevation = dp(10).toFloat()
-        isClickable = true
-        setPadding(dp(8), dp(2), dp(8), dp(6))
-        background = GradientDrawable().apply {
-            setColor(Color.parseColor("#EB14161B"))
-            cornerRadius = dp(14).toFloat()
-            setStroke(dp(1), Color.parseColor("#30FFFFFF"))
-        }
-
-        // Drag grip header
-        val gripWrap = FrameLayout(a).apply {
-            addView(
-                View(a).apply {
-                    background = GradientDrawable().apply {
-                        setColor(Color.parseColor("#66FFFFFF"))
-                        cornerRadius = 999f
-                    }
-                },
-                FrameLayout.LayoutParams(dp(36), dp(4), android.view.Gravity.CENTER)
-            )
-        }
-        addView(gripWrap, LinearLayout.LayoutParams(-1, dp(18)))
-
-        // Row 1: URL field (lock, address, reload/stop) + hide bar button
-        val urlRow = LinearLayout(a).apply { gravity = android.view.Gravity.CENTER_VERTICAL }
+    /** Docked Chrome-style top bar: home, address, new tab, tab switcher, menu. */
+    private val toolbar = LinearLayout(a).apply {
+        gravity = android.view.Gravity.CENTER_VERTICAL
+        setBackgroundColor(Color.parseColor("#1F2023"))
+        setPadding(dp(4), 0, dp(2), 0)
         val field = LinearLayout(a).apply {
-            background = pillShape("#1C1E23")
+            background = pillShape("#303134")
             gravity = android.view.Gravity.CENTER_VERTICAL
-            setPadding(dp(10), 0, 0, 0)
-            addView(lock, LinearLayout.LayoutParams(dp(11), dp(11)))
+            setPadding(dp(12), 0, dp(2), 0)
+            addView(lock, LinearLayout.LayoutParams(dp(12), dp(12)))
             addView(address, LinearLayout.LayoutParams(0, -1, 1f))
-            addView(reloadButton, LinearLayout.LayoutParams(dp(30), -1))
+            addView(reloadButton, LinearLayout.LayoutParams(dp(32), -1))
         }
         reloadButton.setPadding(dp(8), dp(8), dp(8), dp(8))
-        urlRow.addView(field, LinearLayout.LayoutParams(0, dp(34), 1f))
-        urlRow.addView(
-            iconButton(R.drawable.ic_br_down, "Hide floating bar") { hideFloatingBar() },
-            LinearLayout.LayoutParams(dp(32), dp(34)).apply { leftMargin = dp(4) }
-        )
-        addView(urlRow, LinearLayout.LayoutParams(-1, dp(36)).apply { bottomMargin = dp(4) })
+        addView(iconButton(R.drawable.ic_br_home, "Home") { newChat() }, LinearLayout.LayoutParams(dp(36), dp(48)))
+        addView(field, LinearLayout.LayoutParams(0, dp(38), 1f).apply { leftMargin = dp(2); rightMargin = dp(2) })
+        addView(iconButton(R.drawable.ic_br_plus, "New tab") { newTab() }, LinearLayout.LayoutParams(dp(36), dp(48)))
+        addView(tabButton, LinearLayout.LayoutParams(dp(36), dp(48)))
+        addView(menuButton, LinearLayout.LayoutParams(dp(34), dp(48)))
+    }
 
-        // Row 2: Back, Forward, Tabs, New Tab | Fullscreen, Menu, Close browser
-        val navRow = LinearLayout(a).apply { gravity = android.view.Gravity.CENTER_VERTICAL }
-        fun putNav(v: View) = navRow.addView(v, LinearLayout.LayoutParams(0, dp(36), 1f))
-        putNav(backButton)
-        putNav(iconButton(R.drawable.ic_br_forward, "Forward") { forward() })
-        putNav(tabButton)
-        putNav(iconButton(R.drawable.ic_br_plus, "New tab") { newTab() })
-        navRow.addView(
-            View(a).apply { setBackgroundColor(Color.parseColor("#2A2D33")) },
-            LinearLayout.LayoutParams(dp(1), dp(18)).apply { leftMargin = dp(3); rightMargin = dp(3) }
-        )
-        fullButton.visibility = View.GONE
-        putNav(fullButton)
-        putNav(iconButton(R.drawable.ic_br_more, "Menu") { menu() })
-        putNav(iconButton(R.drawable.ic_br_close, "Close browser") { hide() })
-        addView(navRow, LinearLayout.LayoutParams(-1, dp(36)).apply { bottomMargin = dp(2) })
-
-        // Row 3: Sites (Gemini, Claude, ChatGPT, Web)
-        val siteRow = LinearLayout(a).apply { gravity = android.view.Gravity.CENTER_VERTICAL }
+    /** Sites as a Chrome-style bookmarks bar under the toolbar. */
+    private val siteBar = LinearLayout(a).apply {
+        setBackgroundColor(Color.parseColor("#1F2023"))
+        setPadding(dp(4), 0, dp(4), dp(2))
         sites.forEach { (name, _) ->
             val tab = button(name) { show(name) }
-            tab.textSize = 9.5f
+            tab.textSize = 11f
             tab.includeFontPadding = false
             val res = when (name) {
                 "Gemini" -> R.drawable.ic_br_gemini
@@ -458,105 +460,29 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
                 "ChatGPT" -> R.drawable.ic_br_chatgpt
                 else -> R.drawable.ic_br_web
             }
-            val tabIcon = a.getDrawable(res)!!.mutate().apply { setBounds(0, 0, dp(14), dp(14)) }
-            tab.setCompoundDrawables(null, tabIcon, null, null)
-            tab.compoundDrawablePadding = dp(2)
-            tab.setPadding(0, dp(6), 0, dp(4))
+            val tabIcon = a.getDrawable(res)!!.mutate().apply { setBounds(0, 0, dp(13), dp(13)) }
+            tab.setCompoundDrawables(tabIcon, null, null, null)
+            tab.compoundDrawablePadding = dp(4)
+            tab.setPadding(dp(8), 0, dp(6), 0)
             siteTabs[name] = tab
-            siteRow.addView(tab, LinearLayout.LayoutParams(0, dp(40), 1f))
-        }
-        addView(siteRow, LinearLayout.LayoutParams(-1, dp(40)))
-
-        attachDrag(gripWrap)
-        attachDrag(this)
-    }
-
-    private fun clampFloatingBar() {
-        if (stage.width <= 0 || stage.height <= 0 || floatingBar.width <= 0 || floatingBar.height <= 0) return
-        val pad = dp(6).toFloat()
-        val maxX = (stage.width - floatingBar.width - pad).coerceAtLeast(pad)
-        val maxY = (stage.height - floatingBar.height - pad).coerceAtLeast(pad)
-        floatingBar.x = floatingBar.x.coerceIn(pad, maxX)
-        floatingBar.y = floatingBar.y.coerceIn(pad, maxY)
-    }
-
-    fun showFloatingBar(nearX: Float = -1f, nearY: Float = -1f) {
-        floatingBar.visibility = View.VISIBLE
-        floatingBar.bringToFront()
-        floatingBar.post {
-            val pad = dp(6).toFloat()
-            val maxX = (stage.width - floatingBar.width - pad).coerceAtLeast(pad)
-            val maxY = (stage.height - floatingBar.height - pad).coerceAtLeast(pad)
-            if (!floatMoved) {
-                val tx = if (nearX >= 0f) nearX - floatingBar.width / 2f else (stage.width - floatingBar.width) / 2f
-                val ty = if (nearY >= 0f) nearY - floatingBar.height / 2f else dp(12).toFloat()
-                floatingBar.x = tx.coerceIn(pad, maxX)
-                floatingBar.y = ty.coerceIn(pad, maxY)
-            } else {
-                clampFloatingBar()
-            }
+            addView(tab, LinearLayout.LayoutParams(0, dp(30), 1f))
         }
     }
 
-    fun hideFloatingBar() {
+    private fun hideKeyboard() {
         address.clearFocus()
         a.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(address.windowToken, 0)
-        floatingBar.visibility = View.GONE
-    }
-
-    fun toggleFloatingBar(nearX: Float = -1f, nearY: Float = -1f) {
-        if (floatingBar.visibility == View.VISIBLE) hideFloatingBar() else showFloatingBar(nearX, nearY)
-    }
-
-    private val floatingPill: ImageView = ImageView(a).apply {
-        setImageResource(R.drawable.ic_br_more)
-        setColorFilter(Color.parseColor("#F2F3F5"))
-        scaleType = ImageView.ScaleType.FIT_CENTER
-        contentDescription = "Browser controls"
-        elevation = dp(9).toFloat()
-        setPadding(dp(9), dp(9), dp(9), dp(9))
-        background = GradientDrawable().apply {
-            setColor(Color.parseColor("#D914161B"))
-            cornerRadius = 999f
-            setStroke(dp(1), Color.parseColor("#40FFFFFF"))
-        }
-        var sx = 0f; var sy = 0f; var bx = 0f; var by = 0f; var moved = false
-        val slop = dp(8).toFloat()
-        setOnTouchListener { v, e ->
-            when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    sx = e.rawX; sy = e.rawY; bx = x; by = y; moved = false
-                    v.parent?.requestDisallowInterceptTouchEvent(true); true
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    val dx = e.rawX - sx; val dy = e.rawY - sy
-                    if (!moved && (Math.abs(dx) > slop || Math.abs(dy) > slop)) moved = true
-                    if (moved) {
-                        val pad = dp(6).toFloat()
-                        x = (bx + dx).coerceIn(pad, (stage.width - width - pad).coerceAtLeast(pad))
-                        y = (by + dy).coerceIn(pad, (stage.height - height - pad).coerceAtLeast(pad))
-                    }
-                    true
-                }
-                MotionEvent.ACTION_UP -> { if (!moved) toggleFloatingBar(); true }
-                else -> false
-            }
-        }
     }
 
     val view = LinearLayout(a).apply {
         orientation = LinearLayout.VERTICAL
         setBackgroundColor(Color.BLACK)
         visibility = View.GONE
+        addView(toolbar, LinearLayout.LayoutParams(-1, dp(48)))
+        addView(siteBar, LinearLayout.LayoutParams(-1, dp(32)))
+        addView(findBar, LinearLayout.LayoutParams(-1, dp(48)))
         addView(progress, LinearLayout.LayoutParams(-1, dp(2)))
-        addView(findBar, LinearLayout.LayoutParams(-1, dp(38)))
         stage.addView(host, FrameLayout.LayoutParams(-1, -1))
-        val barWidth = minOf(dp(308), a.resources.displayMetrics.widthPixels - dp(16))
-        stage.addView(floatingBar, FrameLayout.LayoutParams(barWidth, FrameLayout.LayoutParams.WRAP_CONTENT))
-        stage.addView(floatingPill, FrameLayout.LayoutParams(dp(36), dp(36), android.view.Gravity.TOP or android.view.Gravity.END).apply { topMargin = dp(10); rightMargin = dp(10) })
-        stage.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-            if (floatingBar.visibility == View.VISIBLE) clampFloatingBar()
-        }
         addView(stage, LinearLayout.LayoutParams(-1, 0, 1f))
     }
 
@@ -585,11 +511,11 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
 
     private fun markSite() = siteTabs.forEach { (name, tab) ->
         val on = name == current
-        tab.background = if (on) InsetDrawable(pillShape("#1C1E23"), dp(2), dp(2), dp(2), dp(2)) else null
+        tab.background = if (on) InsetDrawable(pillShape("#303134"), dp(2), dp(2), dp(2), dp(2)) else null
         val color = Color.parseColor(if (on) "#F2F3F5" else "#8A8F99")
         tab.setTextColor(color)
         tab.compoundDrawables[1]?.setTint(color)
-        tab.setPadding(0, dp(6), 0, dp(4))   // setting a background resets the padding
+        tab.setPadding(dp(8), 0, dp(6), 0)   // setting a background resets the padding
     }
 
     init {
@@ -613,7 +539,6 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
 
     private fun updateChrome() {
         val web = webs[key()]
-        backButton.alpha = if (web?.canGoBack() == true) 1f else 0.35f
         lock.visibility = if (web?.url?.startsWith("https://") != false) View.VISIBLE else View.GONE
         tabButton.text = tabs.size.toString()
     }
@@ -627,7 +552,7 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
             t.contains('.') && !t.contains(' ') -> "https://$t"
             else -> "https://www.google.com/search?q=" + Uri.encode(t)
         }
-        hideFloatingBar()
+        hideKeyboard()
         show(if (current in tabs) current else "Web")
         webs[key()]?.loadUrl(url)
     }
@@ -643,24 +568,12 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
                 w.setFindListener { active, total, _ ->
                     if (w === webs[key()]) findCount.text = if (total == 0) "0/0" else "${active + 1}/$total"
                 }
-                w.setOnTouchListener { _, ev ->
-                    if (ev.action == MotionEvent.ACTION_DOWN) {
-                        lastTouchX = ev.x
-                        lastTouchY = ev.y
-                    }
-                    false
-                }
                 w.setOnLongClickListener {
                     val hit = w.hitTestResult
                     val link = hit.extra
                     when {
                         hit.type == WebView.HitTestResult.SRC_ANCHOR_TYPE && link != null -> { linkSheet(link); true }
-                        hit.type == WebView.HitTestResult.EDIT_TEXT_TYPE -> false
-                        else -> {
-                            w.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                            toggleFloatingBar(lastTouchX, lastTouchY)
-                            true
-                        }
+                        else -> false
                     }
                 }
                 host.addView(w, FrameLayout.LayoutParams(-1, -1))
@@ -726,7 +639,8 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
     fun flush() = webs.values.forEach { LoginWebView.flush(it) }
 
     fun hide() {
-        hideFloatingBar()
+        hideKeyboard()
+        popup?.dismiss()
         flush()
         view.visibility = View.GONE
         onHide()
@@ -745,16 +659,19 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
         if (text.isEmpty()) { webs[key()]?.clearMatches(); findCount.text = "" } else webs[key()]?.findAllAsync(text)
     }
     private fun openFind() {
+        toolbar.visibility = View.GONE
         findBar.visibility = View.VISIBLE
         findInput.requestFocus()
         a.getSystemService(InputMethodManager::class.java).showSoftInput(findInput, 0)
     }
     fun find(text: String) {
+        toolbar.visibility = View.GONE
         findBar.visibility = View.VISIBLE
         if (findInput.text.toString() == text) search(text) else findInput.setText(text)
     }
     fun findNext() { webs[key()]?.findNext(true) }
     fun clearFind() {
+        toolbar.visibility = View.VISIBLE
         findBar.visibility = View.GONE
         findInput.setText("")
         webs[key()]?.clearMatches()
@@ -814,7 +731,7 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
         }.show()
     }
     fun fixLogin() { webs[key()]?.run { clearCache(true); reload() } }
-    fun openMenu() = menu()
+    fun openMenu() = accountMenu()
     fun addAccount(): Boolean {
         if (!accounts.supported) return false
         accounts.add(); show(); return true
@@ -835,7 +752,6 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
     fun back(): Boolean {
         if (view.visibility != View.VISIBLE) return false
         if (findBar.visibility == View.VISIBLE) { clearFind(); return true }
-        if (floatingBar.visibility == View.VISIBLE) { hideFloatingBar(); return true }
         val w = webs[key()]
         if (w != null && w.canGoBack()) w.goBack() else hide()
         return true

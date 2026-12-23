@@ -830,6 +830,14 @@ When you finish a task, say so in one short sentence. If the user says stop or g
                 saveWidget { it.put("glow", boolVal) }
                 return "Edge glow set to $boolVal."
             }
+            "hometodo", "todocard", "showtodo", "todo" -> {
+                saveWidget { it.put("homeTodo", boolVal) }
+                return if (boolVal) "To-do is now shown on Home." else "To-do is now hidden."
+            }
+            "homestats", "statusbar", "showstatusbar", "devicestats" -> {
+                saveWidget { it.put("homeStats", boolVal) }
+                return if (boolVal) "Status bar is now shown on Home." else "Status bar is now hidden."
+            }
             "musiccard", "showmusic", "music" -> {
                 saveWidget { it.put("music", boolVal) }
                 return "Music card set to $boolVal."
@@ -1115,7 +1123,7 @@ When you finish a task, say so in one short sentence. If the user says stop or g
                 required = listOf("mode")),
             decl("tarx_settings", "Reads or changes ANY Tarx app, overlay, timer, transcription, corner, orb size, blackout, music card, or voice setting immediately. ALWAYS use this whenever the user asks to change any Tarx visual, color, text, corner, orb, blackout, or behavior setting.",
                 "action" to "'list', 'get', or 'set'.",
-                "key" to "Setting key: accent, timerColor, timerLabelColor, timerSize, captionColor (transcription text color), overlayBg, overlayOpacity, overlayText (transcription text size), overlayRadius (corners: round/pixel/0-34), overlayWidth, overlayOrb (orb size: small/medium/large/bigger/smaller/44-100), overlayOutline, blackoutTheme ('white' or 'black'), blackoutDim, blackoutOrb, edgeGlow, musicCard, musicOpacity, musicRadius, musicPulse, resetOverlay, resetWidgets, liveEngine, localOffline, localSpeak, voiceOutput, silenceSec, tarxFirst, autoReadScreen, askBeforeSend, autoSaveTasks, autoPinPay, confirmRisky, turboSteps, floatingButton, wakeEnabled, wakeEngine, wakeSensitivity, owwThreshold, volumeDoubleDown, volumeUpDown, externalTriggers, searchBrowser, model, liveModel.",
+                "key" to "Setting key: homeTodo and homeStats (true/false: show the to-do card / device status bar on Home; both hidden unless the user asks to see them), accent, timerColor, timerLabelColor, timerSize, captionColor (transcription text color), overlayBg, overlayOpacity, overlayText (transcription text size), overlayRadius (corners: round/pixel/0-34), overlayWidth, overlayOrb (orb size: small/medium/large/bigger/smaller/44-100), overlayOutline, blackoutTheme ('white' or 'black'), blackoutDim, blackoutOrb, edgeGlow, musicCard, musicOpacity, musicRadius, musicPulse, resetOverlay, resetWidgets, liveEngine, localOffline, localSpeak, voiceOutput, silenceSec, tarxFirst, autoReadScreen, askBeforeSend, autoSaveTasks, autoPinPay, confirmRisky, turboSteps, floatingButton, wakeEnabled, wakeEngine, wakeSensitivity, owwThreshold, volumeDoubleDown, volumeUpDown, externalTriggers, searchBrowser, model, liveModel.",
                 "value" to "New value: color name or #RRGGBB (e.g. 'cyan', 'white', 'red'), 'white'/'black', 'round'/'pixel', 'bigger'/'smaller', number/percent (e.g. '80', '18'), or 'true'/'false'.",
                 required = listOf("action")),            decl("task_start", "Call at the start of every new task so every step that works is remembered, even after the session ends.",
                 "goal" to "What the user wants, in a few words", "contact" to "Who the task is for, if anyone (for example the person being messaged)", required = listOf("goal")),

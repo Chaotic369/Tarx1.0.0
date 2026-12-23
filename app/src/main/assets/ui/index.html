@@ -1606,8 +1606,11 @@ function renderSetup(){
   const h=need.length||key?'<div class="card"><h3>Finish setup</h3>'+need.slice(0,1).map(x=>'<button class="btn" data-a="perm" data-id="'+x.id+'">Allow '+esc(x.title)+'</button>').join('')+(key&&!need.length?'<button class="btn" data-a="setupKey">Add your API key</button><button class="chip" data-a="getKey">Get a free API key</button>':'')+'</div>':'';
   if(el.innerHTML!==h)el.innerHTML=h;
 }
+function homeCardOn(k){try{return JSON.parse(S.prefs.widgets||'{}')[k]===true}catch(e){return false}}
 function renderHome(){
   renderSetup();
+  if(window.__renderTodos)window.__renderTodos();
+  if(window.__loadSys)window.__loadSys();
   const a=S.asst||{log:[]};
   if($('orb'))$('orb').classList.toggle('live',!!(a.listening||S.live));
   if($('wv'))$('wv').style.visibility=(a.listening||S.live)?'visible':'hidden';
@@ -2865,6 +2868,8 @@ try{native('liveChat').then(v=>{S.lchat=v||[];renderChat()}).catch(()=>{})}catch
   }
   function renderTodos(){
     const box=$('todoBox');if(!box)return;
+    if(!homeCardOn('homeTodo')){box.innerHTML='';box.style.display='none';return}
+    box.style.display='flex';
     const lists=TD.lists&&TD.lists.length?TD.lists:DEF_TODO.lists;
     if(tdTab!=='all'&&!lists.some(l=>l.id===tdTab))tdTab='everyday';
     const items=(TD.tasks||[]).filter(t=>tdTab==='all'||t.list===tdTab);
@@ -3065,6 +3070,7 @@ try{native('liveChat').then(v=>{S.lchat=v||[];renderChat()}).catch(()=>{})}catch
   });
   setInterval(()=>{if(HAS&&!document.hidden&&$('home').classList.contains('on'))loadTodos(true)},5000);
   window.__loadTodos=loadTodos;
+  window.__renderTodos=()=>{if(!tdEditTitle)renderTodos()};
   renderTodos();
 })();
 
@@ -3079,6 +3085,8 @@ try{native('liveChat').then(v=>{S.lchat=v||[];renderChat()}).catch(()=>{})}catch
   }
   function renderSys(d){
     const box=$('sysBox');if(!box||!d)return;
+    if(!homeCardOn('homeStats')){box.innerHTML='';box.style.setProperty('display','none','important');return}
+    box.style.removeProperty('display');
     const bat=d.batPct>=0?d.batPct:0;
     const batCls=d.batCharging?' ok':(bat<=20?' warn':(bat<=30?' mid':''));
     const batSub=d.batTempC>0?d.batTempC.toFixed(0)+'°C':'';

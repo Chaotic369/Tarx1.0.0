@@ -188,6 +188,10 @@ object AppVoice {
     }
 
     private fun parse(raw: String): Cmd? {
+        HomeCards.parse(raw)?.let { (k, on) ->
+            val name = if (k == "homeTodo") "To-do" else "Status bar"
+            return Cmd(k, "$name ${if (on) "shown" else "hidden"}.", 0L) { a -> a.live.handleTarxSetting("set", k, on.toString()) }
+        }
         val w0 = raw.lowercase().replace(NOISE, " ").trim().split(SPLIT).filter { it.isNotEmpty() }
         val flip = w0.any { it == "toggle" || it == "flip" }
         val t = w0.dropWhile { it in LEAD }.dropLastWhile { it in TAIL }.map { it.trim('.') }.filter { it.isNotEmpty() && it != "toggle" && it != "flip" }
