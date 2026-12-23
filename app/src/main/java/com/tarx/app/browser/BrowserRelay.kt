@@ -13,7 +13,7 @@ import java.util.concurrent.TimeUnit
  * Blocking, so call it off the main thread. One exchange at a time.
  */
 object BrowserRelay {
-    private const val PART = 2_400       // stays below inline-paste attachment limits
+    private const val PART = 4_200       // stays below inline-paste attachment limits
     private const val POLL = 120L
     private const val SILENCE = 180_000L
     private const val LIMIT = 900_000L
@@ -107,7 +107,7 @@ object BrowserRelay {
             val quiet = when {
                 eof && !busy -> 250L
                 sawBusy -> 800L
-                else -> 2_200L
+                else -> 650L
             }
             if (busy || s.getInt("n") == 0 || now - changed < quiet) continue
             if (!eof && s.getBoolean("more") && continues < 5) {
@@ -149,4 +149,5 @@ object BrowserRelay {
         return result!!.getOrThrow()
     }
 }
+
 

@@ -42,7 +42,7 @@ class DevLoop(private val c: Context, rawRepo: String, private val forceApi: Boo
         private val PROTECTED = Regex("(?i)(CrashGuard\\.kt|SafeRecoveryActivity\\.kt|AndroidManifest\\.xml|build\\.gradle\\.kts|dev-signing|^\\.github/)")
         private val SKIP = setOf("png", "webp", "jpg", "jpeg", "gif", "ico", "ttf", "otf", "onnx", "tflite", "jar", "b64", "jks", "keystore", "task", "bin", "apk", "so", "zip")
         private const val MAX_RAM_FILE = 650_000L
-        private const val AUTO_BUDGET = 1_500
+        private const val AUTO_BUDGET = 4_800
 
         private val DOMAIN_HINTS = listOf(
             listOf("orb", "glow", "ring", "pulse", "shader", "wave") to listOf("OrbView", "orb.js", "index.html"),
@@ -51,7 +51,7 @@ class DevLoop(private val c: Context, rawRepo: String, private val forceApi: Boo
             listOf("voice", "mic", "command", "listen", "speak", "wake", "live") to listOf("DevVoice", "LiveSession", "LocalLive", "Controller", "BrowserVoice"),
             listOf("blackout", "timer", "stopwatch", "clock", "hud", "overlay") to listOf("BlackoutOverlay", "blackout.html", "OverlayManager"),
             listOf("file", "files", "folder", "manager") to listOf("FileManagerOverlay", "files.html"),
-            listOf("ui", "home", "button", "color", "theme", "dark", "layout", "settings", "menu") to listOf("index.html", "MainActivity", "WebBridge")
+            listOf("ui", "home", "button", "color", "theme", "dark", "green", "red", "blue", "bg", "background", "default", "layout", "settings", "menu") to listOf("index.html", "Settings.kt", "MainActivity", "WebBridge")
         )
     }
 
@@ -131,7 +131,7 @@ class DevLoop(private val c: Context, rawRepo: String, private val forceApi: Boo
                 else if (text.length < 120_000 && text.contains(tok, ignoreCase = true)) score += 6
             }
             if (score > 0) Scored(path, score, text) else null
-        }.sortedByDescending { it.score }.take(2)
+        }.sortedByDescending { it.score }.take(3)
 
         if (ranked.isEmpty()) return ""
         val sb = StringBuilder()
@@ -154,7 +154,7 @@ class DevLoop(private val c: Context, rawRepo: String, private val forceApi: Boo
                     val l = lines[i].lowercase()
                     if (tokens.any { l.contains(it) }) {
                         if (hitLines.isEmpty() || i - hitLines.last() > 16) hitLines.add(i)
-                        if (hitLines.size >= 4) break
+                        if (hitLines.size >= 8) break
                     }
                 }
                 if (hitLines.isEmpty()) hitLines.add(0)
@@ -216,7 +216,7 @@ class DevLoop(private val c: Context, rawRepo: String, private val forceApi: Boo
         var next = brief
         var failures = 0
         var idle = 0
-        for (turn in 1..60) {
+        for (turn in 1..8) {
             val reply = ask("TURN $turn\n$next", turn == 1)
             var done: String? = null
             var failedEdit = false
@@ -277,7 +277,7 @@ class DevLoop(private val c: Context, rawRepo: String, private val forceApi: Boo
                     .ifBlank { "No valid command found. Reply with ONLY ONE code block starting with @@BEGIN and ending with @@END_OF_REPLY $turn." }
             }
         }
-        error("Stopped after 60 turns without a finished build.")
+        error("Stopped after 8 turns without a finished build.")
     }
 
     private fun remember(change: String) {
@@ -325,11 +325,11 @@ class DevLoop(private val c: Context, rawRepo: String, private val forceApi: Boo
             val rel = f.relativeTo(root.canonicalFile).invariantSeparatorsPath
             val lines = readTextFast(rel, f).replace("\r\n", "\n").split('\n')
             val from = (range?.groupValues?.get(1)?.toInt() ?: 1).coerceAtLeast(1)
-            val to = minOf(range?.groupValues?.get(2)?.toInt() ?: lines.size, from + 499, lines.size)
+            val to = minOf(range?.groupValues?.get(2)?.toInt() ?: lines.size, from + 119, lines.size)
             val text = StringBuilder("(${lines.size} lines total)\n")
             for (n in from..to) {
                 val line = "$n| ${lines[n - 1]}\n"
-                if (n > from && text.length + line.length > 36_000) { text.append("(STOPPED before line $n: READ from $n for the rest)\n"); break }
+                if (n > from && text.length + line.length > 5_500) { text.append("(STOPPED before line $n: READ from $n for the rest)\n"); break }
                 text.append(line)
             }
             safe(text.toString())
@@ -559,4 +559,5 @@ class DevLoop(private val c: Context, rawRepo: String, private val forceApi: Boo
         }
     }
 }
+
 
