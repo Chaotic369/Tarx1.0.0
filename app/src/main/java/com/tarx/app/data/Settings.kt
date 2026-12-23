@@ -70,7 +70,7 @@ data class Prefs(
     val owwThreshold: Float = 0.5f,
     /** Live-mode overlay look (Settings > Overlay). */
     val overlayOpacity: Int = 96,
-    val overlayBg: String = "#000000",
+    val overlayBg: String = "#061A10",
     val overlayText: Float = 14.5f,
     val overlayRadius: Int = 20,
     val overlayOrb: Int = 60,
@@ -169,7 +169,7 @@ class SettingsRepo(private val ctx: Context) {
             p[K.volDD] ?: true, p[K.volUD] ?: false, p[K.float] ?: false, p[K.confirm] ?: true,
             p[K.gKey] != null, p[K.pKey] != null, p[K.wakeModel] ?: "", p[K.ext] ?: false, p[K.liveModel] ?: DEFAULT_LIVE_MODEL,
             p[K.wakeEngine] ?: "porcupine", p[K.owwThr] ?: 0.5f,
-            p[K.oOpacity] ?: 96, darkBg(p[K.oBg] ?: "#000000"), p[K.oText] ?: 14.5f, p[K.oRadius] ?: 20, p[K.oOrb] ?: 60, p[K.oOutline] ?: false, p[K.voiceOut] ?: "speaker", p[K.autoSave] ?: true, p[K.accent] ?: "#18181B", p[K.oWidth] ?: 180,
+            p[K.oOpacity] ?: 96, darkBg(p[K.oBg] ?: "#061A10"), p[K.oText] ?: 14.5f, p[K.oRadius] ?: 20, p[K.oOrb] ?: 60, p[K.oOutline] ?: false, p[K.voiceOut] ?: "speaker", p[K.autoSave] ?: true, p[K.accent] ?: "#18181B", p[K.oWidth] ?: 180,
             (p[K.liveEngine]?.let { if (it == "system") "local" else it } ?: "cloud"), p[K.localSpeak] ?: true, p[K.localOffline] ?: false, p[K.localTranscribe] ?: false, p[K.askSend] ?: false, p[K.autoRead] ?: true, p[K.searchBrowser] ?: "chrome", p[K.tarxFirst] ?: true, p[K.smartTranscribe] ?: true, p[K.turbo] ?: true,
             ap, p[K.vaultPw] != null, rules, darkWidgets(p[K.widgets] ?: "{}"), p[K.instantModel] ?: "live", "Buddy", (p[K.humourPct] ?: p[K.humour]?.let { com.tarx.app.assistant.Humour.fromLegacy(it) } ?: 25).coerceIn(0, 100))
     }
