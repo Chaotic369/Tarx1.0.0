@@ -66,6 +66,7 @@ object SongPlay {
 
     /** Opens the TLS connection early, so the real search skips the handshake. */
     fun warm() {
+        com.tarx.app.browser.TarxPlayer.warm()
         scope.launch {
             runCatching { http.newCall(Request.Builder().url("https://www.youtube.com/generate_204").build()).execute().close() }
         }
@@ -75,31 +76,14 @@ object SongPlay {
     @Synchronized
     fun prefetch(ctx: Context, said: String) {
         val q = query(said) ?: return
-        if (q.length < 4 || cached(ctx, q) != null) return
+        if (q.length < 3 || cached(ctx, q) != null) return
         lookup(ctx, q)
     }
 
-    /** Call with the final speech result. Plays in Tarx's hidden player unless an app is named or was saved as the default. */
+    /** Call with the final speech result. Songs always play in Tarx's own player, whatever app was named or saved. */
     suspend fun play(ctx: Context, q: String, named: String? = askedPlayer): Boolean {
-        val player = named ?: Defaults.music(ctx)?.takeIf { it != "youtube" }
-        if (player == null) {
-            val id = cached(ctx, q) ?: lookup(ctx, q).await() ?: retry(ctx, q)
-            return com.tarx.app.browser.TarxPlayer.play(ctx, id, q)
-        }
-        val pkg = packages(player).firstOrNull { ctx.packageManager.getLaunchIntentForPackage(it) != null } ?: return false
-        com.tarx.app.browser.TarxPlayer.stop()
-        fun fromSearch() = Intent(android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).setPackage(pkg)
-            .putExtra(android.app.SearchManager.QUERY, q)
-        fun view(url: String) = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)).setPackage(pkg)
-        suspend fun start(vararg tries: Intent) = withContext(Dispatchers.Main) {
-            tries.any { runCatching { ctx.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess }
-        }
-        if (player == "spotify") return start(fromSearch(), view("spotify:search:" + android.net.Uri.encode(q)))
-        // Cache, then the quick lookup, then one slower retry (second source) so a slow network still finds the video.
-        val id = cached(ctx, q) ?: lookup(ctx, q).await() ?: retry(ctx, q)
-        val host = if (player == "ytmusic") "https://music.youtube.com" else "https://www.youtube.com"
-        val page = view(if (id != null) "$host/watch?v=$id" else "$host/results?search_query=" + android.net.Uri.encode(q))
-        return if (id != null || player == "brave" || player == "chrome") start(page, fromSearch()) else start(fromSearch(), page)
+        val id = cached(ctx, q) ?: lookup(ctx, q).await()
+        return com.tarx.app.browser.TarxPlayer.play(ctx, id, q)
     }
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("song_ids_v3", Context.MODE_PRIVATE)
@@ -109,9 +93,24 @@ object SongPlay {
     private fun lookup(ctx: Context, q: String): Deferred<String?> {
         pending?.let { if (pendingKey == q && !(it.isCompleted && cached(ctx, q) == null)) return it }
         pendingKey = q
-        return scope.async {
-            runCatching { search(q) }.getOrNull()?.also { prefs(ctx).edit().putString(q, it).apply() }
-        }.also { pending = it }
+        return race(ctx, q).also { pending = it }
+    }
+
+    /** The search API first; the results page joins after 1.2 s if there is still no id. First answer wins. */
+    private fun race(ctx: Context, q: String): Deferred<String?> {
+        val out = CompletableDeferred<String?>()
+        val left = java.util.concurrent.atomic.AtomicInteger(2)
+        fun source(wait: Long, find: () -> String?) = scope.launch {
+            delay(wait)
+            if (!out.isCompleted) runCatching(find).getOrNull()?.let {
+                prefs(ctx).edit().putString(q, it).apply()
+                out.complete(it)
+            }
+            if (left.decrementAndGet() == 0) out.complete(null)
+        }
+        source(0L) { search(q, slow) }
+        source(1_200L) { searchHtml(q) }
+        return out
     }
 
     private val slow = http.newBuilder().callTimeout(5, TimeUnit.SECONDS).build()
@@ -138,11 +137,6 @@ object SongPlay {
         return Regex("\"videoRenderer\":\\{\"videoId\":\"([\\w-]{11})\"").find(html)?.groupValues?.get(1)
     }
 
-    private suspend fun retry(ctx: Context, q: String): String? = withContext(Dispatchers.IO) {
-        (runCatching { search(q, slow) }.getOrNull() ?: runCatching { searchHtml(q) }.getOrNull())
-            ?.also { prefs(ctx).edit().putString(q, it).apply() }
-    }
-
     /** Best of the first 12 videos: whole-word matches, official uploads and YouTube's own order. */
     private fun best(q: String, root: JSONObject): String? {
         val found = mutableListOf<JSONObject>()
@@ -160,12 +154,13 @@ object SongPlay {
         val words = q.lowercase().split(split).filter { it.length > 1 }
         val asked = words.toSet()
         val many = listOf("jukebox", "mashup", "nonstop", "playlist", "collection", "teaser", "trailer", "lofi", "instrumental")
-        return found.withIndex().maxByOrNull { (rank, v) ->
+        return found.withIndex().maxByOrNull { (rank, v): IndexedValue<JSONObject> ->
             val title = text(v, "title").lowercase()
             val channel = text(v, "ownerText").lowercase()
             val titleWords = title.split(split).toSet()
             val channelWords = channel.split(split).toSet()
-            var score = words.sumOf { w -> if (w in titleWords) 12 else if (w in channelWords) 8 else if (w in title) 4 else 0 }
+            var score = 0
+            for (w in words) score += if (w in titleWords) 12 else if (w in channelWords) 8 else if (w in title) 4 else 0
             if (words.size > 1 && title.contains(words.joinToString(" "))) score += 10
             if (channel.endsWith("- topic") || "vevo" in channel || "official" in title || "official" in channel) score += 5
             score -= (JUNK + many).count { it in titleWords && it !in asked } * 10

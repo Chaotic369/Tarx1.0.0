@@ -34,7 +34,7 @@ class TarxApp : Application() {
             previous?.uncaughtException(t, e)
         }
         runCatching { com.tarx.app.assistant.Perf.init(this); com.tarx.app.assistant.Perf.log("app.start") }
-        runCatching { com.tarx.app.executor.FileTools.warm(this) }   // background file index: every file search after this is instant
+        android.os.Handler(mainLooper).postDelayed({ runCatching { com.tarx.app.executor.FileTools.warm(this) } }, 3_000L)   // after the first screen is up; background file index: every file search after this is instant
         runCatching { com.tarx.app.assistant.MicFx.init(this) }   // saved noise / echo cleaning level
         runCatching { com.tarx.app.data.SpeedLog.attachFile(java.io.File(filesDir, "speed_log.jsonl")) }   // F18
         com.tarx.app.executor.ScreenRules.provider = { settings.userRulesCache }
@@ -75,6 +75,7 @@ class TarxApp : Application() {
             val cloud = runCatching { settings.prefsNow().liveEngine != "local" }.getOrDefault(true)
             runCatching { if (cloud && !settings.geminiKey().isNullOrBlank()) gemini.preconnect() }
             runCatching { if (cloud && !settings.geminiKey().isNullOrBlank()) com.tarx.app.assistant.LiveWarm.warm() }   // voice socket handshake done before the first "Hey Tarx"
+            delay(3_000L)   // heavy, and not needed for the first screen
             runCatching { com.tarx.app.executor.ScreenOcr.warm() }
         }   // everything the first command would otherwise build, built now, off the main thread
     }

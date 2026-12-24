@@ -100,7 +100,7 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
                 val ask = Defaults.question(app, song, named)
                 if (ask != null) { why = ask; live.addEntry("tarx", ask); false }
                 else SongPlay.play(app, song, named).also { ok ->
-                    if (ok) { lastPkg = SongPlay.packages(named ?: pd).first(); lastPkgAt = System.currentTimeMillis() }
+                    if (ok) { lastPkg = app.packageName; lastPkgAt = System.currentTimeMillis() }
                     else why = "The music app could not be opened."
                 }
             }

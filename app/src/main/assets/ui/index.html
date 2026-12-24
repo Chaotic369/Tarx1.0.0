@@ -622,6 +622,9 @@ html[data-theme=dark] #nvfab{color:#fff;background:radial-gradient(circle at 32%
 /* Position knobs: bigger --orb-down moves the home orb lower, bigger --nav-up lifts the bottom bar. */
 :root{--orb-down:0px;--nav-up:0px}
 
+/* Accent glow and Flow waves draw on #acglow, which the theme rules above hide. */
+html[data-theme=dark] #ph.softglow #acglow,html[data-theme=dark] #ph.waves #acglow{display:block!important}
+
 /* Self patch: put new UI overrides here, at the end. Use the colour tokens (var(--sf), var(--tx), var(--ac)) so both themes work. */
 
 /* ---------- liquid glass over accent aurora ---------- */
@@ -718,7 +721,7 @@ html body #set :is(#_a#_b,.accv,.cpb){background:var(--sf2)!important}
 html[data-theme=light] #nvfab:not(.live){border:1px solid var(--line)!important}
 html[data-theme=dark] #nvfab:not(.live){border:0!important;background:var(--sf);color:var(--ac)}
 #nvfab svg.i{filter:none}
-#nvfab.live,html[data-theme=dark] #nvfab.live,html[data-theme=light] #nvfab.live{background:var(--bad)!important;color:#fff!important;border:0!important;box-shadow:none!important;animation:none}
+#nvfab.live,html[data-theme=dark] #nvfab.live,html[data-theme=light] #nvfab.live{background:var(--ac-solid)!important;color:var(--ac-solid-fg)!important;border:0!important;box-shadow:0 0 0 5px color-mix(in srgb,var(--ac) 28%,transparent)!important;animation:none}
 </style>
 </head><body>
 <div id="ph" data-tab="home">

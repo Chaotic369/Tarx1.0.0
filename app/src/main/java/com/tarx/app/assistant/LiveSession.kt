@@ -3165,7 +3165,7 @@ When you finish a task, say so in one short sentence. If the user says stop or g
         songUntil = System.currentTimeMillis() + SUPPRESS_MS
         SongPlay.prefetch(app, said)
         songJob = scope.launch {
-            delay(600)
+            delay(250)   // long enough for the rest of the song name to arrive
             if (!active.value) return@launch
             armSuppress(); clearPlayback(); muteTurn = true
             songUntil = System.currentTimeMillis() + SUPPRESS_MS

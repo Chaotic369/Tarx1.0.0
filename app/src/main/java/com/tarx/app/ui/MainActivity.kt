@@ -121,12 +121,13 @@ class MainActivity : ComponentActivity() {
             v.setPadding(b.left, b.top, b.right, b.bottom); WindowInsetsCompat.CONSUMED
         }
         com.tarx.app.dev.HotSync.onAppStart(this)
+        com.tarx.app.StandbyService.start(this)
         loadUi()
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (workspace.back()) return
                 web.evaluateJavascript("(window.__back&&window.__back())===true") { r ->
-                    if (r != "true") { isEnabled = false; onBackPressedDispatcher.onBackPressed(); isEnabled = true }
+                    if (r != "true") moveTaskToBack(true)   // sleep, do not close
                 }
             }
         })
@@ -170,7 +171,9 @@ class MainActivity : ComponentActivity() {
     private fun hideBars() {
         val c = WindowCompat.getInsetsController(window, window.decorView)
         c.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        c.show(WindowInsetsCompat.Type.statusBars()); c.hide(WindowInsetsCompat.Type.navigationBars())
+        // Full-screen browser keeps both bars hidden; everywhere else the UI sits between them.
+        if (::workspace.isInitialized && workspace.mode == "full") return
+        c.show(WindowInsetsCompat.Type.systemBars())
     }
     override fun onWindowFocusChanged(hasFocus: Boolean) { super.onWindowFocusChanged(hasFocus); if (hasFocus) hideBars() }
     override fun onResume() { super.onResume(); hideBars(); if (::bridge.isInitialized) bridge.emit("resume", JsonNull) }

@@ -615,12 +615,12 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
     }
 
     // The player page must never learn that Tarx went to the background, or it stops the video.
-    private fun newWeb(): WebView = if (slot != "player") WebView(a) else object : WebView(a) {
+    private fun newWeb(): WebView = (if (slot != "player") WebView(a) else object : WebView(a) {
         override fun onWindowVisibilityChanged(visibility: Int) = super.onWindowVisibilityChanged(View.VISIBLE)
     }.also {
         it.settings.mediaPlaybackRequiresUserGesture = false
         it.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
-    }
+    }).also { AdBlock.install(it) }
 
     fun js(code: String, done: (String) -> Unit) {
         val w = webs[key()] ?: return done("")

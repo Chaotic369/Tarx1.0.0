@@ -50,6 +50,16 @@ object TarxPlayer {
         suspendCancellableCoroutine<String> { c -> pane.js(code) { if (c.isActive) c.resume(it) } }
     }.orEmpty()
 
+    /** Loads YouTube in the hidden pane ahead of time, so the first song reuses its cached scripts. */
+    fun warm() {
+        main.post {
+            val pane = BrowserVoice.space?.player ?: return@post
+            if (active || (pane.url.isNotEmpty() && pane.url != "about:blank")) return@post
+            pane.show("Web")
+            pane.go("https://m.youtube.com")
+        }
+    }
+
     /** Plays the video [id], or the first result for [query]. True once sound is really running. */
     suspend fun play(ctx: Context, id: String?, query: String): Boolean = withContext(Dispatchers.Main) {
         val s = space(ctx) ?: return@withContext false
@@ -61,13 +71,16 @@ object TarxPlayer {
         pane.show("Web")
         pane.go(if (id != null) "https://m.youtube.com/watch?v=$id" else "https://m.youtube.com/results?search_query=" + Uri.encode(query))
         var waited = 0
-        while (pane.url == before && waited < 2_000) { delay(100); waited += 100 }
-        delay(400)   // the previous song must not be taken for the new one
-        repeat(60) {
+        // With a new video id the check below already rejects the old song, so only searches and replays wait.
+        if (id == null || before.toString().contains(id)) {
+            while (pane.url == before && waited < 2_000) { delay(100); waited += 100 }
+            delay(400)   // the previous song must not be taken for the new one
+        }
+        repeat(150) {
             // with a known id, only that video counts, so the old song is never taken for the new one
             val here = id == null || js(pane, "location.href").contains(id)
             if (here && js(pane, START).contains("playing")) return@withContext true
-            delay(250)
+            delay(100)
         }
         false
     }
