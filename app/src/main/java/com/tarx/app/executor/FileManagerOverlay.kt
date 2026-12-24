@@ -197,7 +197,7 @@ object FileManagerOverlay {
     /** Background, radius, outline and accent come from the user's Overlay settings, so the sheet matches the rest of Tarx. */
     private fun look(c: Context): JSONObject {
         val p = TarxApp.get(c).latestPrefs
-        return JSONObject().put("bg", p.overlayBg).put("accent", p.accent).put("radius", p.overlayRadius).put("opacity", p.overlayOpacity)
+        return JSONObject().put("bg", com.tarx.app.data.ThemeMode.surface(c, p.overlayBg)).put("accent", p.accent).put("radius", p.overlayRadius).put("opacity", p.overlayOpacity)
             .put("outline", p.overlayOutline).put("text", p.overlayText.toDouble())
     }
 

@@ -78,5 +78,11 @@ class TarxApp : Application() {
             runCatching { com.tarx.app.executor.ScreenOcr.warm() }
         }   // everything the first command would otherwise build, built now, off the main thread
     }
+    private var lastNight = 0
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        val night = newConfig.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK
+        if (night != lastNight) { lastNight = night; if (ThemeMode.get(this) == ThemeMode.SYSTEM) overlay.themeChanged() }
+    }
     companion object { fun get(c: Context) = c.applicationContext as TarxApp }
 }

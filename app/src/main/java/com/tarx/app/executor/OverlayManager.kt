@@ -239,7 +239,7 @@ class OverlayManager(private val ctx: Context) {
     private data class TimerFace(val label: String, val clock: String, val paused: Boolean, val done: Boolean)
 
     @Volatile private var accentLight = Color.parseColor("#64748B")
-    @Volatile private var liveAccent = Color.parseColor("#18181B")
+    @Volatile private var liveAccent = Color.parseColor("#6C72F5")
     @Volatile private var lastAccentHex = ""
 
     private val idleToTimer = Runnable { liveTalking = false; syncSlot() }
@@ -307,13 +307,27 @@ class OverlayManager(private val ctx: Context) {
             .withEndAction { runCatching { wm()?.removeView(v) } }.start()
     }
 
-    private fun isDarkThemeNow(): Boolean = true
+    private fun isDarkThemeNow(): Boolean = com.tarx.app.data.ThemeMode.isDark(ctx)
+
+    /** Repaints whatever is on screen after the theme setting changes. */
+    fun themeChanged() = main.post {
+        applyPrefs(TarxApp.get(ctx).latestPrefs)
+        LiveStatus.text.value.takeIf { it.isNotBlank() && card != null }?.let { drawLive(it) }   // speaker label colour
+        if (floatBtn != null) showFloatingButton(true)
+        if (pill != null) { pillAccent = ""; showPill(pillText) }
+        recorderArgs?.let { (stop, count) -> if (bubble != null) showRecorder(stop, count) }
+        closeTypeBox()
+    }
+
+    private var pillText: String? = null
+    private var recorderArgs: Pair<() -> Unit, () -> String>? = null
 
     /**
      * Pass null to hide. Shows what Tarx is doing and a Stop control that aborts the running action immediately.
      * While the pill is up, a new status only changes its text, so it does not flash in again on every step.
      */
     fun showPill(text: String?) = main.post {
+        pillText = text
         if (text == null || !canDraw()) { val prev = pill; pill = null; fadeRemove(prev); return@post }
         val running = text.startsWith("Running: ")
         val title = if (running) text.removePrefix("Running: ") else text.removeSuffix("…")
@@ -322,15 +336,16 @@ class OverlayManager(private val ctx: Context) {
         if (pill != null && hex == pillAccent) { fillPill(title, state, text); return@post }
         pill?.let { it.animate().cancel(); runCatching { wm()?.removeView(it) } }; pill = null
         pillAccent = hex
-        val accent = runCatching { Color.parseColor(hex) }.getOrDefault(Color.parseColor("#18181B"))
+        val accent = runCatching { Color.parseColor(hex) }.getOrDefault(Color.parseColor("#6C72F5"))
         val c = svc ?: ctx
-        val orb = OrbView(c).apply { this.accent = accent; liveActive = true; onLight = false }
+        val dark = isDarkThemeNow()
+        val orb = OrbView(c).apply { this.accent = accent; liveActive = true; onLight = !dark }
         val titleView = TextView(c).apply {
-            setTextColor(Color.parseColor("#F4F6FB")); textSize = 12f; typeface = uiFont(c, true)
+            setTextColor(Color.parseColor(if (dark) "#F4F6FB" else "#121624")); textSize = 12f; typeface = uiFont(c, true)
             maxLines = 1; ellipsize = TextUtils.TruncateAt.END; maxWidth = dp(160); includeFontPadding = false
         }
         val stateView = TextView(c).apply {
-            setTextColor(Color.parseColor("#9AA3B5")); textSize = 9.5f; typeface = uiFont(c, false)
+            setTextColor(Color.parseColor(if (dark) "#9AA3B5" else "#5A6278")); textSize = 9.5f; typeface = uiFont(c, false)
             maxLines = 1; includeFontPadding = false; setPadding(0, 0, 0, dp(1))
         }
         val labels = LinearLayout(c).apply {
@@ -343,6 +358,7 @@ class OverlayManager(private val ctx: Context) {
                 background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0x33EF4444) }
                 addView(SvgIconView(c, "M8,6.5 H16 A1.5,1.5 0 0 1 17.5,8 V16 A1.5,1.5 0 0 1 16,17.5 H8 A1.5,1.5 0 0 1 6.5,16 V8 A1.5,1.5 0 0 1 8,6.5 Z", filled = true),
                     FrameLayout.LayoutParams(dp(11), dp(11), Gravity.CENTER))
+                if (!dark) (getChildAt(0) as SvgIconView).setColor(Color.parseColor("#C92443"))
             }
             addView(dot, FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER))
             setOnClickListener { TarxApp.get(ctx).controller.stop() }
@@ -351,13 +367,14 @@ class OverlayManager(private val ctx: Context) {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             clipChildren = false; clipToPadding = false
             background = GradientDrawable().apply {
-                cornerRadius = dp(999).toFloat(); setColor(0xFF101010.toInt()); setStroke(dp(1), 0x17FFFFFF)
+                cornerRadius = dp(999).toFloat(); setColor(if (dark) 0xFF131722.toInt() else 0xFFFFFFFF.toInt()); setStroke(dp(1), if (dark) 0x1FFFFFFF else 0x1F121624)
             }
             setPadding(dp(8), dp(1), dp(1), dp(1))
             addView(orb, LinearLayout.LayoutParams(dp(18), dp(18)))
             addView(labels, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(7); marginEnd = dp(2) })
             addView(stop, LinearLayout.LayoutParams(dp(30), dp(30)))
         }
+        if (!dark) applyShadow(row, 9)
         pillTitle = titleView; pillState = stateView; pillOrb = orb
         fillPill(title, state, text)
         val wrap = shadowWrap(row)
@@ -389,6 +406,7 @@ class OverlayManager(private val ctx: Context) {
     fun showRecorder(onStop: () -> Unit, countText: () -> String) = main.post {
         bubble?.let { it.animate().cancel(); runCatching { wm()?.removeView(it) } }; bubble = null; bubbleText = null
         if (!canDraw()) return@post
+        recorderArgs = onStop to countText
         val dark = isDarkThemeNow()
         val tv = chip("● ${countText()} · Tap to stop", bg = if (dark) Color.BLACK else Color.WHITE, fg = if (dark) Color.parseColor("#F2F4F8") else Color.parseColor("#111827")).apply {
             if (!dark) applyShadow(this, 9)
@@ -416,7 +434,7 @@ class OverlayManager(private val ctx: Context) {
         }
     }
     fun updateRecorder(text: String) = main.post { bubbleText?.text = "● $text · Tap to stop" }
-    fun hideRecorder() = main.post { val prev = bubble; bubble = null; bubbleText = null; fadeRemove(prev) }
+    fun hideRecorder() = main.post { recorderArgs = null; val prev = bubble; bubble = null; bubbleText = null; fadeRemove(prev) }
 
     /** Persistent floating mic button trigger. */
     fun showFloatingButton(on: Boolean) = main.post {
@@ -722,7 +740,7 @@ class OverlayManager(private val ctx: Context) {
         }
 
         fun applyLook(style: OverlayStyle, look: WidgetLook) {
-            val base = runCatching { Color.parseColor(style.bg) }.getOrDefault(Color.WHITE)
+            val base = Color.parseColor(com.tarx.app.data.ThemeMode.surface(ctx, style.bg))
             val baseLum = ColorUtils.calculateLuminance(base)
             val isLight = baseLum > 0.35
             isLightSurface = isLight
@@ -946,8 +964,10 @@ class OverlayManager(private val ctx: Context) {
         closeTypeBox()
         val c = svc ?: ctx
         val glow = glowColorFor(liveAccent)
+        val dark = isDarkThemeNow()
+        val ink = Color.parseColor(if (dark) "#F4F6FB" else "#121624")
         val input = EditText(c).apply {
-            hint = "Ask Tarx anything…"; setTextColor(Color.WHITE); setHintTextColor(0x99FFFFFF.toInt())
+            hint = "Ask Tarx anything…"; setTextColor(ink); setHintTextColor(ColorUtils.setAlphaComponent(ink, 0x99))
             textSize = 15f; typeface = uiFont(c, false); maxLines = 4; background = null
             setPadding(dp(6), dp(10), dp(6), dp(10))
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_MULTI_LINE
@@ -960,22 +980,23 @@ class OverlayManager(private val ctx: Context) {
             if (t.isNotEmpty()) TarxApp.get(ctx).live.sendText(t)
         }
         input.setOnEditorActionListener { _, id, _ -> if (id == EditorInfo.IME_ACTION_SEND) { send(); true } else false }
-        fun iconButton(path: String, desc: String, fill: Int, onClick: () -> Unit) = FrameLayout(c).apply {
+        fun iconButton(path: String, desc: String, fill: Int, tint: Int, onClick: () -> Unit) = FrameLayout(c).apply {
             contentDescription = desc; isClickable = true
             addView(View(c).apply { background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(fill) } },
                 FrameLayout.LayoutParams(dp(36), dp(36), Gravity.CENTER))
-            addView(SvgIconView(c, path), FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER))
+            addView(SvgIconView(c, path).apply { setColor(tint) }, FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER))
             setOnClickListener { onClick() }
         }
         val row = LinearLayout(c).apply {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(4), dp(4), dp(4), dp(4))
             background = GradientDrawable().apply {
-                cornerRadius = dp(28).toFloat(); setColor(0xF5141519.toInt())
+                cornerRadius = dp(28).toFloat(); setColor(if (dark) 0xF5131722.toInt() else 0xFAFFFFFF.toInt())
+                setStroke(dp(1), if (dark) 0x1FFFFFFF else 0x1F121624)
             }
-            addView(iconButton("M6 6L18 18 M18 6L6 18", "Close", 0x1FFFFFFF) { closeTypeBox() }, LinearLayout.LayoutParams(dp(44), dp(44)))
+            addView(iconButton("M6 6L18 18 M18 6L6 18", "Close", ColorUtils.setAlphaComponent(ink, 0x1F), ink) { closeTypeBox() }, LinearLayout.LayoutParams(dp(44), dp(44)))
             addView(input, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            addView(iconButton("M12 19V5 M6 11L12 5L18 11", "Send", glow) { send() }, LinearLayout.LayoutParams(dp(44), dp(44)))
+            addView(iconButton("M12 19V5 M6 11L12 5L18 11", "Send", glow, if (ColorUtils.calculateLuminance(glow) > 0.5) Color.parseColor("#121624") else Color.WHITE) { send() }, LinearLayout.LayoutParams(dp(44), dp(44)))
         }
         // As wide as the opened card, never wider than the screen, and high enough to stay clear of the keyboard.
         val dm = ctx.resources.displayMetrics
@@ -1037,7 +1058,7 @@ class OverlayManager(private val ctx: Context) {
         removeLiveNow()
         if (!canDraw()) return
         val prefs = TarxApp.get(ctx).latestPrefs
-        val acc = runCatching { Color.parseColor(prefs.accent) }.getOrDefault(Color.parseColor("#18181B"))
+        val acc = runCatching { Color.parseColor(prefs.accent) }.getOrDefault(Color.parseColor("#6C72F5"))
         accentLight = ColorUtils.blendARGB(acc, Color.WHITE, 0.25f); liveAccent = acc; lastAccentHex = prefs.accent
         val v = LiveCard(svc ?: ctx, onEnd, timerOnly)
         v.orb.accent = acc
@@ -1205,9 +1226,16 @@ class OverlayManager(private val ctx: Context) {
         // Two lines at most, so keep the newest words.
         if (line.length > 56) line = "…" + line.takeLast(56).substringAfter(' ')
         val who = if (you) 1 else if (tarx) 2 else 0
-        // Your words are dimmed, Tarx's are bright: no name labels needed.
-        tv.alpha = if (you) 0.62f else 1f
-        tv.text = line
+        // A small coloured name says who is speaking; your own words are slightly softer.
+        tv.alpha = if (you) 0.82f else 1f
+        tv.maxLines = if (who == 0) 2 else 3
+        tv.text = if (who == 0) line else SpannableString((if (you) "YOU" else "TARX") + "\n" + line).apply {
+            val end = if (you) 3 else 4
+            val tag = if (you) Color.parseColor(if (c.isLightSurface) "#08727E" else "#45CFDB") else if (c.isLightSurface) liveAccent else accentLight
+            setSpan(ForegroundColorSpan(tag), 0, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            setSpan(android.text.style.RelativeSizeSpan(0.72f), 0, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            setSpan(android.text.style.StyleSpan(Typeface.BOLD), 0, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
         val quiet = listOf("Listening", "Connecting", "Live ·", "Local ·").any { text.startsWith(it) }
         val step = listOf("▶", "⚡", "✓").any { text.startsWith(it) }   // progress marks leave the shape as it is
         if (lastLiveMode != ORB_SPEAKING && (you || quiet)) { main.removeCallbacks(collapsePill); c.setReply(false) }

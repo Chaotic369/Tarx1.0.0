@@ -191,15 +191,16 @@ object CoachMode {
         removeCard()
         val d = s.resources.displayMetrics.density
         fun px(v: Int) = (v * d).toInt()
+        val dark = com.tarx.app.data.ThemeMode.isDark(s)
         fun button(label: String, onTap: () -> Unit) = TextView(s).apply {
-            text = label; textSize = 13f; setTextColor(Color.parseColor("#A1A1AA"))
+            text = label; textSize = 13f; setTextColor(Color.parseColor(if (dark) "#A7AFC2" else "#4E566B"))
             setPadding(px(2), px(12), px(10), px(4)); setOnClickListener { onTap() }
         }
         val box = LinearLayout(s).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(px(18), px(16), px(18), px(12))
-            background = GradientDrawable().apply { setColor(Color.parseColor("#F018181B")); cornerRadius = 22 * d }
-            addView(TextView(s).apply { text = line; textSize = 15.5f; setTextColor(Color.WHITE) })
+            background = GradientDrawable().apply { setColor(Color.parseColor(if (dark) "#F5131722" else "#FAFFFFFF")); cornerRadius = 22 * d; setStroke(px(1), if (dark) 0x1FFFFFFF else 0x1F121624) }
+            addView(TextView(s).apply { text = line; textSize = 15.5f; setTextColor(Color.parseColor(if (dark) "#F4F6FB" else "#121624")) })
             addView(LinearLayout(s).apply {
                 addView(button("Reply") {
                     cancel()

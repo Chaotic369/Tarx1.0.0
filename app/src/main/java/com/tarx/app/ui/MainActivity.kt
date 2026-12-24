@@ -68,9 +68,10 @@ class MainActivity : ComponentActivity() {
     }
 
     val customUi: File get() = File(getExternalFilesDir("ui"), "index.html")
-    val isDark: Boolean get() = true
+    val isDark: Boolean get() = com.tarx.app.data.ThemeMode.isDark(this)
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        setTheme(if (isDark) com.tarx.app.R.style.Theme_Tarx else com.tarx.app.R.style.Theme_Tarx_Light)
         enableEdgeToEdge()
                 if (Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(true); setTurnScreenOn(true) }
                 else @Suppress("DEPRECATION") window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
@@ -80,7 +81,7 @@ class MainActivity : ComponentActivity() {
         }
         window.attributes = window.attributes.apply { preferredRefreshRate = 120f }
         if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true)   // chrome://inspect to edit the UI live
-        val bg = if (isDark) Color.parseColor("#050505") else Color.parseColor("#F6F3F4")
+        val bg = if (isDark) Color.parseColor("#090B11") else Color.parseColor("#F3F4F9")
         window.decorView.setBackgroundColor(bg)
         WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = !isDark
         WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightNavigationBars = !isDark
@@ -135,7 +136,7 @@ class MainActivity : ComponentActivity() {
                 launch { com.tarx.app.dev.HotSync.watch(this@MainActivity, ::reloadHot) }
                 launch { app.controller.state.map { bridge.assistantJson(it) }.distinctUntilChanged().collect { bridge.emit("assistant", it) } }
                 // The window behind the page (status / navigation bar areas) follows the Tarx theme live, not the phone's dark mode.
-                launch { app.settings.prefs.map { pr -> runCatching { org.json.JSONObject(pr.widgets.ifBlank { "{}" }).let { it.optBoolean("appDark", it.optBoolean("bdark", isDark)) } }.getOrDefault(isDark) }.distinctUntilChanged().collect { applyChrome(it) } }
+                launch { com.tarx.app.data.ThemeMode.changes.collect { setTheme(if (isDark) com.tarx.app.R.style.Theme_Tarx else com.tarx.app.R.style.Theme_Tarx_Light); applyChrome(isDark); workspace.retheme(); bridge.emit("theme", kotlinx.serialization.json.JsonPrimitive(com.tarx.app.data.ThemeMode.get(this@MainActivity))) } }
                 launch { app.recorder.review.collect { pkg -> if (pkg != null) { bridge.emit("recording", bridge.recordingJson(pkg)); app.recorder.review.value = null } } }
                                 launch { app.live.active.collect { bridge.emit("live", kotlinx.serialization.json.JsonPrimitive(it)) } }
                 launch { com.tarx.app.assistant.Perf.json.collect { bridge.emit("perf", kotlinx.serialization.json.Json.parseToJsonElement(it)); kotlinx.coroutines.delay(250) } }
@@ -151,7 +152,7 @@ class MainActivity : ComponentActivity() {
 
     /** Paints everything behind the web page for the Tarx theme (black / white). */
     private fun applyChrome(dark: Boolean) {
-        val c = if (dark) Color.BLACK else Color.parseColor("#F7F7F8")
+        val c = Color.parseColor(if (dark) "#090B11" else "#F3F4F9")
         window.decorView.setBackgroundColor(c)
         if (::web.isInitialized) web.setBackgroundColor(c)
         val ic = WindowCompat.getInsetsController(window, window.decorView)

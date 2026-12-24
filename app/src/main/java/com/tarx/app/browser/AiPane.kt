@@ -78,14 +78,15 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
         if (!menuButton.isAttachedToWindow) return
         val list = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(4), 0, dp(4)) }
         val window = PopupWindow(a)
+        val k = Skin(a)
         fun tint(v: ImageView, color: String) = v.apply { setColorFilter(Color.parseColor(color)) }
-        fun divider() = list.addView(View(a).apply { setBackgroundColor(Color.parseColor("#17FFFFFF")) },
+        fun divider() = list.addView(View(a).apply { setBackgroundColor(Color.parseColor(k.line)) },
             LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(4); bottomMargin = dp(4) })
         if (header.isNotEmpty()) {
             val strip = LinearLayout(a)
             header.forEach { h ->
                 strip.addView(tint(iconButton(h.icon, h.name) { window.dismiss(); h.tap() },
-                    if (h.checked == true) "#EC3B46" else "#ECECEC"), LinearLayout.LayoutParams(0, dp(38), 1f))
+                    if (h.checked == true) k.accent else k.ink), LinearLayout.LayoutParams(0, dp(38), 1f))
             }
             list.addView(strip)
             divider()
@@ -100,20 +101,20 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
                 }.resourceId)
                 setOnClickListener { window.dismiss(); item.tap() }
             }
-            line.addView(tint(ImageView(a).apply { setImageResource(item.icon) }, "#A0A0A0"), LinearLayout.LayoutParams(dp(18), dp(18)))
+            line.addView(tint(ImageView(a).apply { setImageResource(item.icon) }, k.mute), LinearLayout.LayoutParams(dp(18), dp(18)))
             line.addView(TextView(a).apply {
                 text = item.name
                 textSize = 14f
                 maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.END
-                setTextColor(Color.parseColor("#ECECEC"))
+                setTextColor(Color.parseColor(k.ink))
                 setPadding(dp(16), 0, dp(8), 0)
             }, LinearLayout.LayoutParams(0, -2, 1f))
             item.checked?.let { on ->
                 line.addView(TextView(a).apply {
                     text = if (on) "\u2611" else "\u2610"
                     textSize = 18f
-                    setTextColor(Color.parseColor(if (on) "#EC3B46" else "#A0A0A0"))
+                    setTextColor(Color.parseColor(if (on) k.accent else k.mute))
                 })
                 line.contentDescription = item.name + if (on) ", on" else ", off"
             }
@@ -125,7 +126,7 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
         window.isFocusable = true
         window.isOutsideTouchable = true
         window.elevation = dp(8).toFloat()
-        window.setBackgroundDrawable(GradientDrawable().apply { setColor(Color.parseColor("#101010")); cornerRadius = dp(14).toFloat(); setStroke(dp(1), Color.parseColor("#17FFFFFF")) })
+        window.setBackgroundDrawable(GradientDrawable().apply { setColor(Color.parseColor(k.panel)); cornerRadius = dp(14).toFloat(); setStroke(dp(1), Color.parseColor(k.line)) })
         popup = window
         window.showAsDropDown(menuButton, 0, -menuButton.height, android.view.Gravity.END)
     }
@@ -312,7 +313,7 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
             if (!isUserGesture) return false
             val child = WebView(a)
             accounts.bind(child)
-            val dialog = Dialog(a, android.R.style.Theme_Black_NoTitleBar)
+            val dialog = Dialog(a, if (com.tarx.app.data.ThemeMode.isDark(a)) android.R.style.Theme_Black_NoTitleBar else android.R.style.Theme_Light_NoTitleBar)
             LoginWebView.setup(child, object : LoginWebView.Client() {
                 override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
                     dialog.dismiss()
@@ -521,7 +522,7 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
         text = label
         textSize = 12f
         gravity = android.view.Gravity.CENTER
-        setTextColor(Color.parseColor("#A0A0A0"))
+        setTextColor(Color.parseColor(Skin(a).mute))
         setOnClickListener { tap() }
     }
 
@@ -540,10 +541,34 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
         cornerRadius = 999f
     }
 
+    /** Paints the toolbar for the current theme. Runs at start and whenever the theme changes. */
+    fun retheme() {
+        val k = Skin(a)
+        val ink = Color.parseColor(k.ink); val mute = Color.parseColor(k.mute)
+        listOf(view, toolbar, siteBar).forEach { it.setBackgroundColor(Color.parseColor(k.bg)) }
+        (address.parent as? View)?.background = pillShape(k.pill)
+        listOf(address, findInput).forEach { it.setTextColor(ink); it.setHintTextColor(mute) }
+        findInput.background = pillShape(k.pill)
+        findCount.setTextColor(mute)
+        fun inkIcons(g: ViewGroup) {
+            for (i in 0 until g.childCount) when (val v = g.getChildAt(i)) { is ImageView -> v.setColorFilter(ink); is ViewGroup -> inkIcons(v) }
+        }
+        inkIcons(toolbar); inkIcons(findBar)
+        tabButton.setTextColor(ink)
+        tabButton.background = InsetDrawable(GradientDrawable().apply { setStroke(dp(2), ink); cornerRadius = dp(4).toFloat() }, dp(6), dp(9), dp(6), dp(9))
+        accountButton.setTextColor(ink)
+        accountButton.compoundDrawables[0]?.setTint(ink)
+        accountButton.background = InsetDrawable(pillShape(k.pill), dp(2), dp(2), dp(2), dp(2))
+        accountButton.setPadding(dp(6), 0, dp(6), 0)   // an inset background replaces the padding
+        progress.progressTintList = ColorStateList.valueOf(Color.parseColor(k.accent))
+        markSite()
+    }
+
     private fun markSite() = siteTabs.forEach { (name, tab) ->
         val on = name == current
-        tab.background = if (on) InsetDrawable(pillShape("#141414"), dp(4), dp(2), dp(4), dp(2)) else null
-        val color = Color.parseColor(if (on) "#ECECEC" else "#7A7A7A")
+        val k = Skin(a)
+        tab.background = if (on) InsetDrawable(pillShape(k.pill), dp(4), dp(2), dp(4), dp(2)) else null
+        val color = Color.parseColor(if (on) k.ink else k.mute)
         tab.setColorFilter(color)
         tab.setPadding(0, dp(5), 0, dp(5))   // setting a background resets the padding
     }
@@ -556,6 +581,7 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
             urls.keys().forEach { saved[it] = urls.getString(it) }
         }
         tabCount = tabStore.getInt("count", 0)
+        retheme()
     }
 
     private fun persistTabs() {

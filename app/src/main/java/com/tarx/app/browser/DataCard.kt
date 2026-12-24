@@ -1,6 +1,13 @@
 package com.tarx.app.browser
 
 import android.app.Activity
+import com.tarx.app.R
+import androidx.core.graphics.ColorUtils
+import android.widget.ProgressBar
+import android.widget.ImageView
+import android.text.TextUtils
+import android.net.Uri
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -16,40 +23,70 @@ import org.json.JSONObject
 /** Small floating card over the Tarx screen that shows only the data read from a web page. Drag the title to move it. */
 class DataCard(private val a: Activity, private val onFull: (String) -> Unit, private val onClose: () -> Unit) {
     private var pageUrl = ""
+    private var heading = ""
+    private var data: JSONObject? = null
+    private var k = Skin(a)
     private fun dp(v: Int) = (v * a.resources.displayMetrics.density).toInt()
 
     // The same Inter as the home screen.
     private val regular by lazy { runCatching { Typeface.createFromAsset(a.assets, "fonts/inter_regular.ttf") }.getOrDefault(Typeface.DEFAULT) }
     private val medium by lazy { runCatching { Typeface.createFromAsset(a.assets, "fonts/inter_medium.ttf") }.getOrDefault(Typeface.DEFAULT_BOLD) }
 
-    private fun label(size: Float, color: String, bold: Boolean = false) = TextView(a).apply {
+    private fun color(hex: String) = Color.parseColor(hex)
+    private fun soft(hex: String, alpha: Int) = ColorUtils.setAlphaComponent(color(hex), alpha)
+    private fun round(fill: Int, radius: Int) = GradientDrawable().apply { setColor(fill); cornerRadius = dp(radius).toFloat() }
+    private fun host(url: String) = runCatching { Uri.parse(url).host.orEmpty().removePrefix("www.") }.getOrDefault("")
+
+    private fun label(size: Float, hex: String, bold: Boolean = false) = TextView(a).apply {
         textSize = size
-        setTextColor(Color.parseColor(color))
+        setTextColor(color(hex))
         typeface = if (bold) medium else regular
+        setLineSpacing(0f, 1.18f)
     }
 
-    private val title = label(13f, "#EEF1F7", true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
-    private val body = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), 0, dp(14), dp(12)) }
-    private val scroll = ScrollView(a).apply { addView(body) }
-
-    private fun action(name: String, tap: () -> Unit) = label(12f, "#4A9BF5", true).apply {
-        text = name
-        setPadding(dp(10), dp(10), dp(10), dp(10))
-        setOnClickListener { tap() }
+    private val grip = View(a)
+    private val badge = ImageView(a).apply { setImageResource(R.drawable.ic_br_web); setPadding(dp(8), dp(8), dp(8), dp(8)) }
+    private val title = label(14f, k.ink, true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
+    private val source = label(11.5f, k.mute).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
+    private val full = label(12.5f, k.accent, true).apply {
+        text = "Open"
+        gravity = Gravity.CENTER
+        setPadding(dp(14), 0, dp(14), 0)
+        setOnClickListener { onFull(pageUrl) }
     }
+    private val close = ImageView(a).apply {
+        setImageResource(R.drawable.ic_br_close)
+        contentDescription = "Close"
+        setPadding(dp(12), dp(12), dp(12), dp(12))
+        setOnClickListener { onClose() }
+    }
+    private val progress = ProgressBar(a, null, android.R.attr.progressBarStyleHorizontal).apply { isIndeterminate = true }
+    private val body = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(2), dp(14), dp(14)) }
+    private val scroll = ScrollView(a).apply { addView(body); isVerticalFadingEdgeEnabled = true; setFadingEdgeLength(dp(18)) }
 
     val view: LinearLayout = LinearLayout(a).apply {
         orientation = LinearLayout.VERTICAL
         visibility = View.GONE
         isClickable = true
-        elevation = dp(12).toFloat()
-        background = GradientDrawable().apply { colors = intArrayOf(Color.parseColor("#FF141824"), Color.parseColor("#FF10131C")); cornerRadius = dp(18).toFloat(); setStroke(dp(1), Color.parseColor("#1AFFFFFF")) }
-        val head = LinearLayout(a).apply {
+        clipToOutline = true
+        elevation = dp(14).toFloat()
+        val names = LinearLayout(a).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(title)
+            addView(source)
+        }
+        val row = LinearLayout(a).apply {
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(14), dp(4), dp(4), dp(4))
-            addView(title, LinearLayout.LayoutParams(0, -2, 1f))
-            addView(action("Open full") { onFull(pageUrl) })
-            addView(action("Close") { onClose() })
+            setPadding(dp(14), dp(6), dp(6), dp(6))
+            addView(badge, LinearLayout.LayoutParams(dp(34), dp(34)))
+            addView(names, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(10); rightMargin = dp(8) })
+            addView(full, LinearLayout.LayoutParams(-2, dp(32)))
+            addView(close, LinearLayout.LayoutParams(dp(40), dp(40)))
+        }
+        val head = LinearLayout(a).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(grip, LinearLayout.LayoutParams(dp(36), dp(4)).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(8) })
+            addView(row)
         }
         var fromY = 0f
         var start = 0f
@@ -59,44 +96,90 @@ class DataCard(private val a: Activity, private val onFull: (String) -> Unit, pr
             true
         }
         addView(head, LinearLayout.LayoutParams(-1, -2))
+        addView(progress, LinearLayout.LayoutParams(-1, dp(3)).apply { leftMargin = dp(14); rightMargin = dp(14) })
         addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
     }
 
-    fun layoutParams() = FrameLayout.LayoutParams(-1, (a.resources.displayMetrics.heightPixels * 0.38f).toInt(), Gravity.BOTTOM)
-        .apply { setMargins(dp(14), dp(12), dp(14), dp(150)) }
+    init { paint() }
 
-    private fun line(text: String, size: Float, color: String, bold: Boolean = false, tap: (() -> Unit)? = null) {
-        if (text.isBlank()) return
-        body.addView(label(size, color, bold).apply {
-            this.text = text
-            setPadding(0, dp(4), 0, dp(4))
-            if (tap != null) setOnClickListener { tap() }
+    fun layoutParams() = FrameLayout.LayoutParams(-1, (a.resources.displayMetrics.heightPixels * 0.42f).toInt(), Gravity.BOTTOM)
+        .apply { setMargins(dp(12), dp(12), dp(12), dp(150)) }
+
+    /** Repaints for the current theme, keeping whatever the card is showing. */
+    fun retheme() { k = Skin(a); paint(); if (heading.isNotEmpty()) render() }
+
+    private fun paint() {
+        view.background = round(color(k.panel), 24).apply { setStroke(dp(1), color(k.line)) }
+        grip.background = round(k.grip, 2)
+        badge.background = round(soft(k.accent, 0x26), 12)
+        badge.setColorFilter(color(k.accent))
+        title.setTextColor(color(k.ink))
+        source.setTextColor(color(k.mute))
+        full.setTextColor(color(k.accent))
+        full.background = round(soft(k.accent, 0x22), 16)
+        close.setColorFilter(color(k.mute))
+        progress.indeterminateTintList = ColorStateList.valueOf(color(k.accent))
+    }
+
+    private fun add(v: View, top: Int = 8) = body.addView(v, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(top) })
+
+    private fun render() {
+        val d = data
+        title.text = heading
+        source.text = if (d == null) "Reading the web\u2026" else host(pageUrl).ifEmpty { "From the web" }
+        progress.visibility = if (d == null) View.VISIBLE else View.INVISIBLE
+        full.visibility = if (d == null) View.GONE else View.VISIBLE
+        body.removeAllViews()
+        if (d == null) {
+            // placeholder lines while the page loads
+            for (width in intArrayOf(280, 230, 180)) body.addView(View(a).apply { background = round(color(k.pill), 7) },
+                LinearLayout.LayoutParams(dp(width), dp(14)).apply { topMargin = dp(12) })
+            return
+        }
+        val answer = d.optString("answer")
+        if (answer.isNotBlank()) add(label(17f, k.ink, true).apply {
+            text = answer
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = round(soft(k.accent, 0x1C), 16)
         })
+        val results = d.optJSONArray("results")
+        if (results != null && results.length() > 0) {
+            for (i in 0 until minOf(results.length(), 6)) {
+                val r = results.getJSONObject(i)
+                val link = r.optString("url")
+                val item = LinearLayout(a).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(14), dp(10), dp(14), dp(11))
+                    background = round(color(k.pill), 16)
+                    setOnClickListener { onFull(link) }
+                }
+                val site = host(link)
+                if (site.isNotEmpty()) item.addView(label(11f, k.accent, true).apply { text = site; maxLines = 1 })
+                item.addView(label(13.5f, k.ink, true).apply { text = r.optString("title"); maxLines = 2; ellipsize = TextUtils.TruncateAt.END })
+                val snippet = r.optString("snippet")
+                if (snippet.isNotBlank()) item.addView(label(12.5f, k.mute).apply { text = snippet; maxLines = 3; ellipsize = TextUtils.TruncateAt.END })
+                add(item)
+            }
+        } else {
+            val words = d.optString("text").take(2500)
+            if (words.isNotBlank()) add(label(13.5f, k.ink).apply { text = words })
+        }
+        if (body.childCount == 0) add(label(13f, k.mute).apply { text = "No readable data on this page. Tap Open." })
     }
 
     fun loading(heading: String) {
         pageUrl = ""
-        title.text = heading
-        body.removeAllViews()
-        line("Fetching\u2026", 13f, "#C3CCD6")
+        data = null
+        this.heading = heading
+        render()
         view.visibility = View.VISIBLE
     }
 
     fun show(heading: String, data: JSONObject) {
         pageUrl = data.optString("url")
-        title.text = heading
-        body.removeAllViews()
-        line(data.optString("answer"), 17f, "#FFFFFF", true)
-        val results = data.optJSONArray("results")
-        if (results != null && results.length() > 0) {
-            for (i in 0 until minOf(results.length(), 6)) {
-                val r = results.getJSONObject(i)
-                val link = r.optString("url")
-                line(r.optString("title"), 13.5f, "#EEF1F7", true) { onFull(link) }
-                line(r.optString("snippet"), 12.5f, "#C3CCD6")
-            }
-        } else line(data.optString("text").take(2500), 13f, "#D7DDE6")
-        if (body.childCount == 0) line("No readable data on this page. Tap Open full.", 13f, "#C3CCD6")
+        this.data = data
+        this.heading = heading
+        render()
         scroll.scrollTo(0, 0)
         view.visibility = View.VISIBLE
     }

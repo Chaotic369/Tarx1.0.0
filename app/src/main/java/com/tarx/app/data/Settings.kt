@@ -70,7 +70,7 @@ data class Prefs(
     val owwThreshold: Float = 0.5f,
     /** Live-mode overlay look (Settings > Overlay). */
     val overlayOpacity: Int = 96,
-    val overlayBg: String = "#061A10",
+    val overlayBg: String = "auto",
     val overlayText: Float = 14.5f,
     val overlayRadius: Int = 20,
     val overlayOrb: Int = 60,
@@ -80,7 +80,7 @@ data class Prefs(
     /** Save every successful Live-mode task as a draft Action automatically. */
     val autoSaveTasks: Boolean = true,
     /** Accent colour for the UI, orb and overlay (#RRGGBB). */
-    val accent: String = "#18181B",
+    val accent: String = "#6C72F5",
         /** Width of the Live-mode overlay caption in dp. */
         val overlayWidth: Int = 180,
     /** Live engine: "cloud" = Gemini Live (audio streamed to Google), "local" = on-device sherpa-onnx speech recognition + Android TTS. */
@@ -119,16 +119,12 @@ data class Prefs(
         val humour: Int = 25,
     )
 
-/** Tarx is dark only: a light or broken surface colour reads as black. */
-private fun darkBg(hex: String): String {
-    val n = hex.takeIf { Regex("#[0-9A-Fa-f]{6}").matches(it) }?.substring(1)?.toInt(16) ?: return "#000000"
-    val lum = (((n shr 16) and 0xFF) * 299 + ((n shr 8) and 0xFF) * 587 + (n and 0xFF) * 114) / 1000
-    return if (lum > 145) "#000000" else hex
-}
+/** A hex colour, or "auto" to follow the theme. */
+private fun cleanBg(v: String): String = if (Regex("#[0-9A-Fa-f]{6}").matches(v)) v else "auto"
 
-/** Old light settings are read as dark, including the dark text colours that went with them. */
+/** The blackout screen is always dark, so old light text colours are read as light-on-dark. */
 private fun darkWidgets(json: String): String = runCatching {
-    val o = org.json.JSONObject(json.ifBlank { "{}" }).put("appDark", true).put("bdark", true)
+    val o = org.json.JSONObject(json.ifBlank { "{}" }).put("bdark", true)
     for ((key, fix) in listOf("time" to "#FFFFFF", "label" to "#787E8A", "cap" to "#F2F4F8")) {
         if (o.optString(key).uppercase() in setOf("#111827", "#64748B")) o.put(key, fix)
     }
@@ -145,8 +141,8 @@ class SettingsRepo(private val ctx: Context) {
         val wakeModel = stringPreferencesKey("wake_model"); val liveModel = stringPreferencesKey("live_model_v3")
                 val ext = booleanPreferencesKey("ext_triggers")
         val wakeEngine = stringPreferencesKey("wake_engine"); val owwThr = floatPreferencesKey("oww_threshold")
-        val oOpacity = intPreferencesKey("ov_opacity_v2"); val oBg = stringPreferencesKey("ov_bg_v2"); val oText = floatPreferencesKey("ov_text")
-        val oRadius = intPreferencesKey("ov_radius"); val oOrb = intPreferencesKey("ov_orb"); val oOutline = booleanPreferencesKey("ov_outline"); val voiceOut = stringPreferencesKey("voice_output"); val autoSave = booleanPreferencesKey("auto_save_tasks"); val accent = stringPreferencesKey("accent_v2"); val oWidth = intPreferencesKey("ov_width")
+        val oOpacity = intPreferencesKey("ov_opacity_v2"); val oBg = stringPreferencesKey("ov_bg_v3"); val oText = floatPreferencesKey("ov_text")
+        val oRadius = intPreferencesKey("ov_radius"); val oOrb = intPreferencesKey("ov_orb"); val oOutline = booleanPreferencesKey("ov_outline"); val voiceOut = stringPreferencesKey("voice_output"); val autoSave = booleanPreferencesKey("auto_save_tasks"); val accent = stringPreferencesKey("accent_v3"); val oWidth = intPreferencesKey("ov_width")
         val tarxFirst = booleanPreferencesKey("tarx_first"); val smartTranscribe = booleanPreferencesKey("smart_transcribe"); val turbo = booleanPreferencesKey("turbo_steps")
         val liveEngine = stringPreferencesKey("live_engine"); val localSpeak = booleanPreferencesKey("local_speak"); val localOffline = booleanPreferencesKey("local_offline"); val localTranscribe = booleanPreferencesKey("local_transcribe"); val liveVoice = stringPreferencesKey("live_voice"); val askSend = booleanPreferencesKey("ask_before_send"); val autoRead = booleanPreferencesKey("auto_read_screen"); val searchBrowser = stringPreferencesKey("search_browser")
         val autoPinPay = booleanPreferencesKey("auto_pin_pay"); val vaultPw = stringPreferencesKey("vault_pw_enc"); val userRules = stringPreferencesKey("user_rules_json")
@@ -169,7 +165,7 @@ class SettingsRepo(private val ctx: Context) {
             p[K.volDD] ?: true, p[K.volUD] ?: false, p[K.float] ?: false, p[K.confirm] ?: true,
             p[K.gKey] != null, p[K.pKey] != null, p[K.wakeModel] ?: "", p[K.ext] ?: false, p[K.liveModel] ?: DEFAULT_LIVE_MODEL,
             p[K.wakeEngine] ?: "porcupine", p[K.owwThr] ?: 0.5f,
-            p[K.oOpacity] ?: 96, darkBg(p[K.oBg] ?: "#061A10"), p[K.oText] ?: 14.5f, p[K.oRadius] ?: 20, p[K.oOrb] ?: 60, p[K.oOutline] ?: false, p[K.voiceOut] ?: "speaker", p[K.autoSave] ?: true, p[K.accent] ?: "#18181B", p[K.oWidth] ?: 180,
+            p[K.oOpacity] ?: 96, cleanBg(p[K.oBg] ?: p[stringPreferencesKey("ov_bg_v2")]?.takeIf { it.lowercase() !in setOf("#000000", "#ffffff", "#061a10") } ?: "auto"), p[K.oText] ?: 14.5f, p[K.oRadius] ?: 20, p[K.oOrb] ?: 60, p[K.oOutline] ?: false, p[K.voiceOut] ?: "speaker", p[K.autoSave] ?: true, p[K.accent] ?: p[stringPreferencesKey("accent_v2")]?.takeIf { it != "#18181B" } ?: "#6C72F5", p[K.oWidth] ?: 180,
             (p[K.liveEngine]?.let { if (it == "system") "local" else it } ?: "cloud"), p[K.localSpeak] ?: true, p[K.localOffline] ?: false, p[K.localTranscribe] ?: false, p[K.askSend] ?: false, p[K.autoRead] ?: true, p[K.searchBrowser] ?: "chrome", p[K.tarxFirst] ?: true, p[K.smartTranscribe] ?: true, p[K.turbo] ?: true,
             ap, p[K.vaultPw] != null, rules, darkWidgets(p[K.widgets] ?: "{}"), p[K.instantModel] ?: "live", "Buddy", (p[K.humourPct] ?: p[K.humour]?.let { com.tarx.app.assistant.Humour.fromLegacy(it) } ?: 25).coerceIn(0, 100))
     }
@@ -179,13 +175,13 @@ class SettingsRepo(private val ctx: Context) {
         suspend fun liveModelNow(): String = prefs.first().liveModel
         suspend fun prefsNow(): Prefs = prefs.first()
         suspend fun setOverlayOpacity(v: Int) = edit { it[K.oOpacity] = v.coerceIn(0, 100) }
-        suspend fun setOverlayBg(v: String) = edit { it[K.oBg] = darkBg(v) }
+        suspend fun setOverlayBg(v: String) = edit { it[K.oBg] = cleanBg(v) }
         suspend fun setOverlayText(v: Float) = edit { it[K.oText] = v.coerceIn(10f, 34f) }
         suspend fun setOverlayRadius(v: Int) = edit { it[K.oRadius] = v.coerceIn(0, 34) }
         suspend fun setOverlayOrb(v: Int) = edit { it[K.oOrb] = v.coerceIn(44, 100) }
         suspend fun setOverlayOutline(v: Boolean) = edit { it[K.oOutline] = v }
         suspend fun setAutoSaveTasks(v: Boolean) = edit { it[K.autoSave] = v }
-        suspend fun setAccent(v: String) = edit { it[K.accent] = if (Regex("#[0-9A-Fa-f]{6}").matches(v)) v.uppercase() else "#18181B" }
+        suspend fun setAccent(v: String) = edit { it[K.accent] = if (Regex("#[0-9A-Fa-f]{6}").matches(v)) v.uppercase() else "#6C72F5" }
         suspend fun setVoiceOutput(v: String) = edit { it[K.voiceOut] = if (v == "earpiece") "earpiece" else "speaker" }
         suspend fun setLiveModel(v: String) = edit { it[K.liveModel] = v.trim().removePrefix("models/") }
     suspend fun setOverlayWidth(v: Int) = edit { it[K.oWidth] = v.coerceIn(120, 260) }

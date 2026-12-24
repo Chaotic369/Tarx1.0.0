@@ -80,7 +80,7 @@ object AppVoice {
         r(Tog("glow", true, "Edge glow"), "edge glow")
         r(Tog("music", true, "Music card"), "music card")
         r(Tog("pulse", true, "Colour pulse"), "colour pulse", "color pulse")
-        r(Col("overlayBg", false, "Overlay colour", "#000000"), "overlay background colour", "overlay background color", "overlay background", "overlay theme", "overlay surface", "overlay colour", "overlay color")
+        r(Col("overlayBg", false, "Overlay colour", "auto"), "overlay background colour", "overlay background color", "overlay background", "overlay theme", "overlay surface", "overlay colour", "overlay color")
         r(Col("accent", false, "Accent", "#E879F9"), "accent colour", "accent color", "theme colour", "theme color", "accent")
         r(Col("time", true, "Timer colour", "#ff453a"), "timer colour", "timer color", "time colour", "time color")
         r(Col("label", true, "Label colour", "#ffffff"), "label colour", "label color")
@@ -230,7 +230,7 @@ object AppVoice {
         if (v0 == "reset" && t.size <= 3 && t[1] == "widgets") return Cmd("reset-w", "Widgets reset.", 0L) { a -> a.settings.setWidgets("{}") }
         if (v0 == "reset" && t.size <= 4 && t[1] == "overlay") return Cmd("reset-o", "Overlay look reset.", 0L) { a ->
             val s = a.settings
-            s.setOverlayOpacity(80); s.setOverlayBg("#000000"); s.setOverlayText(14.5f); s.setOverlayRadius(24); s.setOverlayOrb(66); s.setOverlayOutline(false); s.setOverlayWidth(180)
+            s.setOverlayOpacity(80); s.setOverlayBg("auto"); s.setOverlayText(14.5f); s.setOverlayRadius(24); s.setOverlayOrb(66); s.setOverlayOutline(false); s.setOverlayWidth(180)
         }
         var best: Pair<String, Any>? = null
         var at = -1

@@ -26,14 +26,17 @@ class BrowserWorkspace(val activity: ComponentActivity, val top: AiPane, private
     private val card = DataCard(activity, { url -> openWeb(url) }, { closePeek() })
     val peeking get() = card.view.visibility == View.VISIBLE
     val isOpen get() = mode != "hidden" || webFull || peeking
-    private val handle = View(activity).apply {
+    private val handle = View(activity)
+    private fun paintHandle() {
         val d = activity.resources.displayMetrics.density
-        val grip = GradientDrawable().apply { setColor(0x42FFFFFF); cornerRadius = 999f }
-        background = LayerDrawable(arrayOf(ColorDrawable(0xFF000000.toInt()), grip)).apply {
+        val k = Skin(activity)
+        val grip = GradientDrawable().apply { setColor(k.grip); cornerRadius = 999f }
+        handle.background = LayerDrawable(arrayOf(ColorDrawable(android.graphics.Color.parseColor(k.bg)), grip)).apply {
             setLayerSize(1, (36 * d).toInt(), (4 * d).toInt())
             setLayerGravity(1, Gravity.CENTER)
         }
     }
+    fun retheme() { paintHandle(); top.retheme(); bottom.retheme(); fetch.retheme(); player.retheme(); card.retheme() }
 
     private val panes = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
@@ -59,6 +62,7 @@ class BrowserWorkspace(val activity: ComponentActivity, val top: AiPane, private
         // closing the player only puts it behind again: it must stay visible to keep playing
         player.onHide = { player.view.visibility = View.VISIBLE; closeWeb() }
         player.onFull = { closeWeb() }
+        paintHandle()
         var lastTap = 0L
         handle.setOnTouchListener { _, e ->
             when (e.action) {

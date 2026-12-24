@@ -660,7 +660,7 @@ When you finish a task, say so in one short sentence. If the user says stop or g
                 "accent", "themecolor", "color" -> p.accent
                 "overlayopacity", "opacity" -> p.overlayOpacity.toString()
                 "overlaybg", "overlaybackground", "backgroundcolor", "overlaytheme", "overlaycolor", "overlaycolour", "overlaysurface" -> p.overlayBg
-                "apptheme", "theme" -> if (wObj.optBoolean("appDark", wObj.optBoolean("bdark", false))) "black" else "white"
+                "apptheme", "theme" -> com.tarx.app.data.ThemeMode.get(app)
                 "overlaytext", "overlaytextsize", "captiontextsize", "transcriptiontextsize", "textsize" -> p.overlayText.toString()
                 "overlayradius", "corners", "corner", "overlaycorners", "radius" -> p.overlayRadius.toString()
                 "overlaywidth", "captionwidth", "width" -> p.overlayWidth.toString()
@@ -746,35 +746,24 @@ When you finish a task, say so in one short sentence. If the user says stop or g
             "overlaybg", "overlaybackground", "backgroundcolor", "overlaytheme", "overlaycolor", "overlaycolour", "overlaysurface" -> {
                 val hex = when (vl) {
                     "dark", "black", "night" -> "#000000"
-                    "light", "white", "day", "default", "reset" -> "#FFFFFF"
+                    "light", "white", "day" -> "#FFFFFF"
+                    "default", "reset", "auto" -> "auto"
                     else -> parseColor(rawValue)
                 } ?: return "Unknown overlay colour '$rawValue'."
-                val rgb = hex.removePrefix("#").toIntOrNull(16) ?: 0xFFFFFF
-                val lum = (((rgb shr 16) and 0xFF) * 299 + ((rgb shr 8) and 0xFF) * 587 + (rgb and 0xFF) * 114) / 1000
-                val isLight = lum > 145
-                if (isLight) return "Tarx is dark only now, so light colours are not available."
-                s.setOverlayBg(hex)
-                saveWidget {
-                    it.put("cap", if (isLight) "#111827" else "#F2F4F8")
-                    it.put("time", if (isLight) "#111827" else "#FFFFFF")
-                    it.put("label", if (isLight) "#64748B" else "#787E8A")
-                }
+                s.setOverlayBg(hex); app.overlay.applyPrefs(s.prefsNow())
                 return "Overlay set to $rawValue."
             }
             "apptheme", "theme" -> {
-                val dark = vl.contains("black") || vl.contains("dark") || vl in setOf("true", "on", "yes", "1", "night")
-                if (!dark) return "Tarx is dark only now."
-                if (k == "theme") s.setOverlayBg(if (dark) "#000000" else "#FFFFFF")
-                saveWidget {
-                    it.put("appDark", dark)
-                    if (k == "theme") {
-                        it.put("bdark", dark)
-                        it.put("time", if (dark) "#FFFFFF" else "#111827")
-                        it.put("label", if (dark) "#787E8A" else "#64748B")
-                        it.put("cap", if (dark) "#F2F4F8" else "#111827")
-                    }
+                val mode = when {
+                    vl.contains("system") || vl.contains("auto") -> "system"
+                    vl.contains("black") || vl.contains("dark") || vl in setOf("true", "on", "yes", "1", "night") -> "dark"
+                    vl.contains("white") || vl.contains("light") || vl in setOf("false", "off", "no", "0", "day") -> "light"
+                    else -> return "Say dark, light or system."
                 }
-                return if (k == "theme") (if (dark) "Theme set to dark." else "Theme set to light.") else (if (dark) "App theme set to dark." else "App theme set to light.")
+                s.setOverlayBg("auto")
+                com.tarx.app.data.ThemeMode.set(app, mode)
+                app.overlay.applyPrefs(s.prefsNow()); app.overlay.themeChanged()
+                return "Theme set to $mode."
             }
             "overlaytext", "overlaytextsize", "captiontextsize", "transcriptiontextsize", "textsize" -> {
                 val f = adjustFloat(p.overlayText, rawValue, 2f, 10f, 34f) ?: return "Invalid text size."
@@ -827,7 +816,7 @@ When you finish a task, say so in one short sentence. If the user says stop or g
             }
             "blackouttheme", "blackoutdark", "blackoutcolor", "blackoutbg", "bdark" -> {
                 val dark = vl.contains("black") || vl.contains("dark") || vl in setOf("true", "on", "yes", "1", "night")
-                if (!dark) return "Tarx is dark only now."
+                if (!dark) return "The blackout screen stays dark."
                 saveWidget {
                     it.put("bdark", dark)
                     it.put("time", if (dark) "#FFFFFF" else "#111827")
@@ -883,7 +872,7 @@ When you finish a task, say so in one short sentence. If the user says stop or g
                 return "Music card pulse set to $boolVal."
             }
             "resetoverlay" -> {
-                s.setOverlayOpacity(80); s.setOverlayBg("#000000"); s.setOverlayText(14.5f)
+                s.setOverlayOpacity(80); s.setOverlayBg("auto"); s.setOverlayText(14.5f)
                 s.setOverlayRadius(24); s.setOverlayWidth(180); s.setOverlayOrb(66); s.setOverlayOutline(false)
                 app.overlay.applyPrefs(s.prefsNow())
                 return "Overlay look reset to default."

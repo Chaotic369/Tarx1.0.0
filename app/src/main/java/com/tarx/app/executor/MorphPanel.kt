@@ -76,7 +76,7 @@ object MorphPanel {
     fun show(app: TarxApp, title: String, body: View, height: Int, ms: Long, wide: Boolean = false) {
         close()
         val dark = BlackoutOverlay.black
-        val orbLook = if (body.tag == "compact") app.overlay.cardLook() else null
+        val orbLook = if (body.tag == "compact" && !dark) app.overlay.cardLook() else null   // the card is hidden on the blackout screen
         val box = LinearLayout(app).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(app, 14), dp(app, 10), dp(app, 14), dp(app, 10))
@@ -85,7 +85,7 @@ object MorphPanel {
                     // Same shape and fill as the orb pill. No outline, no shadow.
                     cornerRadius = orbLook.first.toFloat(); setColor(orbLook.second)
                 } else {
-                    cornerRadius = dp(app, 26).toFloat(); setColor(Color.parseColor(if (ink(app) == Color.parseColor("#111827")) "#FFFFFF" else "#15171C")); setStroke(dp(app, 1), Color.parseColor("#22FFFFFF"))
+                    cornerRadius = dp(app, 26).toFloat(); setColor(Color.parseColor(if (ink(app) == Color.parseColor("#111827")) "#FFFFFF" else "#15171C")); setStroke(dp(app, 1), if (ink(app) == Color.parseColor("#111827")) 0x1F121624 else 0x22FFFFFF)
                 }
             }
         }
@@ -194,7 +194,7 @@ object MorphPanel {
     }
 
     fun stay() { main.removeCallbacks(closer); main.postDelayed(closer, keepMs) }
-    private fun ink(c: Context) = if (BlackoutOverlay.black || (c.applicationContext as TarxApp).latestPrefs.overlayBg.lowercase() != "#ffffff")
+    private fun ink(c: Context) = if (BlackoutOverlay.black || androidx.core.graphics.ColorUtils.calculateLuminance(Color.parseColor(com.tarx.app.data.ThemeMode.surface(c, (c.applicationContext as TarxApp).latestPrefs.overlayBg))) < 0.35)
         Color.parseColor("#F2F4F8") else Color.parseColor("#111827")
     private fun label(c: Context, s: String) = TextView(c).apply { text = s; textSize = 13f; setTextColor(ink(c)) }
     private fun dp(c: Context, v: Int) = (v * c.resources.displayMetrics.density).toInt()

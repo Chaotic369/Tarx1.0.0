@@ -573,7 +573,7 @@ object BlackoutOverlay {
                 if (black) runWeb("setSolo(false);setLayer('hud',true)")
                 "Showing clock"
             }
-            "blackout_white", "white_mode" -> "Tarx is dark only now"
+            "blackout_white", "white_mode" -> "The blackout screen stays dark"
             "blackout_black", "dark_mode" -> {
                 scope.launch {
                     val repo = TarxApp.get(s).settings

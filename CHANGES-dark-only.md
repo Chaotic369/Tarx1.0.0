@@ -7,3 +7,6 @@
 - `res/values-night` merged into `res/values`.
 
 Not built or tested on a phone.
+
+## Update: light mode is back
+Dark, Light and Auto are available in Settings and by voice ("light theme", "dark theme"). The blackout screen stays dark. This replaces the notes above.

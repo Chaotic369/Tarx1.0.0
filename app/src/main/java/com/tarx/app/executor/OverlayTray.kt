@@ -26,6 +26,7 @@ class OverlayTray(
     private val icons = ArrayList<SvgIconView>()
     private val labels = ArrayList<TextView>()
     private val tiles = ArrayList<View>()
+    private val headings = ArrayList<TextView>()
     private var ink = Color.WHITE
     private val divider = View(c)
     private val status = TextView(c).apply { textSize = 12f; typeface = uiFont(c, medium = true); gravity = Gravity.CENTER; setPadding(dp(6), dp(8), dp(6), dp(2)) }
@@ -74,8 +75,8 @@ class OverlayTray(
         addView(top)
 
         fun heading(value: String) = addView(TextView(context).apply {
-            text = value; textSize = 11f; typeface = uiFont(context, medium = true); setPadding(dp(8), dp(12), 0, 0)
-        }.also { labels += it })
+            text = value.uppercase(); textSize = 9.5f; letterSpacing = 0.1f; typeface = uiFont(context, medium = true); setPadding(dp(8), dp(14), 0, 0)
+        }.also { headings += it })
         fun ask(icon: String, label: String, text: String) = Item(icon, label) { unlocked { app.live.sendText(text) } }
         heading("On this screen")
         addView(row(listOf(
@@ -100,7 +101,7 @@ class OverlayTray(
             Item(CAPTIONS, "Captions") { onHideText() },
             ask(TIMER, "5 min", "Set a timer for 5 minutes."),
         )))
-        addView(historyScroll, LayoutParams(LayoutParams.MATCH_PARENT, dp(150)))
+        addView(historyScroll, LayoutParams(LayoutParams.MATCH_PARENT, dp(150)).apply { topMargin = dp(8) })
     }
 
     /** A row of equal-width buttons: a round icon with its name underneath. */
@@ -108,7 +109,7 @@ class OverlayTray(
         items.forEach { item ->
             val icon = SvgIconView(context, item.icon).also { icons += it }
             val tile = FrameLayout(context).apply {
-                addView(icon, FrameLayout.LayoutParams(dp(16), dp(16), Gravity.CENTER))
+                addView(icon, FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER))
             }.also { tiles += it }
             val name = TextView(context).apply {
                 text = item.label; textSize = 10f; typeface = uiFont(context, medium = true); gravity = Gravity.CENTER; maxLines = 1
@@ -116,7 +117,7 @@ class OverlayTray(
             }.also { labels += it }
             addView(LinearLayout(context).apply {
                 orientation = VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; contentDescription = item.label; isClickable = true
-                addView(tile, LayoutParams(dp(34), dp(34)))
+                addView(tile, LayoutParams(dp(40), dp(40)))
                 addView(name, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
                 setOnClickListener { item.onClick() }
             }, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { topMargin = dp(6) })
@@ -155,17 +156,29 @@ class OverlayTray(
         historyScroll.post { historyScroll.fullScroll(FOCUS_DOWN) }
     }
 
+    /** [color] is the caption colour: dark ink means the card is light, so deeper hues are used. */
     fun tint(color: Int) {
         ink = color
+        val light = ColorUtils.calculateLuminance(color) < 0.4
+        fun hue(dark: String, deep: String) = Color.parseColor(if (light) deep else dark)
+        val blue = hue("#6FA8FF", "#1F62D0"); val amber = hue("#F9BD5E", "#985600"); val red = hue("#FF7183", "#C92443")
+        val violet = hue("#C58BFF", "#8137CC"); val teal = hue("#45CFDB", "#08727E")
         status.setTextColor(ColorUtils.setAlphaComponent(color, 0xCC))
-        icons.forEach { it.setColor(color) }
         labels.forEach { it.setTextColor(ColorUtils.setAlphaComponent(color, 0xDD)) }
-        // main controls (the first five) sit on a filled circle; quick asks are plain icons; End is red
-        tiles.forEachIndexed { i, tile ->
-            tile.background = if (i < 4) GradientDrawable().apply {
-                shape = GradientDrawable.OVAL; setColor(if (i == 3) 0x33EF4444 else ColorUtils.setAlphaComponent(color, 0x1A))
-            } else null
+        // order: mic, type, stop, end, five screen actions, five tools
+        icons.forEachIndexed { i, icon ->
+            icon.setColor(when (i) { 0 -> color; 1 -> blue; 2 -> amber; 3 -> red; in 4..8 -> violet; else -> teal })
         }
+        tiles.forEachIndexed { i, tile ->
+            val fill = when (i) { 0 -> color; 1 -> blue; 2 -> amber; 3 -> red; in 4..8 -> violet; else -> teal }
+            tile.background = GradientDrawable().apply {
+                // round for the live controls, soft squares for the shortcuts
+                if (i < 4) shape = GradientDrawable.OVAL else cornerRadius = dp(14).toFloat()
+                setColor(ColorUtils.setAlphaComponent(fill, if (i == 0) 0x1A else 0x26))
+            }
+        }
+        headings.forEachIndexed { i, h -> h.setTextColor(if (i == 0) violet else teal) }
+        historyScroll.background = GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(ColorUtils.setAlphaComponent(color, 0x0F)) }
         divider.setBackgroundColor(ColorUtils.setAlphaComponent(color, 0x1F))
     }
 
