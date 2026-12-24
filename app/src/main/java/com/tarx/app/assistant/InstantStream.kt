@@ -163,6 +163,9 @@ class InstantGrammar(private val lexicon: () -> Lexicon) : Grammar<InstantStep> 
         private val OPEN_VERBS = setOf("open", "launch", "start")
         private val OPEN_LEAD = setOf("the", "my", "app")
         private val OPEN_TAIL = setOf("kholo", "khol", "karo", "kar", "do", "open", "please")
+        private val TAP_VERBS = setOf("tap", "click", "press", "touch", "hit", "select")
+        private val TAP_LEAD = setOf("on", "the", "button", "icon", "option", "tab")
+
         /** Words that start a command by themselves, anywhere in a sentence. Shorter commands only count at the start or after "and / then". */
         private val STRONG = setOf("open", "launch", "turn", "switch", "set", "go", "take", "scroll", "swipe", "tap", "click", "press", "increase", "decrease", "raise", "lower",
             "lock", "close", "enable", "disable", "zoom", "select", "show", "put", "make", "wake", "dismiss", "clear", "search", "google", "play", "watch")
