@@ -692,6 +692,26 @@ html[data-theme=dark]{--bg:#000;--sf:#000;--sf2:#0E0E0E;--sf3:#222;--line:transp
 html[data-theme=dark] #acglow{display:none!important}
 html[data-theme=dark] body :is(#_a#_b,.card,.card.pcard,.np,.todo-card,.htimer-card,#hcap,#actTabs,details.acx,#insL,#msgs .m.a,.slist,.sys-tile){background:transparent!important;border:0!important;box-shadow:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
 html[data-theme=dark] body :is(#_a#_b,.chip,.f,#aq,#ci,.dd,.seg,.cpb,.btn,.icbtn,.pm,.stepc,.gp,#nv,#nv .lgs,#nvfab,.appic,.acci){border:0!important;box-shadow:none!important}
+/* ---------- speed: no live blur or masks ---------- */
+html body :is(#_a#_b,*),html body :is(#_a#_b,*)::before,html body :is(#_a#_b,*)::after{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+#acts .bar,html[data-theme=light] #acts .bar{background:var(--bg);-webkit-mask-image:none;mask-image:none}
+/* ---------- light: flat and clean, no shadows that can be clipped ---------- */
+html[data-theme=light]{--sh:none;--sh-up:none;--rim:none;--glass:#fff;--dockbg:#fff}
+html[data-theme=light] #acglow{display:none!important}
+html[data-theme=light] body :is(#_a#_b,.card,.np,.todo-card,.htimer-card,#hcap,#hstate,#actTabs,details.acx,#insL,#msgs .m.a,#chat .inp,.sys-tile,.chip,.f,#aq,#setq,.dd,.seg,.cpb,.btn,.icbtn,.appic,.acci,#nv,#nv .lgs,#nvfab,.themes button){box-shadow:none!important}
+html[data-theme=light] body :is(#_a#_b,#orb,#orb::before){box-shadow:none!important}
+html[data-theme=light] #nv{border:1px solid var(--line)}
+/* ---------- soft dark + grouped settings rows with thin separators ---------- */
+html[data-theme=dark]{--bg:#0C0C0C;--sf:#1F1F1E;--sf2:#2A2A29;--sf3:#383836;--dockbg:#1F1F1E}
+html[data-theme=dark] body #nv{background:#1F1F1E!important}
+#set .sgrp{gap:8px;margin-bottom:10px}
+#set #setb{margin-bottom:calc(var(--dock) + var(--sab));padding-bottom:12px}
+html body #set :is(#_a#_b,.slist){display:flex;flex-direction:column;gap:3px;background:transparent!important;border-radius:0}
+html body #set :is(#_a#_b,.slist>.card,.slist>.btn){background:var(--sf)!important;border-radius:5px!important}
+html body #set :is(#_a#_b,.slist>:first-child){border-top-left-radius:22px!important;border-top-right-radius:22px!important}
+html body #set :is(#_a#_b,.slist>:last-child){border-bottom-left-radius:22px!important;border-bottom-right-radius:22px!important}
+html body #set :is(#_a#_b,#setq){background:var(--sf)!important}
+html body #set :is(#_a#_b,.accv,.cpb){background:var(--sf2)!important}
 </style>
 </head><body>
 <div id="ph" data-tab="home">

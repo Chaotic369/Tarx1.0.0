@@ -62,10 +62,12 @@ object TarxPlayer {
         pane.go(if (id != null) "https://m.youtube.com/watch?v=$id" else "https://m.youtube.com/results?search_query=" + Uri.encode(query))
         var waited = 0
         while (pane.url == before && waited < 2_000) { delay(100); waited += 100 }
-        delay(1_200)   // the previous song must not be taken for the new one
-        repeat(30) {
-            if (js(pane, START).contains("playing")) return@withContext true
-            delay(500)
+        delay(400)   // the previous song must not be taken for the new one
+        repeat(60) {
+            // with a known id, only that video counts, so the old song is never taken for the new one
+            val here = id == null || js(pane, "location.href").contains(id)
+            if (here && js(pane, START).contains("playing")) return@withContext true
+            delay(250)
         }
         false
     }

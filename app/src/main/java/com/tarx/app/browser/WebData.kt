@@ -70,7 +70,7 @@ object WebData {
                 // wait until the address changes, so the previous page is never read as the answer
                 var waited = 0
                 while (pane.url == before && waited < 2_000) { delay(100); waited += 100 }
-                delay(500)
+                delay(200)
             }
             val end = SystemClock.elapsedRealtime() + 14_000L
             var data: JSONObject? = null
@@ -80,12 +80,13 @@ object WebData {
                 val d = runCatching { JSONObject(dom(pane, "extract")) }.getOrNull()
                 if (d != null) {
                     data = d
+                    val ready = d.optString("answer").isNotBlank() || (d.optJSONArray("results")?.length() ?: 0) >= 3
                     val now = d.optString("text").length + d.optString("answer").length
                     same = if (now == size) same + 1 else 0
                     size = now
-                    if (d.optBoolean("needsUser") || (d.optBoolean("done") && now > 0 && same >= 1) || same >= 5) break
+                    if (d.optBoolean("needsUser") || ((d.optBoolean("done") || ready) && now > 0 && same >= 1) || same >= 5) break
                 }
-                delay(400)
+                delay(250)
             }
             if (data == null) {
                 // an older hot-pushed page script, or a page Tarx does not read

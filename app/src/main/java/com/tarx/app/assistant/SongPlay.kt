@@ -39,7 +39,7 @@ object SongPlay {
         RegexOption.IGNORE_CASE,
     )
 
-    private val http = OkHttpClient.Builder().callTimeout(2, TimeUnit.SECONDS).build()
+    private val http = OkHttpClient.Builder().callTimeout(3, TimeUnit.SECONDS).build()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var pendingKey = ""
     private var pending: Deferred<String?>? = null
@@ -102,7 +102,7 @@ object SongPlay {
         return if (id != null || player == "brave" || player == "chrome") start(page, fromSearch()) else start(fromSearch(), page)
     }
 
-    private fun prefs(ctx: Context) = ctx.getSharedPreferences("song_ids_v2", Context.MODE_PRIVATE)
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("song_ids_v3", Context.MODE_PRIVATE)
     private fun cached(ctx: Context, q: String) = prefs(ctx).getString(q, null)
 
     @Synchronized
@@ -143,11 +143,11 @@ object SongPlay {
             ?.also { prefs(ctx).edit().putString(q, it).apply() }
     }
 
-    /** Among the first 8 videos, the one whose title and channel carry most of the spoken words. Ties keep YouTube's order. */
+    /** Best of the first 12 videos: whole-word matches, official uploads and YouTube's own order. */
     private fun best(q: String, root: JSONObject): String? {
         val found = mutableListOf<JSONObject>()
         fun walk(n: Any?) {
-            if (found.size >= 8) return
+            if (found.size >= 12) return
             if (n is JSONObject) {
                 n.optJSONObject("videoRenderer")?.let { found.add(it) }
                 n.keys().forEach { walk(n.opt(it)) }
@@ -156,11 +156,20 @@ object SongPlay {
         walk(root.opt("contents"))
         // Titles in Hindi script are matched too: both sides go through the same Roman spelling.
         fun text(v: JSONObject, k: String) = Roman.of(v.optJSONObject(k)?.optJSONArray("runs")?.optJSONObject(0)?.optString("text").orEmpty())
-        val words = q.split(" ").filter { it.length > 1 }
-        return found.maxByOrNull { v ->
+        val split = Regex("[^\\p{L}\\p{M}\\p{N}]+")
+        val words = q.lowercase().split(split).filter { it.length > 1 }
+        val asked = words.toSet()
+        val many = listOf("jukebox", "mashup", "nonstop", "playlist", "collection", "teaser", "trailer", "lofi", "instrumental")
+        return found.withIndex().maxByOrNull { (rank, v) ->
             val title = text(v, "title").lowercase()
-            val all = (title + " " + text(v, "ownerText").lowercase()).replace(Regex("[^\\p{L}\\p{N}]+"), " ")
-            words.count { it in all } * 10 - JUNK.count { it in title && it !in q } * 6
-        }?.optString("videoId")?.ifBlank { null }
+            val channel = text(v, "ownerText").lowercase()
+            val titleWords = title.split(split).toSet()
+            val channelWords = channel.split(split).toSet()
+            var score = words.sumOf { w -> if (w in titleWords) 12 else if (w in channelWords) 8 else if (w in title) 4 else 0 }
+            if (words.size > 1 && title.contains(words.joinToString(" "))) score += 10
+            if (channel.endsWith("- topic") || "vevo" in channel || "official" in title || "official" in channel) score += 5
+            score -= (JUNK + many).count { it in titleWords && it !in asked } * 10
+            score - rank
+        }?.value?.optString("videoId")?.ifBlank { null }
     }
 }

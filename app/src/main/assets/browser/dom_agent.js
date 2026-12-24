@@ -383,7 +383,7 @@
       // weather, calculator / conversions, short facts, featured snippet, knowledge panel
       const w = document.querySelector('#wob_wc');
       if (w) answer = tidy(w.innerText).slice(0, 300);
-      for (const q of ['#cwos', '[data-tts="answers"]', '.dDoNo', '.Z0LcW', '.IZ6rdc', '.hgKElc', '.LGOjhe', '[data-attrid="wa:/description"]', '.kno-rdesc span']) {
+      for (const q of ['#cwos', '[data-tts="answers"]', '.dDoNo', '.Z0LcW', '.IZ6rdc', '.hgKElc', '.LGOjhe', '[data-attrid="wa:/description"]', '.kno-rdesc span', '#wob_tm', '.IsqQVc', '.pclqee', 'span[jsname="vWLAgc"]', '[data-attrid="Price"]', '.zCubwf', '.sXLaOe', '[data-attrid^="kc:/"] .LrzXr']) {
         if (answer) break;
         const e = document.querySelector(q);
         if (e && visible(e)) answer = tidy(e.innerText).slice(0, 600);
@@ -396,7 +396,7 @@
         let box = a;
         while (box.parentElement && box.parentElement.innerText.length < 600 && box.parentElement.querySelectorAll('h3, [role=heading]').length < 2) box = box.parentElement;
         const title = tidy(h.innerText);
-        const snippet = tidy(box.innerText).split('\n').filter(l => l.length > 40 && l !== title && !l.startsWith('http')).join(' ').slice(0, 260);
+        const snippet = tidy(box.innerText).split('\n').filter(l => l.length > 25 && l !== title && !l.startsWith('http')).join(' ').slice(0, 260);
         results.push({ title, snippet, url: a.href });
         if (results.length >= 8) break;
       }
