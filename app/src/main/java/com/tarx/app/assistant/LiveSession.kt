@@ -3394,7 +3394,15 @@ When you finish a task, say so in one short sentence. If the user says stop or g
         val live = runCatching { entries.toList() }.getOrDefault(emptyList())
         val turn = TurnLog.turnAt(live, at) ?: LiveHistory.load(app).firstNotNullOfOrNull { TurnLog.turnAt(it.entries, at) } ?: return null
         val screenOk = TurnLog.screenFits(turn, lastScreenAt)
-        return WrongStore.toggle(app, turn, System.currentTimeMillis(), if (screenOk) lastScreen else "", if (screenOk) lastScreenPkg else "", note)
+        val marked = WrongStore.toggle(app, turn, System.currentTimeMillis(), if (screenOk) lastScreen else "", if (screenOk) lastScreenPkg else "", note)
+        // A marked run also forgets the words that started it, so they do not start it again.
+        if (marked && turn.skillId > 0) scope.launch(Dispatchers.IO) {
+            val (_, actions, _) = app.repo.snapshot()
+            val a = actions.firstOrNull { it.id == turn.skillId } ?: return@launch
+            val kept = PhraseLearn.without(a.phrases, a.name, turn.heard)
+            if (kept.size < a.phrases.size) { app.repo.saveAction(a.copy(phrases = kept)); refreshCatalog() }
+        }
+        return marked
     }
 
     private var persistJob: Job? = null

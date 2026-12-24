@@ -21,7 +21,33 @@ object PhraseLearn {
         for (ch in t) { if (ch in "aeiouyh") { prev = ch; continue }; if (ch != prev) sb.append(ch); prev = ch }
         if (sb.isEmpty()) w else sb.toString()
     }
-    fun sameSound(a: String, b: String): Boolean = norm(a) == norm(b) || (key(a).isNotEmpty() && key(a) == key(b))
+    /** The vowels right after a word's first sound, roughly grouped: "like" and "lock" differ here though their consonants match. */
+    private fun vowels(w: String): String {
+        var i = 0
+        if (w.isNotEmpty() && w[0] !in "aeiou") { i = if (w.startsWith("ph")) 2 else 1 }
+        while (i < w.length && w[i] in "yh") i++
+        val sb = StringBuilder()
+        while (i < w.length && w[i] in "aeiouy") {
+            val v = when (w[i]) { 'a' -> 'a'; 'e', 'i', 'y' -> 'e'; else -> 'o' }
+            if (sb.isEmpty() || sb.last() != v) sb.append(v)
+            i++
+        }
+        return sb.toString()
+    }
+
+    /** Same consonants word for word, and the same vowels unless one spelling left them out ("karo" / "kro"). */
+    fun sameSound(a: String, b: String): Boolean {
+        if (norm(a) == norm(b)) return true
+        if (key(a).isEmpty() || key(a) != key(b)) return false
+        return norm(a).split(' ').zip(norm(b).split(' ')).all { (x, y) ->
+            val p = vowels(x); val q = vowels(y)
+            p == q || p.isEmpty() || q.isEmpty()
+        }
+    }
+
+    /** The skill's phrases without the one that started a run the user marked wrong. Its name always stays. */
+    fun without(phrases: List<String>, name: String, said: String): List<String> =
+        phrases.filter { norm(it) == norm(name) || norm(it) != norm(said) }
 
     private fun norm(s: String) = s.lowercase().replace(Regex("[^\\p{L}\\p{N} ]"), " ").replace(Regex("\\s+"), " ").trim()
 
