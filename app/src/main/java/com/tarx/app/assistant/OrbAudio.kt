@@ -19,6 +19,29 @@ object OrbAudio {
 
     fun voice(l: Float) { voice = l.coerceIn(0f, 1f); voiceAt = SystemClock.elapsedRealtime() }
 
+    private val speechToken = Any()
+    private var speechEnd = 0L
+
+    /** Tarx's own speech (16-bit mono PCM): the level follows each 40 ms of it, not one average per chunk. */
+    @Synchronized fun speech(b: ByteArray, rate: Int, sink: (Float) -> Unit) {
+        val step = (rate / 25 * 2).coerceAtLeast(2)
+        var at = maxOf(speechEnd, SystemClock.uptimeMillis())
+        var from = 0
+        while (from < b.size) {
+            val to = minOf(from + step, b.size)
+            var sum = 0.0; var i = from
+            while (i + 1 < to) { val v = ((b[i + 1].toInt() shl 8) or (b[i].toInt() and 0xff)).toShort().toInt(); sum += v.toDouble() * v; i += 2 }
+            val l = (Math.sqrt(sum / maxOf(1, (to - from) / 2)) / 32768.0 * 5.0).toFloat().coerceIn(0f, 1f)
+            main.postAtTime({ sink(l) }, speechToken, at)
+            at += (to - from) * 500L / rate
+            from = to
+        }
+        speechEnd = at
+    }
+
+    /** Playback was cut off: drop the levels still waiting. */
+    @Synchronized fun hush() { main.removeCallbacksAndMessages(speechToken); speechEnd = 0L }
+
     /** Polled by the page while the orb is on screen. The music listener is dropped 2 s after the polling stops. */
     @Synchronized fun read(c: Context): Float {
         val now = SystemClock.elapsedRealtime()

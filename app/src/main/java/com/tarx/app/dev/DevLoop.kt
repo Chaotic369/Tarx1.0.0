@@ -346,11 +346,11 @@ class DevLoop(private val c: Context, rawRepo: String, private val log: (String)
             val rel = f.relativeTo(root.canonicalFile).invariantSeparatorsPath
             val lines = readTextFast(rel, f).replace("\r\n", "\n").split('\n')
             val from = (range?.groupValues?.get(1)?.toInt() ?: 1).coerceAtLeast(1)
-            val to = minOf(range?.groupValues?.get(2)?.toInt() ?: lines.size, from + 119, lines.size)
+            val to = minOf(range?.groupValues?.get(2)?.toInt() ?: lines.size, from + 299, lines.size)
             val text = StringBuilder("(${lines.size} lines total)\n")
             for (n in from..to) {
                 val line = "$n| ${lines[n - 1]}\n"
-                if (n > from && text.length + line.length > 5_500) { text.append("(STOPPED before line $n: READ from $n for the rest)\n"); break }
+                if (n > from && text.length + line.length > 11_000) { text.append("(STOPPED before line $n: READ from $n for the rest)\n"); break }
                 text.append(line)
             }
             safe(text.toString())
@@ -375,12 +375,14 @@ class DevLoop(private val c: Context, rawRepo: String, private val log: (String)
                 val lines = content.replace("\r\n", "\n").split('\n')
                 for (i in lines.indices) {
                     if (lines[i].contains(q, ignoreCase = true)) {
-                        hits.add("$rel:${i + 1}: ${lines[i].trim().take(200)}")
+                        // The first hits come with their neighbours, ready to copy into @@FIND.
+                        hits.add(if (hits.size >= 6) "$rel:${i + 1}: ${lines[i].trim().take(200)}" else
+                            (maxOf(0, i - 4)..minOf(lines.lastIndex, i + 4)).joinToString("\n", "--- $rel\n") { "${it + 1}| ${lines[it].take(200)}" })
                         if (hits.size >= 80) break
                     }
                 }
             }
-            safe(hits.joinToString("\n").ifEmpty { "No match." })
+            safe(hits.joinToString("\n").take(11_000).ifEmpty { "No match." })
         }
         "EDIT", "NEW", "DELETE" -> {
             val f = DevProtocol.file(root, cmd.arg)
@@ -404,6 +406,7 @@ class DevLoop(private val c: Context, rawRepo: String, private val log: (String)
                         throw IllegalArgumentException(e.message + DevProtocol.nearHint(cur, cmd.find))
                     }
                     require(updated != cur) { "REPLACE gives the same text, so nothing changes." }
+                    DevProtocol.bracketError(path, cur, updated)?.let { throw IllegalArgumentException(it) }
                     f.writeText(updated)
                     ramCache[path] = updated
                     ramSizes[path] = f.length()
@@ -412,6 +415,7 @@ class DevLoop(private val c: Context, rawRepo: String, private val log: (String)
                     require(!f.exists()) { "File exists, use EDIT." }
                     f.parentFile?.mkdirs()
                     val body = cmd.body + "\n"
+                    DevProtocol.bracketError(path, "", body)?.let { throw IllegalArgumentException(it) }
                     f.writeText(body)
                     ramCache[path] = body
                     ramSizes[path] = f.length()

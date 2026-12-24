@@ -22,8 +22,8 @@ object DevProtocol {
         "@@DONE short commit message",
         "@@END_OF_REPLY 1",
         F4,
-        "OTHER COMMANDS: @@READ path 1-120 | @@GREP text | @@TREE folder | @@NEW path ... @@END | @@DELETE path | @@ASK question",
-        "REPO MAP: UI colors/cards/nav/orb/caption -> app/src/main/assets/ui/index.html: add CSS ONLY inside the LAST <style id=\"patch\"> block (GREP for it). Earlier :root and style blocks are overridden by <style id=\"premium\">, so editing them changes nothing. Copy its selector prefix and use !important (hot-pushes live in 2s). Position of the home orb or the bottom nav bar: @@GREP --orb-down, then @@EDIT that :root line in <style id=\"patch\"> and change only the numbers (bigger --orb-down = orb lower, bigger --nav-up = bar higher); default prefs -> app/src/main/java/com/tarx/app/data/Settings.kt; overlay -> app/src/main/assets/overlay/blackout.html.\nRULES: 1) End with @@END_OF_REPLY N matching TURN N. 2) Copy @@FIND only from code shown to you in this chat. If you have not seen the exact lines, reply with @@GREP or @@READ first. Never write existing code from memory, and never say anything is done: only Tarx applies edits. 3) Strip '12| ' line numbers from @@FIND. 4) Ensure valid syntax. Never edit .github/ or signing files."
+        "OTHER COMMANDS: @@READ path 1-300 | @@GREP text | @@TREE folder | @@NEW path ... @@END | @@DELETE path | @@ASK question",
+        "REPO MAP: UI colors/cards/nav/orb/caption -> app/src/main/assets/ui/index.html: add CSS ONLY inside the LAST <style id=\"patch\"> block (GREP for it). Earlier :root and style blocks are overridden by <style id=\"premium\">, so editing them changes nothing. Copy its selector prefix and use !important (hot-pushes live in 2s). Position of the home orb or the bottom nav bar: @@GREP --orb-down, then @@EDIT that :root line in <style id=\"patch\"> and change only the numbers (bigger --orb-down = orb lower, bigger --nav-up = bar higher); default prefs -> app/src/main/java/com/tarx/app/data/Settings.kt; overlay -> app/src/main/assets/overlay/blackout.html.\nBE FAST: put every command you need in ONE reply (several @@GREP/@@READ together, or all @@EDITs plus @@DONE). @@GREP returns the surrounding lines, so you can often @@EDIT straight after it.\nRULES: 1) End with @@END_OF_REPLY N matching TURN N. 2) Copy @@FIND only from code shown to you in this chat. If you have not seen the exact lines, reply with @@GREP or @@READ first. Never write existing code from memory, and never say anything is done: only Tarx applies edits. 3) Strip '12| ' line numbers from @@FIND. 4) Ensure valid syntax. Never edit .github/ or signing files."
     ).joinToString("\n")
     fun parse(reply: String): List<Cmd> {
         val lines = code(reply).replace("\r\n", "\n").split('\n')
@@ -79,6 +79,21 @@ object DevProtocol {
         if (fence > 0 && cur.isNotEmpty()) blocks.add(cur) // unclosed fence recovery
         val cmdBlocks = blocks.filter { b -> b.any { it.trimStart().startsWith("@@") } }
         return if (cmdBlocks.isNotEmpty()) cmdBlocks.flatten().joinToString("\n") else clip
+    }
+
+    private val CODE_NOISE = Regex("\"\"\"[\\s\\S]*?\"\"\"|\"(?:\\\\.|[^\"\\\\\\n])*\"|'(?:\\\\.|[^'\\\\\\n])*'|/\\*[\\s\\S]*?\\*/|//[^\\n]*")
+    private val CSS_NOISE = Regex("\"(?:\\\\.|[^\"\\\\\\n])*\"|'(?:\\\\.|[^'\\\\\\n])*'|/\\*[\\s\\S]*?\\*/")
+
+    /** A bracket problem that an edit newly introduces, caught here so it never costs a failed build. */
+    fun bracketError(path: String, before: String, after: String): String? {
+        val noise = when (path.substringAfterLast('.')) { "kt", "kts" -> CODE_NOISE; "css", "json" -> CSS_NOISE; else -> return null }
+        fun balance(s: String): List<Int> {
+            val code = noise.replace(s, "")
+            return listOf("{}", "()", "[]").map { p -> code.count { it == p[0] } - code.count { it == p[1] } }
+        }
+        val now = balance(after)
+        if (now.all { it == 0 } || balance(before).any { it != 0 }) return null
+        return "This would leave brackets unbalanced in $path (open minus close: {}=${now[0]} ()=${now[1]} []=${now[2]}). Nothing changed: send the corrected block."
     }
 
     fun blocked(path: String): Boolean {

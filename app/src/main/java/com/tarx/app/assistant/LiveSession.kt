@@ -1547,7 +1547,7 @@ When you finish a task, say so in one short sentence. If the user says stop or g
                         while (chain && System.currentTimeMillis() - chainAt < 150L) delay(15)
                         delay(20)
                     }
-                    t.write(c, 0, c.size); TurnTimeline.play(); lastWrite = System.currentTimeMillis(); gate.played(lastWrite); val pl = rmsOf(c, c.size); lastPlayRms = pl / 5f; lastPlayAt = lastWrite; app.overlay.pushLiveLevel(pl)
+                    t.write(c, 0, c.size); TurnTimeline.play(); lastWrite = System.currentTimeMillis(); gate.played(lastWrite); val pl = rmsOf(c, c.size); lastPlayRms = pl / 5f; lastPlayAt = lastWrite; OrbAudio.speech(c, rate) { app.overlay.pushLiveLevel(it) }
                 }
             } finally { gate.stopped(); runCatching { t.stop() }; t.release() }
         }
@@ -1569,6 +1569,7 @@ When you finish a task, say so in one short sentence. If the user says stop or g
     /** The user spoke over Tarx: drop queued speech immediately. */
     private fun clearPlayback() {
         turnAudioOpen = false
+        OrbAudio.hush()
         while (playQueue.tryReceive().isSuccess) { }
         track?.let { runCatching { it.pause(); it.flush(); it.play() } }
     }

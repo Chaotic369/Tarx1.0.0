@@ -54,7 +54,8 @@ class OrbView(ctx: Context) : View(ctx) {
     @Volatile var strokeMul = 1f
     @Volatile private var level = 0f
     private var swell = 0f   // the voice level, eased, so the orb breathes instead of jumping
-    fun push(l: Float) { if (l > level) level = l.coerceIn(0f, 1f) }
+    fun push(l: Float) { if (boost(l) > level) level = boost(l) }
+    private fun boost(l: Float) = (kotlin.math.sqrt(l.coerceIn(0f, 1f)) * 1.35f).coerceAtMost(1f)
 
     private val base = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val next = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.ADD) }
@@ -110,8 +111,8 @@ class OrbView(ctx: Context) : View(ctx) {
         val dt = if (last == 0L) 0.016f else min(0.05f, (now - last) / 1_000_000_000f)
         last = now
         t += dt
-        level *= exp(-dt * 3.4f)
-        swell += (level - swell) * min(1f, dt * 6f)
+        level *= exp(-dt * 7f)
+        swell += (level - swell) * min(1f, dt * if (level > swell) 22f else 9f)
 
         val gpu = shader
         if (gpu != null && android.os.Build.VERSION.SDK_INT >= 33) {
@@ -121,7 +122,7 @@ class OrbView(ctx: Context) : View(ctx) {
             gpu.setFloatUniform("uC", width / 2f, height / 2f)
             gpu.setFloatUniform("uH", h)
             gpu.setFloatUniform("uT", flow)
-            gpu.setFloatUniform("uL", swell)
+            gpu.setFloatUniform("uL", swell * 2.2f)
             c.drawRect(width / 2f - h, height / 2f - h, width / 2f + h, height / 2f + h, live)
             if (isAttachedToWindow && visibility == VISIBLE) postInvalidateOnAnimation()
             return
@@ -139,7 +140,7 @@ class OrbView(ctx: Context) : View(ctx) {
             3 -> -0.04f + sin(t * 4.5f) * 0.015f
             else -> sin(t * 1.4f) * 0.02f
         }
-        val grow = 1f + swell * 0.035f + pulse
+        val grow = 1f + swell * 0.14f + pulse
         val half = size * SPILL * grow * 0.8f / 2f
         dst.set(width / 2f - half, height / 2f - half, width / 2f + half, height / 2f + half)
 
