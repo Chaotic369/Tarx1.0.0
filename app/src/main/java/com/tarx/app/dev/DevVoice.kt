@@ -71,6 +71,10 @@ object DevVoice {
             return true
         }
         fun has(r: String) = Regex(r, RegexOption.IGNORE_CASE).matches(t)
+        if (has("(?:cancel|stop|abort) (?:the )?(?:self[- ]?)?patch(?:ing)?|(?:self[- ]?)?patch (?:cancel|band|roko)(?: karo| kar do)?")) {
+            reply(run(c, "cancel", ""))
+            return true
+        }
         when {
             HOT_ON.matches(t) -> {
                 HotSync.setHot(c, true)
@@ -116,6 +120,11 @@ object DevVoice {
         DevRoute.prefFor(ai)?.let { DevLoop.cfg(c).edit().putString("ai_pkg", it).apply() }   // "use Gemini" is remembered
         if (op.equals("status", true)) return if (DevService.running()) "NOT DONE, still working. Latest step: ${DevService.text().lines().lastOrNull().orEmpty()}"
             else DevLoop.lastReport(c)
+        if (op.equals("cancel", true)) {
+            if (!DevService.running()) return "Nothing is running."
+            DevBridge.cancel()
+            return "Cancelling the patch."
+        }
         if (DevService.running()) return "A change is already running. Latest step: ${DevService.text().lines().lastOrNull().orEmpty()}. A new choice of AI counts from the next run."
         if (change.isBlank()) return "Ask what to change."
         val p = DevLoop.cfg(c)

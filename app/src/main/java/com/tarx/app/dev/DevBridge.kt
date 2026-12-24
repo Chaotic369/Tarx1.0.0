@@ -8,6 +8,9 @@ object DevBridge {
     class Message(val text: String, val newChat: Boolean, val id: Int)
 
     @Volatile var chatFull = false
+    /** Set by "cancel patch"; every wait in the job checks it. */
+    @Volatile var cancelled = false
+    fun checkCancel() = check(!cancelled) { "Cancelled by you. Anything already pushed stays on main." }
     private var turn = 0
     private val OURS = Regex("""\(Turn \d+\. End your reply""")
     private val END = Regex("@@END_OF_REPLY\\s*(\\d*)")
@@ -63,7 +66,7 @@ object DevBridge {
 
     @Synchronized fun clearParts() { parts.setLength(0); last = "" }
 
-    fun reset() { clearParts(); pending = null; replies.clear(); answers.clear(); question = null; chatFull = false }
+    fun reset() { clearParts(); pending = null; replies.clear(); answers.clear(); question = null; chatFull = false; cancelled = false }
 
     @Volatile var question: String? = null
         private set
@@ -74,6 +77,8 @@ object DevBridge {
         question = q
         try { posted(); return answers.poll(30, TimeUnit.MINUTES) } finally { question = null }
     }
+
+    fun cancel() { cancelled = true; answers.offer("no") }
 
     fun answer(text: String) { if (question != null) answers.offer(text) }
 }

@@ -441,6 +441,15 @@ class DevLoop(private val c: Context, rawRepo: String, private val log: (String)
             else -> message + "\n\nReply with one code block ending with @@END_OF_REPLY " + message.substringBefore('\n').removePrefix("TURN ") +
                 ". Only Tarx applies edits, so never say they are done."
         }
+        return try { relay(body, fresh) } catch (e: Exception) {
+            DevBridge.checkCancel()
+            log("Retrying in a new chat: ${e.message}")
+            val again = if (first) body else DevProtocol.SYSTEM + "\n\n" + DevContext.recap(brief, changed, message)
+            relay(again, true)
+        }
+    }
+
+    private fun relay(body: String, fresh: Boolean): String {
         // A follow-up goes back to the page that holds this job's chat, whatever is open now.
         val follow = !fresh && BrowserRelay.lastSite.isNotEmpty()
         return safe(BrowserRelay.ask(if (follow) BrowserRelay.lastSite else site(c), safe(body), fresh,
@@ -464,6 +473,7 @@ class DevLoop(private val c: Context, rawRepo: String, private val log: (String)
         var dispatched = false
         while (System.currentTimeMillis() - start < 40 * 60_000) {
             Thread.sleep(3_000)
+            DevBridge.checkCancel()
             val runs = get("/actions/runs?head_sha=$sha&per_page=20").getJSONArray("workflow_runs")
             val list = (0 until runs.length()).map { runs.getJSONObject(it) }
             if (list.isEmpty()) {

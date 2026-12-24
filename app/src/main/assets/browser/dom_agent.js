@@ -235,11 +235,19 @@
     return 'wait';
   }
 
+  // Last resort: read this turn's block from the page text, whatever elements the site uses.
+  function rescue(turn) {
+    var blocks = (document.body.innerText || '').match(/@@BEGIN(?:(?!@@BEGIN)[\s\S])*?@@END_OF_REPLY[ \t]*\d+/g) || [];
+    var mine = blocks.filter(function (x) { return /^@@BEGIN[ \t]*\n\s*@@[A-Z]/.test(x) && x.indexOf('exact existing lines') < 0 && Number(x.match(/\d+$/)[0]) === turn; });
+    return mine.length ? mine[mine.length - 1] : '';
+  }
+
   function run(cmd, a) {
     try {
       if (cmd === 'snapshot') return snapshot();
       if (cmd === 'lastReply') return lastReply();
       if (cmd === 'probe') return probe();
+      if (cmd === 'rescue') return rescue(a.turn);
       if (cmd === 'compose') return compose(a.text);
       if (cmd === 'submit') return submit();
       if (cmd === 'answer') return answer();

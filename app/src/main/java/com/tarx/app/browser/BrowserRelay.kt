@@ -100,16 +100,36 @@ object BrowserRelay {
         var sig = ""
         var sawBusy = false
         var continues = 0
+        var seen = start
+        var reloaded = false
+        val turn = Regex("(?m)^TURN (\\d+)$").find(text)?.groupValues?.get(1)?.toInt() ?: 0
+        var rescueAt = start + 20_000L
+        var state = "the page never answered"
         while (true) {
             Thread.sleep(POLL)
             val now = SystemClock.elapsedRealtime()
             check(now - start < LIMIT) { "The reply took more than 15 minutes." }
-            val s = probe(pane) ?: continue
+            com.tarx.app.dev.DevBridge.checkCancel()
+            val s = probe(pane)
+            // Fallback: if the normal reading has not finished, look for this turn's marked block in the whole page.
+            if (marked && turn > 0 && now >= rescueAt) {
+                rescueAt = now + 3_000L
+                val found = run(pane, "rescue", JSONObject().put("turn", turn))
+                if (found.startsWith("@@BEGIN")) { android.util.Log.i("TarxDev", "rescued reply for turn $turn"); return found }
+            }
+            if (s == null) {
+                // The page script is gone (reload or crash): put it back once, then give up with a reason.
+                if (!reloaded && now - seen > 15_000L) { reloaded = true; main.post { pane.agent()?.onPageFinished() } }
+                check(now - seen < 60_000L) { "Tarx lost contact with the AI page for 60 seconds." }
+                continue
+            }
+            seen = now
+            state = "replies=" + s.optInt("n") + " writing=" + s.optBoolean("busy") + " endMarker=" + s.optBoolean("eof")
             val busy = s.getBoolean("busy")
             if (busy) sawBusy = true
             val curSig = s.getString("sig")
             if (curSig != sig) { sig = curSig; changed = now }
-            check(now - changed < SILENCE) { "Nothing changed for 3 minutes." }
+            check(now - changed < SILENCE) { "No readable reply for 3 minutes ($state)." }
             val eof = s.optBoolean("eof", false)
             val quiet = com.tarx.app.dev.DevRoute.quietMs(eof, busy, sawBusy, marked)
             if (busy || s.getInt("n") == 0 || now - changed < quiet) continue
@@ -126,6 +146,7 @@ object BrowserRelay {
     private fun until(ms: Long, problem: String, ok: () -> Boolean) {
         val end = SystemClock.elapsedRealtime() + ms
         while (!ok()) {
+            com.tarx.app.dev.DevBridge.checkCancel()
             check(SystemClock.elapsedRealtime() < end) { problem }
             Thread.sleep(POLL)
         }

@@ -18,7 +18,7 @@ object DevRoute {
         else -> 650L
     }
 
-    private val STAGE = Regex("^(Fetching|Waiting for|Asking Gemini|Gemini is busy|Committing|Build failed|Hot-push|Downloading)")
+    private val STAGE = Regex("^(Fetching|Waiting for|Retrying|Asking Gemini|Gemini is busy|Committing|Build failed|Hot-push|Downloading)")
 
     /** Log lines worth showing in the chat, so a long job is never silent. */
     fun isStage(line: String) = STAGE.containsMatchIn(line)

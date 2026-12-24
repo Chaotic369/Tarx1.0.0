@@ -110,7 +110,7 @@ class DevService : Service() {
                         nm.notify(74, alert)
                     }
                 }
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 result = "NOT DONE: " + (e.message ?: e.javaClass.simpleName)
             } finally {
                 if (wake.isHeld) wake.release()

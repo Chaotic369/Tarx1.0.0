@@ -1276,7 +1276,7 @@ When you finish a task, say so in one short sentence. If the user says stop or g
                 "op start: make AND apply the change (commit, build, announce when done), also when the user names the AI that should write it. op prompt: only when they just want to ask an AI and apply nothing. op status: the real progress or result, call it whenever they ask if it is done. " +
                 "Pass app whenever the user says who should write it, even on its own ('Gemini se karo'). " +
                 "Fill change yourself with the full request and every detail from the conversation; never ask the user what to write.",
-                "op" to "prompt, start or status", "change" to "The full request, for op prompt or start", "app" to "AI site named by the user: Gemini, Claude or ChatGPT", required = listOf("op")),
+                "op" to "prompt, start, status or cancel (stops a running patch)", "change" to "The full request, for op prompt or start", "app" to "AI site named by the user: Gemini, Claude or ChatGPT", required = listOf("op")),
             decl("git_manage", "Everything for git, GitHub and the files inside a repository. Pick ONE action and pass only the fields it needs. " +
                 "GIT on the phone: clone, init, set_remote, status, add, commit(message), log(limit,path), diff(path), show(ref), branches, create_branch, switch_branch, delete_branch, merge, fetch, pull, push, force_push, push_tags, tag(ref,message), tags, stash, stash_pop, revert(ref), reset_hard, restore(path), zip_import, zip_export, job_status. " +
                 "FILES in a repo (a GitHub repo not on the phone is cloned automatically; changes stay local until commit and push): " +
