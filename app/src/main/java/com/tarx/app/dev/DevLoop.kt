@@ -3,11 +3,8 @@
 import android.content.Context
 import com.tarx.app.browser.BrowserRelay
 import com.tarx.app.data.GitToken
-import com.tarx.app.data.SettingsRepo
 import com.tarx.app.git.GitHubToken
 import com.tarx.app.git.RepoOps
-import kotlinx.coroutines.runBlocking
-import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
@@ -16,7 +13,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.zip.ZipInputStream
 
 /** RAM-cached fetch -> auto-context -> AI edits -> commit to main -> wait for build -> download APK. */
-class DevLoop(private val c: Context, rawRepo: String, private val forceApi: Boolean = false, private val log: (String) -> Unit) { private val repo = rawRepo.ifBlank { "chaotic369/tarx1.0.0" }
+class DevLoop(private val c: Context, rawRepo: String, private val log: (String) -> Unit) { private val repo = rawRepo.ifBlank { "chaotic369/tarx1.0.0" }
     private val gh = GitHubToken(c)
     private val api = RepoOps(gh)
     private val root = File(c.filesDir, "devrepo/" + RepoOps.checkRepo(repo).substringAfter('/'))
@@ -32,6 +29,18 @@ class DevLoop(private val c: Context, rawRepo: String, private val forceApi: Boo
         /** True while a job runs: hot push and auto update wait, so they cannot reload the AI chat or restart the app. */
         @Volatile var running = false
             private set
+
+        fun saveReport(c: Context, text: String, builtOn: Int = 0) =
+            cfg(c).edit().putString("report", text).putInt("report_vc", builtOn).apply()
+
+        /** What the last job really did, so "is it done?" is answered from facts, not from a model's memory. */
+        fun lastReport(c: Context): String {
+            val p = cfg(c)
+            val text = p.getString("report", null) ?: return "No patch job is recorded, so nothing is confirmed."
+            val before = p.getInt("report_vc", 0)
+            if (before == 0) return text
+            return text + if (com.tarx.app.BuildConfig.VERSION_CODE > before) " The new build is installed." else " It is NOT installed yet: tap Install."
+        }
 
         // Process-wide RAM hot-cache for instant READ / GREP / TREE / auto-fetch across runs.
         private val ramCache = ConcurrentHashMap<String, String>()
@@ -180,6 +189,8 @@ class DevLoop(private val c: Context, rawRepo: String, private val forceApi: Boo
     var lastHotPushed = false
         private set
 
+    fun summary() = "commit ${cachedSha.take(7)} (${changed.joinToString { it.substringAfterLast('/') }})"
+
     fun run(task: String): File {
         lastHotPushed = false
         running = true
@@ -216,7 +227,7 @@ class DevLoop(private val c: Context, rawRepo: String, private val forceApi: Boo
         var next = brief
         var failures = 0
         var idle = 0
-        for (turn in 1..8) {
+        for (turn in 1..14) {
             val reply = ask("TURN $turn\n$next", turn == 1)
             var done: String? = null
             var failedEdit = false
@@ -237,7 +248,8 @@ class DevLoop(private val c: Context, rawRepo: String, private val forceApi: Boo
                 if (!RepoGuess.isSelf(repo)) {
                     // Another repo: commit only. Hot push and APK install are for Tarx itself.
                     log("Committing ${changed.size} file(s) to $repo")
-                    api.commit(repo, "main", changed.associateWith { p -> File(root, p).takeIf { it.isFile }?.readBytes() }, done)
+                    cachedSha = api.commit(repo, "main", changed.associateWith { p -> File(root, p).takeIf { it.isFile }?.readBytes() }, done)
+                    runCatching { shaFile.writeText(cachedSha) }
                     remember(done)
                     return File(c.cacheDir, "tarx-commit.ok")
                 }
@@ -284,7 +296,7 @@ class DevLoop(private val c: Context, rawRepo: String, private val forceApi: Boo
                     .ifBlank { "No valid command found. Reply with ONLY ONE code block starting with @@BEGIN and ending with @@END_OF_REPLY $turn." }
             }
         }
-        error("Stopped after 8 turns without a finished build.")
+        error("Stopped after 14 turns without a finished build.")
     }
 
     private fun remember(change: String) {
@@ -377,6 +389,10 @@ class DevLoop(private val c: Context, rawRepo: String, private val forceApi: Boo
                 require(answer?.trim()?.trimEnd('.')?.lowercase() == "yes") { "The user did not approve changing $path. Do it without that file." }
             }
             if (path !in originals) originals[path] = if (f.isFile) f.readBytes() else null
+            // The phone's copy now differs from GitHub. Forget its SHA, so a job that fails cannot leave
+            // never-pushed edits behind for the next job to read as "already done".
+            cachedSha = ""
+            shaFile.delete()
             when (cmd.op) {
                 "EDIT" -> {
                     val cur = readTextFast(path, f)
@@ -385,6 +401,7 @@ class DevLoop(private val c: Context, rawRepo: String, private val forceApi: Boo
                     } catch (e: Exception) {
                         throw IllegalArgumentException(e.message + DevProtocol.nearHint(cur, cmd.find))
                     }
+                    require(updated != cur) { "REPLACE gives the same text, so nothing changes." }
                     f.writeText(updated)
                     ramCache[path] = updated
                     ramSizes[path] = f.length()
@@ -414,46 +431,20 @@ class DevLoop(private val c: Context, rawRepo: String, private val forceApi: Boo
         while (true) { val t = GitToken.find(out) ?: return out; out = out.replace(t, "[token]") }
     }
 
-    private val history = JSONArray()
-    private fun turnOf(role: String, text: String) = JSONObject().put("role", role).put("parts", JSONArray().put(JSONObject().put("text", text)))
-
     private fun ask(message: String, first: Boolean): String {
-        if (forceApi) return askGemini(message)
         log("Waiting for the reply in the Tarx browser")
         val fresh = first || DevBridge.chatFull
         DevBridge.chatFull = false
         val body = when {
             first -> DevProtocol.SYSTEM + "\n\n" + message
             fresh -> DevProtocol.SYSTEM + "\n\n" + DevContext.recap(brief, changed, message)
-            else -> message
+            else -> message + "\n\nReply with one code block ending with @@END_OF_REPLY " + message.substringBefore('\n').removePrefix("TURN ") +
+                ". Only Tarx applies edits, so never say they are done."
         }
-        return safe(BrowserRelay.ask(site(c), safe(body), fresh, allowFallback = !hasPinnedSite(c), marked = true))
-    }
-
-    /** Hands-free route: the free tier of the Gemini API, with the key saved in Tarx settings. */
-    private fun askGemini(message: String): String {
-        val key = runBlocking { SettingsRepo(c.applicationContext).geminiKey() }
-        require(!key.isNullOrBlank()) { "Add a Gemini key in Tarx settings first." }
-        history.put(turnOf("user", message))
-        val body = JSONObject().put("contents", history)
-            .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", DevProtocol.SYSTEM))))
-        repeat(5) {
-            log("Asking Gemini")
-            val h = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent").openConnection() as HttpURLConnection
-            h.requestMethod = "POST"; h.doOutput = true; h.connectTimeout = 30_000; h.readTimeout = 300_000
-            h.setRequestProperty("content-type", "application/json")
-            h.setRequestProperty("x-goog-api-key", key)
-            h.outputStream.use { it.write(body.toString().toByteArray()) }
-            val code = h.responseCode
-            if (code == 429 || code == 503) { log("Gemini is busy or rate limited, waiting a minute"); Thread.sleep(60_000); return@repeat }
-            val text = (if (code == 200) h.inputStream else h.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
-            check(code == 200) { "Gemini error $code: ${text.take(300)}" }
-            val parts = JSONObject(text).getJSONArray("candidates").getJSONObject(0).getJSONObject("content").getJSONArray("parts")
-            val reply = (0 until parts.length()).joinToString("") { parts.getJSONObject(it).optString("text") }.ifBlank { "(empty)" }
-            history.put(turnOf("model", reply))
-            return reply
-        }
-        error("Gemini free limit reached. Try again later.")
+        // A follow-up goes back to the page that holds this job's chat, whatever is open now.
+        val follow = !fresh && BrowserRelay.lastSite.isNotEmpty()
+        return safe(BrowserRelay.ask(if (follow) BrowserRelay.lastSite else site(c), safe(body), fresh,
+            allowFallback = !follow && !hasPinnedSite(c), marked = true))
     }
 
     /** Reads are safe to repeat, so a dropped connection does not end the job. */

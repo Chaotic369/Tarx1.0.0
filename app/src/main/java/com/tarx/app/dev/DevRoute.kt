@@ -3,13 +3,8 @@ package com.tarx.app.dev
 /** Pure (no Android) choices of Dev mode: who writes the patch, when a reply is finished, what the chat hears. */
 object DevRoute {
     /** The saved choice for an AI the user named; null when the words name none. */
-    fun prefFor(app: String): String? = when {
-        Regex("(?i)\\bapi\\b").containsMatchIn(app) -> "api"
-        else -> listOf("Gemini", "Claude", "ChatGPT").firstOrNull { app.contains(it, true) }?.let { "browser:$it" }
-    }
-
-    /** The API only when the user chose it. Otherwise the AI's own page in the Tarx browser does the work. */
-    fun useApi(pref: String?, hasKey: Boolean) = pref == "api" && hasKey
+    fun prefFor(app: String): String? =
+        listOf("Gemini", "Claude", "ChatGPT").firstOrNull { app.contains(it, true) }?.let { "browser:$it" }
 
     /**
      * How long the page must hold still before the reply is taken. A patch ends with @@END_OF_REPLY ([marked]):
@@ -17,6 +12,7 @@ object DevRoute {
      */
     fun quietMs(end: Boolean, busy: Boolean, sawBusy: Boolean, marked: Boolean): Long = when {
         end && !busy -> 250L
+        marked && !sawBusy -> 20_000L   // no Stop button was ever seen, so a pause proves little
         marked -> 8_000L
         sawBusy -> 800L
         else -> 650L

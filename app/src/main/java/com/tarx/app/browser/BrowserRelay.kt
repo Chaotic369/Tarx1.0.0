@@ -19,6 +19,9 @@ object BrowserRelay {
     private const val LIMIT = 900_000L
     private val main = Handler(Looper.getMainLooper())
     private val AI_SITES = setOf("Gemini", "Claude", "ChatGPT")
+    /** The page that holds the latest conversation. */
+    @Volatile var lastSite = ""
+        private set
 
     @Synchronized
     fun ask(site: String, message: String, newChat: Boolean, allowFallback: Boolean = false, marked: Boolean = false): String {
@@ -39,7 +42,7 @@ object BrowserRelay {
             Thread.sleep(250)
             val pre = probe(p)
             android.util.Log.i("TarxDev", "Relay candidate=$cand pre=$pre newChat=$newChat")
-            if (newChat && pre != null && pre.getInt("old") > 0) { onMain { p.newChat() }; Thread.sleep(1_400) }
+            if (newChat) { onMain { p.newChat() }; Thread.sleep(1_400) }
             val waitMs = if (idx < candidates.lastIndex) 12_000L else 45_000L
             val ok = runCatching {
                 until(waitMs, "not ready") {
@@ -51,6 +54,7 @@ object BrowserRelay {
             if (ok) { chosen = p; chosenSite = cand; break }
         }
         val pane = chosen ?: error("The $chosenSite page did not become ready. Are you signed in?")
+        lastSite = chosenSite
         val parts = split(message)
         var reply = ""
         parts.forEachIndexed { i, part ->
@@ -79,10 +83,11 @@ object BrowserRelay {
 
     private fun exchange(pane: AiPane, text: String, marked: Boolean): String {
         var put = ""
-        repeat(3) { attempt ->
+        for (attempt in 0..2) {
+            // Stop at the first success: composing again pasted the same message (or attachment) a second and third time.
             put = run(pane, "compose", JSONObject().put("text", text))
-            if (put == "ok") return@repeat
-            if (attempt < 2) Thread.sleep(250)
+            if (put == "ok") break
+            Thread.sleep(250)
         }
         android.util.Log.i("TarxDev", "compose=$put len=${text.length}"); check(put == "ok") { put }
         until(10_000, "The send button did not become active.") { run(pane, "submit") == "ok" }

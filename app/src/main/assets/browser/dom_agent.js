@@ -178,7 +178,7 @@
     const same = () => {
       const got = squash(textOf(c));
       if (!got) return false;
-      return got === want || (got.length >= Math.floor(want.length * 0.92) && got.includes(want.slice(0, Math.min(32, want.length))));
+      return got === want || (got.length >= Math.floor(want.length * 0.92) && got.includes(want.slice(0, Math.min(32, want.length))) && got.includes(want.slice(-32)));
     };
     const attached = () => { const b = sendButton(); return !!b && !b.disabled && squash(textOf(c)).length === 0; };
     c.focus();

@@ -23,7 +23,7 @@ object DevVoice {
         while (true) { val t = com.tarx.app.data.GitToken.find(text) ?: break; text = text.replace(t, "[token]") }
         val site = listOf("Claude", "ChatGPT", "Gemini").firstOrNull { appName.contains(it, true) } ?: DevLoop.site(c)
         return runCatching { com.tarx.app.browser.BrowserRelay.ask(site, text, false) }
-            .fold({ "VERIFIED: $site replied in the Tarx browser." }, { "NOT SENT: ${it.message}" })
+            .fold({ "SENT ONLY: nothing in Tarx was changed. $site replied: ${it.take(1200)}" }, { "NOT SENT: ${it.message}" })
     }
 
     const val FIX_BUILD = "Fix the failing build"
@@ -91,7 +91,7 @@ object DevVoice {
                 }
                 return true
             }
-            has("(?:dev|patch|self[- ]?patch) status") -> {
+            has("(?:dev|patch|self[- ]?patch) status|(?:is|was) (?:the )?(?:self[- ]?)?patch (?:done|finished|applied)|did (?:the )?(?:self[- ]?)?patch (?:work|finish|apply)|(?:self[- ]?)?patch ho ga(?:ya|yi)(?: kya)?") -> {
                 reply(run(c, "status", ""))
                 return true
             }
@@ -114,7 +114,8 @@ object DevVoice {
 
     fun run(c: Context, op: String, change: String, ai: String = ""): String {
         DevRoute.prefFor(ai)?.let { DevLoop.cfg(c).edit().putString("ai_pkg", it).apply() }   // "use Gemini" is remembered
-        if (op.equals("status", true)) return DevService.text().lines().takeLast(3).joinToString(" ").ifBlank { "Nothing is running." }
+        if (op.equals("status", true)) return if (DevService.running()) "NOT DONE, still working. Latest step: ${DevService.text().lines().lastOrNull().orEmpty()}"
+            else DevLoop.lastReport(c)
         if (DevService.running()) return "A change is already running. Latest step: ${DevService.text().lines().lastOrNull().orEmpty()}. A new choice of AI counts from the next run."
         if (change.isBlank()) return "Ask what to change."
         val p = DevLoop.cfg(c)
@@ -125,7 +126,7 @@ object DevVoice {
             }
         }
         return runCatching { c.startForegroundService(Intent(c, DevService::class.java).putExtra("task", change)) }
-            .fold({ "Started. I will say when it is ready." }, { "Could not start Dev mode: ${it.message}" })
+            .fold({ "Started, NOT done yet. Nothing has changed so far; the real result will show in this chat." }, { "NOT DONE: could not start Dev mode: ${it.message}" })
     }
 
     @Synchronized

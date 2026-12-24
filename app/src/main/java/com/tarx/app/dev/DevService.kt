@@ -13,6 +13,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
 import androidx.core.content.FileProvider
+import com.tarx.app.BuildConfig
 import com.tarx.app.TarxApp
 import com.tarx.app.ui.MainActivity
 import java.io.File
@@ -65,38 +66,39 @@ class DevService : Service() {
             val wake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "tarx:dev")
             wake.acquire(3 * 60 * 60_000L)
             var result = "Fetched."
+            var builtOn = 0
             var tap = screen
             try {
                 DevLoop.cfg(this).edit().remove("gemini_key").apply()   // drop a plain-text key saved by an older build
                 val repo = RepoGuess.resolve(this, task)
                 DevLoop.cfg(this).edit().putString("repo", repo).apply()
                 chat(this, "Working on $repo.")
-                // The AI's page does the writing; the API only if the user chose it.
-                val key = kotlinx.coroutines.runBlocking { com.tarx.app.data.SettingsRepo(applicationContext).geminiKey() }
-                val useApi = DevRoute.useApi(DevLoop.cfg(this).getString("ai_pkg", null), !key.isNullOrBlank())
+                // Only an AI's own web page writes patches. There is no API route.
                 if (task.isNotEmpty()) {
-                    chat(this, "Patch started with " + if (useApi) "the Gemini API." else "the ${DevLoop.site(this)} page. Keep Tarx on screen.")
+                    chat(this, "Patch started with the ${DevLoop.site(this)} page. Keep Tarx on screen.")
                     // The page can only be driven while Tarx is in front; without this the job waits in silence.
-                    if (!useApi && com.tarx.app.browser.BrowserVoice.space?.isOnScreen() != true)
+                    if (com.tarx.app.browser.BrowserVoice.space?.isOnScreen() != true)
                         runCatching { startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)) }
                 }
-                val loop = DevLoop(this, repo, useApi) { line ->
+                val loop = DevLoop(this, repo) { line ->
                     add(line)
                     if (DevRoute.isStage(line)) chat(this, line)
                     if (line.startsWith("Committing")) DevVoice.say(this, "Pushing the change.")
                     if (line.startsWith("Build failed")) DevVoice.say(this, "The build failed. Trying a fix.")
                 }
                 if (task.isEmpty()) loop.fetch() else {
+                    DevLoop.saveReport(this, "NOT DONE: the patch job stopped before it finished.")
                     loop.run(task)
                     if (loop.lastHotPushed) {
-                        result = "Hot-pushed live."
+                        result = "DONE: ${loop.summary()} is pushed and applied live."
                     } else if (!RepoGuess.isSelf(repo)) {
-                        result = "Committed to $repo main."
+                        result = "DONE: ${loop.summary()} is committed to $repo main. Nothing was installed."
                     } else {
                         check(packageManager.getPackageArchiveInfo(apk(this).path, 0)?.packageName == packageName) {
                             "The downloaded APK is not this app (wrong build flavour?)."
                         }
-                        result = "Update ready. Opening installer."
+                        result = "BUILT: ${loop.summary()} passed the build."
+                        builtOn = BuildConfig.VERSION_CODE
                         tap = installIntent(this)
                         val pi = PendingIntent.getActivity(this, 9, tap, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
                         runCatching { startActivity(tap) }
@@ -109,12 +111,13 @@ class DevService : Service() {
                     }
                 }
             } catch (e: Exception) {
-                result = e.message ?: e.javaClass.simpleName
+                result = "NOT DONE: " + (e.message ?: e.javaClass.simpleName)
             } finally {
                 if (wake.isHeld) wake.release()
                 busy = false
             }
             add(result)
+            if (task.isNotEmpty()) DevLoop.saveReport(this, result, builtOn)
             chat(this, result)
             DevVoice.say(this, "Tarx Dev. $result")
             stopForeground(STOP_FOREGROUND_REMOVE)

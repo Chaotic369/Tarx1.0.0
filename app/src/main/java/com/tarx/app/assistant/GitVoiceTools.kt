@@ -81,6 +81,8 @@ object GitVoiceTools {
             full = hits.firstOrNull() ?: return GitResult(false, "I can't find a repository called $spoken.")
         }
         val local = full.substringAfterLast('/')
+        if (editing && local.equals(com.tarx.app.dev.RepoGuess.SELF.substringAfterLast('/'), true))
+            return GitResult(false, "NOT CHANGED: Tarx's own code is changed only by self patch on an AI site. Call tarx_dev op start with the request.")
 
         val result = if (route == GitRouter.Route.FILES) {
             // Files work on the phone's copy. A repo that is only on GitHub is cloned first, so "read my repo" just works.
