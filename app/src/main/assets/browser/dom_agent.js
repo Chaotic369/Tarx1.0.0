@@ -188,10 +188,13 @@
   }
 
   /** Puts text in the composer and checks that every non-space character arrived. */
+  const lineCount = t => (t || '').split('\n').filter(l => l.trim()).length;
   function compose(text) {
     const c = composer();
     if (!c) return 'error: no message box';
     const want = squash(text);
+    // squash() ignores line breaks, so they are counted on their own: patches need them.
+    const linesKept = () => lineCount(textOf(c)) >= Math.floor(lineCount(text) * 0.9);
     const same = () => {
       const got = squash(textOf(c));
       if (!got) return false;
@@ -202,18 +205,25 @@
     if (!c.isContentEditable) setText(c, text, false, false);
     else {
       const s = getSelection();
-      s.selectAllChildren(c); document.execCommand('delete', false, null);
-      document.execCommand('insertText', false, text);
-      c.dispatchEvent(new Event('input', { bubbles: true }));
-      if (!same() && !attached()) {
-        s.selectAllChildren(c); document.execCommand('delete', false, null);
+      const clear = () => { s.selectAllChildren(c); document.execCommand('delete', false, null); };
+      const good = () => attached() || (same() && linesKept());
+      const paste = () => {
         const d = new DataTransfer(); d.setData('text/plain', text);
         c.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true }));
+      };
+      const type = () => document.execCommand('insertText', false, text);
+      const paragraphs = () => {
+        c.replaceChildren(...text.split('\n').map(line => {
+          const p = document.createElement('p');
+          if (line) p.textContent = line; else p.appendChild(document.createElement('br'));
+          return p;
+        }));
+      };
+      // Each way is tried until the whole text is there with its line breaks.
+      for (const put of [paste, type, paragraphs]) {
+        clear(); put();
         c.dispatchEvent(new Event('input', { bubbles: true }));
-      }
-      if (!same() && !attached()) {
-        c.textContent = text;
-        c.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertFromPaste', data: text }));
+        if (good()) break;
       }
     }
     return (same() || attached()) ? 'ok' : 'error: message box did not accept text';
@@ -235,11 +245,41 @@
     return 'wait';
   }
 
+  // Page text including shadow roots and same-origin frames, which body.innerText leaves out.
+  function deepText() {
+    const parts = [document.body.innerText || ''];
+    const visit = root => {
+      for (const e of root.querySelectorAll('*')) {
+        let inner = e.shadowRoot;
+        if (!inner && e.tagName === 'IFRAME') { try { inner = e.contentDocument && e.contentDocument.body; } catch (_) {} }
+        if (!inner) continue;
+        for (const k of inner.children) if (!/^(STYLE|SCRIPT)$/.test(k.tagName)) parts.push(k.innerText || '');
+        visit(inner);
+      }
+    };
+    visit(document);
+    return parts.join('\n');
+  }
+
   // Last resort: read this turn's block from the page text, whatever elements the site uses.
   function rescue(turn) {
-    var blocks = (document.body.innerText || '').match(/@@BEGIN(?:(?!@@BEGIN)[\s\S])*?@@END_OF_REPLY[ \t]*\d+/g) || [];
-    var mine = blocks.filter(function (x) { return /^@@BEGIN[ \t]*\n\s*@@[A-Z]/.test(x) && x.indexOf('exact existing lines') < 0 && Number(x.match(/\d+$/)[0]) === turn; });
+    const blocks = deepText().match(/@@BEGIN(?:(?!@@BEGIN)[\s\S])*?@@END_OF_REPLY[ \t]*\d+/g) || [];
+    const mine = blocks.map(x => {
+      if (x.indexOf('exact existing lines') >= 0 || Number(x.match(/\d+$/)[0]) !== turn) return '';
+      if (!/^@@BEGIN\s*@@(READ|GREP|TREE|EDIT|NEW|DELETE|ASK|DONE)\b/.test(x)) return '';
+      if (/^@@BEGIN[ \t]*\n/.test(x)) return x;
+      // Line breaks lost: rebuild only lookups. Code edits are never guessed.
+      if (/@@(EDIT|NEW|DELETE|ASK|DONE)\b/.test(x)) return '';
+      return x.replace(/\s*@@/g, '\n@@').trim();
+    }).filter(Boolean);
     return mine.length ? mine[mine.length - 1] : '';
+  }
+
+  // What the page holds, for the error message when no reply could be read.
+  function diag() {
+    const t = deepText();
+    return 'pre=' + qAll('pre').length + ' replyElements=' + allReplies().length +
+      ' endMarkers=' + (t.match(/@@END_OF_REPLY/g) || []).length;
   }
 
   function run(cmd, a) {
@@ -248,6 +288,7 @@
       if (cmd === 'lastReply') return lastReply();
       if (cmd === 'probe') return probe();
       if (cmd === 'rescue') return rescue(a.turn);
+      if (cmd === 'diag') return diag();
       if (cmd === 'compose') return compose(a.text);
       if (cmd === 'submit') return submit();
       if (cmd === 'answer') return answer();

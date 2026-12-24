@@ -16,8 +16,20 @@ object BrowserRelay {
     private const val PART = 14_000       // stays below inline-paste attachment limits
     private const val POLL = 120L
     private const val SILENCE = 180_000L
+    private const val BLANK = 90_000L     // no reply and no Stop button at all
     private const val LIMIT = 900_000L
     private val main = Handler(Looper.getMainLooper())
+    /** "reread" or "resend", asked for by the user or Tarx while a reply is awaited. */
+    @Volatile private var nudge = ""
+    /** What the wait sees right now; empty when no reply is awaited. */
+    @Volatile var state = ""
+        private set
+
+    fun nudge(what: String): Boolean {
+        if (state.isEmpty()) return false
+        nudge = what
+        return true
+    }
     private val AI_SITES = setOf("Gemini", "Claude", "ChatGPT")
     /** The page that holds the latest conversation. */
     @Volatile var lastSite = ""
@@ -61,7 +73,7 @@ object BrowserRelay {
             val text = if (parts.size == 1) part else
                 "PART ${i + 1} of ${parts.size}. " +
                 (if (i < parts.lastIndex) "More follows: reply only OK.\n" else "This is the last part: now answer the whole message.\n") + part
-            reply = exchange(pane, text, marked && i == parts.lastIndex)
+            reply = try { exchange(pane, text, marked && i == parts.lastIndex) } finally { state = ""; nudge = "" }
         }
         return reply
     }
@@ -81,7 +93,7 @@ object BrowserRelay {
         return out
     }
 
-    private fun exchange(pane: AiPane, text: String, marked: Boolean): String {
+    private fun send(pane: AiPane, text: String) {
         var put = ""
         for (attempt in 0..2) {
             // Stop at the first success: composing again pasted the same message (or attachment) a second and third time.
@@ -95,6 +107,14 @@ object BrowserRelay {
             val s = probe(pane)
             s != null && (s.getInt("left") == 0 || s.getBoolean("busy") || s.getInt("n") > 0)
         }
+    }
+
+    private fun exchange(pane: AiPane, text: String, marked: Boolean): String {
+        nudge = ""
+        state = "sending the message"
+        send(pane, text)
+        state = "waiting for the reply"
+        var resent = false
         val start = SystemClock.elapsedRealtime()
         var changed = start
         var sig = ""
@@ -103,8 +123,8 @@ object BrowserRelay {
         var seen = start
         var reloaded = false
         val turn = Regex("(?m)^TURN (\\d+)$").find(text)?.groupValues?.get(1)?.toInt() ?: 0
-        var rescueAt = start + 20_000L
-        var state = "the page never answered"
+        var rescueAt = start + 5_000L
+        var seenState = "the page never answered"
         while (true) {
             Thread.sleep(POLL)
             val now = SystemClock.elapsedRealtime()
@@ -124,12 +144,33 @@ object BrowserRelay {
                 continue
             }
             seen = now
-            state = "replies=" + s.optInt("n") + " writing=" + s.optBoolean("busy") + " endMarker=" + s.optBoolean("eof")
+            seenState = "replies=" + s.optInt("n") + " writing=" + s.optBoolean("busy") + " endMarker=" + s.optBoolean("eof")
+            state = "waiting ${(now - start) / 1000}s for the reply, $seenState"
             val busy = s.getBoolean("busy")
             if (busy) sawBusy = true
             val curSig = s.getString("sig")
             if (curSig != sig) { sig = curSig; changed = now }
-            check(now - changed < SILENCE) { "No readable reply for 3 minutes ($state)." }
+            val blank = !busy && !sawBusy && s.getInt("n") == 0
+            val asked = nudge
+            nudge = ""
+            if (asked == "reread") {
+                val found = run(pane, "rescue", JSONObject().put("turn", turn))
+                if (found.startsWith("@@BEGIN")) return found
+                val shown = run(pane, "answer")
+                if (Regex("@@END_OF_REPLY[ \\t]*$turn\\b").containsMatchIn(shown)) return shown
+            }
+            // Send again when asked, or once by itself if the page shows no sign of the message.
+            if (!busy && (asked == "resend" || (blank && !resent && now - changed >= BLANK / 2))) {
+                resent = true
+                com.tarx.app.dev.DevBridge.checkCancel()
+                send(pane, text)
+                changed = SystemClock.elapsedRealtime()
+                sawBusy = false
+                continue
+            }
+            if (now - changed >= if (blank) BLANK else SILENCE) {
+                error("No readable reply for ${(now - changed) / 1000} seconds ($seenState ${run(pane, "diag")}).")
+            }
             val eof = s.optBoolean("eof", false)
             val quiet = com.tarx.app.dev.DevRoute.quietMs(eof, busy, sawBusy, marked)
             if (busy || s.getInt("n") == 0 || now - changed < quiet) continue

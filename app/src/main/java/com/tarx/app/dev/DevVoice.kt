@@ -71,6 +71,16 @@ object DevVoice {
             return true
         }
         fun has(r: String) = Regex(r, RegexOption.IGNORE_CASE).matches(t)
+        if (DevService.running()) {
+            if (has("(?:re-?read|read) (?:the )?(?:patch |ai )?reply(?: again)?|reply (?:phir se|dobara) padh(?:o| lo)")) {
+                reply(run(c, "reread", ""))
+                return true
+            }
+            if (has("re-?send (?:the )?(?:patch |last )?(?:message|prompt)|(?:patch |last )?(?:message|prompt) (?:phir se|dobara) bhej(?:o| do)")) {
+                reply(run(c, "resend", ""))
+                return true
+            }
+        }
         if (has("(?:show |read )?(?:me )?(?:the )?(?:self[- ]?)?patch (?:logs?|history)(?: (?:dikhao|batao))?")) {
             reply(run(c, "log", ""))
             return true
@@ -122,9 +132,13 @@ object DevVoice {
 
     fun run(c: Context, op: String, change: String, ai: String = ""): String {
         DevRoute.prefFor(ai)?.let { DevLoop.cfg(c).edit().putString("ai_pkg", it).apply() }   // "use Gemini" is remembered
-        if (op.equals("status", true)) return if (DevService.running()) "NOT DONE, still working. Latest step: ${DevService.text().lines().lastOrNull().orEmpty()}"
+        if (op.equals("status", true)) return if (DevService.running()) "NOT DONE, still working. Latest step: ${DevService.text().lines().lastOrNull().orEmpty()}. ${com.tarx.app.browser.BrowserRelay.state}"
             else DevLoop.lastReport(c)
         if (op.equals("log", true)) return DevService.history(c, 15).ifBlank { "The patch log is empty." }
+        if (op.equals("reread", true) || op.equals("resend", true)) {
+            return if (com.tarx.app.browser.BrowserRelay.nudge(op.lowercase())) "Asked the patch loop to $op. NOT done yet: check status."
+            else "The patch is not waiting for an AI reply, so there is nothing to $op."
+        }
         if (op.equals("cancel", true)) {
             if (!DevService.running()) return "Nothing is running."
             DevBridge.cancel()
