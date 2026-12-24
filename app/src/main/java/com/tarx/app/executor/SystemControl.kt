@@ -33,12 +33,40 @@ object SystemControl {
     @Volatile private var torchOn = false
     @Volatile private var lastToggleAt = 0L
     @Volatile private var torchId: String? = null
+    @Volatile private var reflexAt = 0L
+    @Volatile private var torchWatched = false
+    private fun torchPrefs(ctx: Context) = ctx.getSharedPreferences("tarx_torch", Context.MODE_PRIVATE)
     fun warmTorch(ctx: Context) {
-        if (torchId != null) return
+        com.tarx.app.assistant.TorchReflex.bare = torchPrefs(ctx).getBoolean("bare", true)
         runCatching {
             val cm = ctx.getSystemService(CameraManager::class.java)
-            torchId = cm.cameraIdList.firstOrNull { cm.getCameraCharacteristics(it).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true }
+            if (torchId == null) torchId = cm.cameraIdList.firstOrNull { cm.getCameraCharacteristics(it).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true }
+            if (!torchWatched) {
+                torchWatched = true   // stays right when the torch is switched from quick settings
+                cm.registerTorchCallback(object : CameraManager.TorchCallback() {
+                    override fun onTorchModeChanged(cameraId: String, enabled: Boolean) { if (cameraId == torchId && System.currentTimeMillis() - reflexAt > 1_000L) torchOn = enabled   // a late report must not undo a fast repeat }
+                }, android.os.Handler(android.os.Looper.getMainLooper()))
+            }
         }
+    }
+    /** "instant torch on / off". The same sentence must not also switch the torch, so later calls are ignored for a moment. */
+    fun setInstantTorch(ctx: Context, on: Boolean) {
+        com.tarx.app.assistant.TorchReflex.bare = on
+        torchPrefs(ctx).edit().putBoolean("bare", on).apply()
+        reflexAt = System.currentTimeMillis()
+    }
+    /** Every new piece of transcript comes through here. */
+    fun torchHeard(ctx: Context, source: String, text: String) {
+        com.tarx.app.assistant.TorchReflex.switchOf(text)?.let { setInstantTorch(ctx, it) }
+        com.tarx.app.assistant.TorchReflex.feed(source, text).forEach { reflexTorch(ctx, it) }
+    }
+    /** The word "torch" was just heard: switch now. null = toggle. */
+    @Synchronized fun reflexTorch(ctx: Context, want: Boolean?) {
+        if (torchId == null) warmTorch(ctx)
+        val id = torchId ?: return
+        val on = want ?: !torchOn
+        reflexAt = System.currentTimeMillis()
+        runCatching { ctx.getSystemService(CameraManager::class.java).setTorchMode(id, on); torchOn = on }
     }
     private val blockedKeys = setOf("enabled_accessibility_services", "accessibility_enabled", "device_provisioned", "user_setup_complete")
 
@@ -207,8 +235,13 @@ object SystemControl {
             "flashlight", "torch" -> {
                 val cm = ctx.getSystemService(CameraManager::class.java)
                 val id = torchId ?: (cm.cameraIdList.firstOrNull { cm.getCameraCharacteristics(it).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true } ?: throw StepFailure("This phone has no flashlight")).also { torchId = it }
-                val want = when (v.lowercase()) { "on", "true" -> true; "off", "false" -> false; else -> !torchOn }
-                cm.setTorchMode(id, want); torchOn = want; "Flashlight ${if (want) "on" else "off"}"
+                // The same words already switched it: a later call from the model or the grammar must not undo that.
+                if (System.currentTimeMillis() - reflexAt < 4_000L) "Flashlight ${if (torchOn) "on" else "off"}"
+                else if (!com.tarx.app.assistant.TorchReflex.bare && v.lowercase() !in setOf("on", "true", "off", "false")) "Instant torch is off. Say torch on or torch off."
+                else {
+                    val want = when (v.lowercase()) { "on", "true" -> true; "off", "false" -> false; else -> !torchOn }
+                    cm.setTorchMode(id, want); torchOn = want; "Flashlight ${if (want) "on" else "off"}"
+                }
             }
             "dnd" -> {
                 val nm = ctx.getSystemService(NotificationManager::class.java)

@@ -154,6 +154,8 @@ interface Lexicon {
     val noWait: Boolean get() = false
     fun screenTarget(query: String): InstantStep.Tap? = null
     fun longerScreen(query: String): Boolean = false
+    /** A song or video is playing or loaded. */
+    fun mediaActive(): Boolean = true
     /** The whole utterance is the name of something on screen. */
     fun bareScreenTarget(query: String): InstantStep.Tap? = null
 }
@@ -167,6 +169,15 @@ class InstantGrammar(private val lexicon: () -> Lexicon) : Grammar<InstantStep> 
         private val OPEN_VERBS = setOf("open", "launch", "start")
         private val OPEN_LEAD = setOf("the", "my", "app")
         private val OPEN_TAIL = setOf("kholo", "khol", "karo", "kar", "do", "open", "please")
+        /** These act only when the command begins with them (or follows "and / then"). */
+        private val START_ONLY = setOf("tap", "click", "press", "touch", "hit", "select", "turn", "switch", "play", "watch", "stop", "pause")
+        private val NO_WORDS = setOf("mat", "nahi", "nahin", "dont")
+        private val HELPERS = setOf("karo", "kro", "kar", "do", "de", "dena", "dijiye")
+        private val END_VERBS = mapOf(
+            "dabao" to "tap", "dabado" to "tap", "daba" to "tap",
+            "on" to "on", "jalao" to "on", "jala" to "on", "chalu" to "on",
+            "off" to "off", "band" to "off", "bandh" to "off", "butao" to "off", "buta" to "off", "bujhao" to "off", "bujha" to "off",
+            "badhao" to "up", "badha" to "up", "ghatao" to "down", "ghata" to "down", "kam" to "down")
         private val TAP_VERBS = setOf("tap", "click", "press", "touch", "hit", "select")
         private val TAP_LEAD = setOf("on", "the", "button", "icon", "option", "tab")
 
@@ -176,7 +187,7 @@ class InstantGrammar(private val lexicon: () -> Lexicon) : Grammar<InstantStep> 
         /** Typing and messaging go to the verified message path, never to the stream. */
         private val FREE_TEXT = setOf("send", "message", "type", "write", "say", "saying", "text", "reply", "email", "tell")
         private val PREP = setOf("on", "in", "at", "using")
-        private val NOT_QUERY_START = setOf("next", "previous", "pause", "resume", "stop", "skip", "it", "this", "that", "again", "music", "song", "video", "audio", "something")
+        private val NOT_QUERY_START = setOf("karo", "kro", "kar", "next", "previous", "pause", "resume", "stop", "skip", "it", "this", "that", "again", "music", "song", "video", "audio", "something")
         private val TARGETS = mapOf(
             "youtube" to "youtube", "yt" to "youtube", "youtubemusic" to "ytmusic", "ytmusic" to "ytmusic", "spotify" to "spotify", "brave" to "brave", "bravebrowser" to "brave", "bravesearch" to "brave",
             "maps" to "maps", "googlemaps" to "maps", "map" to "maps", "amazon" to "amazon", "flipkart" to "flipkart",
@@ -187,11 +198,28 @@ class InstantGrammar(private val lexicon: () -> Lexicon) : Grammar<InstantStep> 
     override fun look(words: List<String>, flushed: Boolean): Look<InstantStep> {
         val lex = lexicon()
         val n = words.size
+        var s = 0
+        while (s < n && words[s] in SKIP) s++
+        val said = words.subList(s, n)
+        if (said.isNotEmpty()) {
+            if (TorchReflex.switchOf(said.joinToString(" ")) != null) return Look.Halt   // the voice switch, not a torch command
+            if (TorchReflex.only(said.joinToString(" "))) return Look.Wait   // TorchReflex switches these; no second step, no beep per word
+            if (said.any { it in NO_WORDS } || (said[0] == "don" && said.getOrNull(1) == "t")) return Look.Halt
+            // "stop", "play", "gana roko", "gana change karo": the whole sentence, and only while media is there
+            MediaFast.parse(said.joinToString(" "))?.let { v ->
+                if (!flushed) return Look.Wait
+                if (!lex.mediaActive()) return Look.Halt
+                val c = LocalIntent.Control("system_action", mapOf("key" to "media", "value" to v), "")
+                return Look.Found(InstantStep.Ctl(c), s, n)
+            }
+            verbLast(lex, said)?.let { return if (flushed) Look.Found(it, s, n) else Look.Wait }
+        }
         var i = 0
         while (i < n) {
             val w = words[i]
             if (w in SKIP) { i++; continue }
             val weakOk = weakStartOk(words, i)
+            if (w in START_ONLY && !weakOk) return Look.Halt
             if (w in FREE_TEXT) return Look.Halt
 
             // 1. the user's own control words
@@ -255,6 +283,20 @@ class InstantGrammar(private val lexicon: () -> Lexicon) : Grammar<InstantStep> 
             if (rest.size in 1..4) lex.bareScreenTarget(rest.joinToString(" "))?.let { return Look.Found(it, 0, n) }
         }
         return Look.Wait
+    }
+
+    /** Verb-last commands: "X dabao", "X on karo", "X badhao", "X band karo", "X jalao", "X butao". */
+    private fun verbLast(lex: Lexicon, said: List<String>): InstantStep? {
+        var end = said.size
+        while (end > 0 && said[end - 1] in HELPERS) end--
+        if (end < 2) return null
+        val verb = END_VERBS[said[end - 1]] ?: return null
+        var name = said.subList(0, end - 1)
+        while (name.isNotEmpty() && name.last() in setOf("ko", "pe", "par", "button")) name = name.subList(0, name.size - 1)
+        if (name.isEmpty() || name.size > 4 || name.any { it in CONNECT || it == "aur" } || name[0] in OPEN_VERBS) return null
+        if (verb == "tap") return lex.screenTarget(name.joinToString(" "))
+        val x = name.joinToString(" ") { when (it) { "awaaz", "awaz", "aawaz", "sound" -> "volume"; "roshni" -> "brightness"; "torch" -> "flashlight"; else -> it } }
+        return lex.control("$x $verb")?.first?.let { InstantStep.Ctl(it) }
     }
 
     private fun control(lex: Lexicon, words: List<String>, i: Int, len: Int, weakOk: Boolean): Look<InstantStep>? {

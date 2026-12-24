@@ -243,7 +243,7 @@ class SettingsRepo(private val ctx: Context) {
             // Also store the runnable form, replacing an older one with the same screen text or phrase.
             val run = com.tarx.app.assistant.RuleGuard.compile(clean)
             val kept = if (run == null) cur else cur.filterNot { it.substringBefore(" => ").equals(run.substringBefore(" => "), true) }
-            out = (kept + listOfNotNull(clean, run)).takeLast(500)
+            out = kept + listOfNotNull(clean, run)
             p[K.userRules] = AppJson.encodeToString(out)
         }
         userRulesCache = out

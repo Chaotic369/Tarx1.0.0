@@ -35,6 +35,7 @@ class TarxApp : Application() {
         }
         runCatching { com.tarx.app.assistant.Perf.init(this); com.tarx.app.assistant.Perf.log("app.start") }
         android.os.Handler(mainLooper).postDelayed({ runCatching { com.tarx.app.executor.FileTools.warm(this) } }, 3_000L)   // after the first screen is up; background file index: every file search after this is instant
+        com.tarx.app.assistant.AlfredMemory.warm(filesDir)
         runCatching { com.tarx.app.assistant.MicFx.init(this) }   // saved noise / echo cleaning level
         runCatching { com.tarx.app.data.SpeedLog.attachFile(java.io.File(filesDir, "speed_log.jsonl")) }   // F18
         com.tarx.app.executor.ScreenRules.provider = { settings.userRulesCache }

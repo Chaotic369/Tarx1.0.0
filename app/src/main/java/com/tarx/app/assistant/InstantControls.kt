@@ -835,6 +835,10 @@ object InstantControls {
             return inst.firstOrNull { squash(norm(it.label)) == key } ?: shortcutApp(key)
         }
         override val noWait: Boolean = InstantControls.noWait(ctx)
+        override fun mediaActive(): Boolean = com.tarx.app.browser.TarxPlayer.active ||
+            runCatching { ctx.getSystemService(android.media.AudioManager::class.java).isMusicActive }.getOrDefault(false) ||
+            runCatching { ctx.getSystemService(android.media.session.MediaSessionManager::class.java)
+                .getActiveSessions(android.content.ComponentName(ctx, com.tarx.app.executor.NotificationCleaner::class.java)).isNotEmpty() }.getOrDefault(false)
         override fun longer(key: String): Boolean = !noWait &&
                     ((saved + inst).any { val o = squash(norm(it.label)); o != key && o.startsWith(key) } ||
                         phrases.any { val o = it.first.joinToString(""); o != key && o.startsWith(key) })

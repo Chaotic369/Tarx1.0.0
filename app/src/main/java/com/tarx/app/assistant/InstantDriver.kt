@@ -42,9 +42,48 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
     /** Gemini Live: phone controls, app opening and saved actions run on the phone at once; searches and everything else are done by the AI. Local mode runs every step. */
     private fun found(step: InstantStep) {
         if (engine.firedSoFar() <= 1) leftToAi = false
+        val at = earlyTaps.remove(key(step))
+        if (at != null && System.currentTimeMillis() - at < 6_000L) { onRepeat?.invoke(); return }
         if (!live.localMode && (leftToAi || step is InstantStep.Search)) { leftToAi = true; return }
+        // AI first: the model still handles everything except a plain, harmless tap on something that is on screen.
+        if (!live.localMode && Shortcuts.aiFirst(app) && !direct(step)) { leftToAi = true; return }
+        if (direct(step)) mainRan[key(step)] = System.currentTimeMillis()
         WordTimer.action("matched", step.toString().take(60)); onFound?.invoke(step); queue.trySend(step)
     }
+
+    private val mainRan = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private fun key(s: InstantStep): String = when (s) {
+        is InstantStep.Tap -> StreamText.squash(s.query)
+        is InstantStep.Ctl -> s.control.tool + s.control.args
+        else -> s.toString()
+    }
+    /** Runs without the model even with AI first on: harmless taps, media, volume and the usual switches. */
+    private fun direct(s: InstantStep): Boolean = when (s) {
+        is InstantStep.Tap -> safeTap(s)
+        is InstantStep.Ctl -> s.control.tool == "system_action" &&
+            s.control.args["key"] in setOf("media", "volume", "mute", "brightness", "flashlight", "wifi", "bluetooth", "hotspot", "dnd", "rotation", "battery_saver", "dark_mode", "location") &&
+            RuleGuard.blocked(app.settings.userRulesCache, "system_action ${s.control.args}") == null
+        else -> false
+    }
+
+    // ---- taps straight from the fast captions, ahead of Gemini Live's own transcript ----
+    private val earlyTaps = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val early: StreamEngine<InstantStep> = StreamEngine(InstantGrammar { lexicon() }) { step -> fromCaption(step) }
+    private fun fromCaption(step: InstantStep) {
+        if (early.firedSoFar() > 1 || !direct(step)) return
+        val done = mainRan.remove(key(step))
+        if (done != null && System.currentTimeMillis() - done < 3_000L) return
+        earlyTaps[key(step)] = System.currentTimeMillis()
+        WordTimer.action("matched", step.toString().take(60)); onFound?.invoke(step); queue.trySend(step)
+    }
+    /** The main transcript reached a tap that the captions already did. */
+    @Volatile var onRepeat: (() -> Unit)? = null
+
+    fun caption(words: String, last: Boolean) { if (last) early.end(words) else early.set(words) }
+
+    private fun safeTap(s: InstantStep.Tap): Boolean =
+        !com.tarx.app.executor.LabelMatch.risky(s.query) && !com.tarx.app.executor.LabelMatch.risky(s.label) &&
+            RuleGuard.blocked(app.settings.userRulesCache, "tap_element ${s.query}") == null
 
     private fun lexicon(): Lexicon = InstantControls.lexicon(app, app.repo.appsNow(), app.repo.actionsNow())
 
@@ -69,7 +108,7 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
     fun stop() {
         worker?.cancel(); worker = null
         while (queue.tryReceive().isSuccess) { }
-        engine.reset()
+        engine.reset(); early.reset(); earlyTaps.clear(); mainRan.clear()
     }
 
     /**
@@ -102,13 +141,16 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
                         else {
                             // The step may have waited in the queue: look the element up again, never reuse old coordinates or numbers.
                             // Cache first, then a one-element lookup, then the slower full read and screenshot.
+                            val t0 = System.currentTimeMillis()
                             var hit = ScreenIndex.findLocal(s.query) ?: ScreenMapper.find(s.query)
+                            val cached = hit != null
                             var ok = hit == null && LiveTap.click(svc, s.query)
                             if (!ok) {
                                 if (hit == null) { svc.refreshNow(); hit = ScreenIndex.findLocal(s.query) ?: ScreenMapper.find(s.query) }
                                 if (hit == null) { HotFrame.capture(svc); hit = ScreenIndex.findLocal(s.query) }
                                 ok = hit != null && svc.tapHotPoint(hit!!.cx, hit!!.cy)
                             }
+                            Perf.log("instant.tap", detail = (if (cached) "from hot cache" else "NOT in hot cache") + ", ${System.currentTimeMillis() - t0} ms")
                             ok.also { if (!it) why = "\"${s.label}\" is no longer clearly on screen." }
                         }
                     }

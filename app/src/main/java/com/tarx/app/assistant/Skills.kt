@@ -13,8 +13,9 @@ import kotlinx.serialization.encodeToString
 object SkillStore {
     private val lock = Any()
     private fun file(c: Context) = java.io.File(c.filesDir, "live_skills.json")
-    fun load(c: Context): List<SkillMeta> = synchronized(lock) { runCatching { AppJson.decodeFromString<List<SkillMeta>>(file(c).readText()) }.onFailure { keepBad(file(c)) }.getOrDefault(emptyList()) }
-    private fun write(c: Context, l: List<SkillMeta>) { runCatching { writeSafe(file(c), AppJson.encodeToString(l)) } }
+    private val cache = com.tarx.app.memory.CachedFile<List<SkillMeta>>({ AppJson.decodeFromString<List<SkillMeta>>(it) }, { emptyList() })
+    fun load(c: Context): List<SkillMeta> = synchronized(lock) { runCatching { cache.get(file(c)) }.onFailure { keepBad(file(c)) }.getOrDefault(emptyList()) }
+    private fun write(c: Context, l: List<SkillMeta>) { runCatching { val f = file(c); writeSafe(f, AppJson.encodeToString(l)); cache.put(f, l) } }
     /** [changed] = the steps were learned or edited again (score starts over); false = only renamed. */
     fun learned(c: Context, id: Long, name: String, changed: Boolean = true) = synchronized(lock) {
         val all = load(c); val old = all.firstOrNull { it.actionId == id }
@@ -50,14 +51,12 @@ object SkillStore {
 object RepeatStore {
     private val lock = Any()
     private fun file(c: Context) = java.io.File(c.filesDir, "live_repeats.json")
+    private val cache = com.tarx.app.memory.CachedFile<Map<String, Int>>({ AppJson.decodeFromString<Map<String, Int>>(it) }, { emptyMap() })
     fun bump(c: Context, key: String): Int = synchronized(lock) {
-        val saved: Map<String, Int> = runCatching {
-            val decoded: Map<String, Int> = AppJson.decodeFromString(file(c).readText())
-            decoded
-        }.onFailure { keepBad(file(c)) }.getOrDefault(emptyMap())
+        val saved: Map<String, Int> = runCatching { cache.get(file(c)) }.onFailure { keepBad(file(c)) }.getOrDefault(emptyMap())
         val counter = RepeatCounter(saved)
         val n = counter.bump(key)
-        runCatching { writeSafe(file(c), AppJson.encodeToString(counter.snapshot())) }
+        runCatching { val f = file(c); val now = counter.snapshot(); writeSafe(f, AppJson.encodeToString(now)); cache.put(f, HashMap(now)) }
         n
     }
 }

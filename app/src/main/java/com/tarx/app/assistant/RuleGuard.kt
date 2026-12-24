@@ -9,7 +9,8 @@ object RuleGuard {
     private val PKG = Regex("(?:com|app|org|in)(?:\\.[a-z0-9_]+){2,}")
     private val NEG = Regex("never|not |don'?t|mat |नहीं|मत")
 
-    private fun plain(s: String) = s.lowercase().replace(Regex("[\\p{P}\\s]+"), " ").trim()
+    private val PUNCT = Regex("[\\p{P}\\s]+")
+    private fun plain(s: String) = s.lowercase().replace(PUNCT, " ").trim()
 
     private const val SEEN_VERB = "(?:appears?|shows? up|shows?|pops? up|comes? up|comes?|opens?|(?:is|are) shown|(?:is|are) displayed|(?:is|are) visible|(?:is|are) on (?:the )?screen)(?: on (?:the )?screen)?"
     private const val TAP_VERB = "(?:tap|click|press|select|hit|choose|touch)"

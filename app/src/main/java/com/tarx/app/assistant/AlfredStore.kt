@@ -12,15 +12,17 @@ object AlfredStore {
     private val lock = Any()
     private fun file(dir: File) = File(dir, "tarx_alfred.json")
 
-    fun load(dir: File): List<Item> = synchronized(lock) {
-        val f = file(dir); if (!f.exists()) return emptyList()
-        // A damaged file throws, so it is never silently overwritten by an empty notebook.
-        Json.parseToJsonElement(f.readText()).jsonArray.map { e ->
+    // A damaged file throws, so it is never silently overwritten by an empty notebook.
+    private val cache = com.tarx.app.memory.CachedFile<List<Item>>(::parse) { emptyList() }
+
+    fun load(dir: File): List<Item> = synchronized(lock) { cache.get(file(dir)) }
+
+    private fun parse(raw: String): List<Item> =
+        Json.parseToJsonElement(raw).jsonArray.map { e ->
             val o = e.jsonObject
             fun s(k: String) = o[k]?.jsonPrimitive?.contentOrNull.orEmpty()
             Item(o.getValue("id").jsonPrimitive.int, s("kind"), s("text"), s("why"), s("when"), s("amount").toDoubleOrNull() ?: 0.0, s("date"), s("done") == "true")
         }
-    }
 
     private fun save(dir: File, items: List<Item>) {
         val tmp = File(dir, "tarx_alfred.json.tmp")
@@ -29,6 +31,7 @@ object AlfredStore {
             put("amount", i.amount); put("date", i.date); put("done", i.done)
         } }).toString())
         check(tmp.renameTo(file(dir))) { "could not save" }
+        cache.put(file(dir), items)
     }
 
     fun handle(dir: File, op: String, kind: String, text: String, why: String, whenText: String, amount: String, id: String, today: LocalDate = LocalDate.now()): String = synchronized(lock) {

@@ -22,9 +22,9 @@ object FileTools {
 
     @Volatile private var shared: FileOps? = null
     /** One FileOps for the whole app, so "undo" can undo what the last call did, and the file overlay hears every change. */
-    private fun sharedOps(): FileOps {
+    private fun sharedOps(c: Context): FileOps {
         val root = Environment.getExternalStorageDirectory()
-        return shared?.takeIf { it.root == root } ?: FileOps(root, File(root, ".TarxTrash")).also { it.onChange = FileManagerOverlay::onFileEvent; it.warm(); shared = it }
+        return shared?.takeIf { it.root == root } ?: FileOps(root, File(root, ".TarxTrash"), File(c.filesDir, "tarx_file_index.bin")).also { it.onChange = FileManagerOverlay::onFileEvent; it.warm(); shared = it }
     }
 
     /** Starts the background file index at app start so the first search is already instant. Does nothing without All files access. */
@@ -35,7 +35,7 @@ object FileTools {
             if (Build.VERSION.SDK_INT >= 30) runCatching { c.startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${c.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             throw StepFailure("FAILED: Tarx needs All files access. I opened the page; ask the user to switch it on for Tarx, then repeat the request.")
         }
-        return sharedOps()
+        return sharedOps(c)
     }
 
     internal fun mime(f: File) = MimeTypeMap.getSingleton().getMimeTypeFromExtension(f.extension.lowercase()) ?: "*/*"
@@ -44,7 +44,7 @@ object FileTools {
     /** Same as [ops] but never opens a settings page: null when All files access is not granted (used by background jobs). */
     fun opsOrNull(c: Context): FileOps? {
         if (!granted(c)) return null
-        return sharedOps()
+        return sharedOps(c)
     }
 
     /** Opens Android's share screen for [files] (optionally straight into one app, for example whatsapp). The caller then picks the person and taps Send. */

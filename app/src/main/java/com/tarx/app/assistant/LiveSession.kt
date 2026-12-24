@@ -297,7 +297,9 @@ When you finish a task, say so in one short sentence. If the user says stop or g
             if (rules.isNotEmpty()) {
                 append("\nRemembered user rules. They OVERRIDE every other instruction here, including saying that a task is done. Check every one of them before each action and before replying; if a rule cannot be followed, say so. To change one, call remember_rule with replaces:\n")
                 append("A line \"SAY x => y\" means: when the user says x, do y.\n")
-                rules.forEach { append("- ").append(it).append('\n') }
+                val picked = com.tarx.app.memory.PromptRules.pick(rules, lastUserText.ifBlank { recentUserText })
+                picked.rules.forEach { append("- ").append(it).append('\n') }
+                if (picked.leftOut > 0) append("(").append(picked.leftOut).append(" more rules are saved: call list_rules when one may apply.)\n")
             }
         }
     }
@@ -519,8 +521,8 @@ When you finish a task, say so in one short sentence. If the user says stop or g
                 if (!android.speech.SpeechRecognizer.isRecognitionAvailable(app)) { fail("This phone has no speech recogniser (Google Soda). Enable Google Speech Services or switch to Gemini Live in Settings."); return@launch }
             } else if (key.isNullOrBlank()) { fail("No Gemini API key saved. Add one in Settings, or switch Live engine to Local."); return@launch }
             localMode = useLocal; fastVad = true
-            instantStream = !useLocal && instant.on() && !Shortcuts.aiFirst(app)
-            chain = !useLocal && !Shortcuts.aiFirst(app) && (instantStream || InstantControls.chain(app)); chainBuf.setLength(0); chainRan.clear(); chainAt = 0L
+            instantStream = !useLocal && instant.on()   // with AI first on, only explicit screen taps run here (InstantDriver.found)
+            chain = !useLocal && (instantStream || (!Shortcuts.aiFirst(app) && InstantControls.chain(app))); chainBuf.setLength(0); chainRan.clear(); chainAt = 0L
             if (instantStream) { wireInstant(); instant.start() } else instant.stop()
             ready = false; micWanted = mic; micOn.value = false
                         liveModel = app.settings.liveModelNow()
@@ -1484,7 +1486,7 @@ When you finish a task, say so in one short sentence. If the user says stop or g
             android.util.Log.i("TarxMic", "Mic: echo canceller=${fx.echoCancelled}, noise suppressor=${fx.noiseSuppressed}, extra cleaning=${MicFx.levelName()}")
             val chunk = ByteArray(640)   // instant: 20 ms frames, so the transcript starts arriving sooner
             val cap = app.settings.geminiKey()?.takeIf { it.isNotBlank() }?.let { k ->
-                Captioner(http, k) { words -> app.overlay.updateLive("You: " + words.takeLast(110)) }
+                Captioner(http, k, { words -> captionAct(words, true) }) { words -> app.overlay.updateLive("You: " + words.takeLast(110)); captionAct(words, false) }
             }
             captioner = cap
             try {
@@ -2817,6 +2819,9 @@ When you finish a task, say so in one short sentence. If the user says stop or g
     @Volatile private var lastShortcut = ""
 
     private fun newTurn() {
+        TorchReflex.end("main")
+        torchSwitched = false
+        torchMuted = false
         userTurn++
         synchronized(turnSteps) { turnSteps.clear() }
         turnSpoiled = toolsRunning > 0   // words over a running task: do not save a half task
@@ -2859,6 +2864,8 @@ When you finish a task, say so in one short sentence. If the user says stop or g
     private fun fireShortcut(said: String): Boolean {
         if (!Shortcuts.aiFirst(app) || said.isBlank()) return false
         if (shortcutTurn == userTurn) return true
+        // the instant path already tapped for this sentence: replaying a saved shortcut would tap twice
+        if (synchronized(chainRan) { chainRan.any { it.first == "tap_element" && System.currentTimeMillis() - it.third < 3_000L } }) return false
         if (gating() && !addressed(said)) return false
         if (synchronized(turnSteps) { turnSteps.isNotEmpty() } || Shortcuts.find(app, said) == null) return false
         shortcutTurn = userTurn
@@ -3014,7 +3021,7 @@ When you finish a task, say so in one short sentence. If the user says stop or g
             val wantFull = results.any { !it.third.ok || it.second == "read_screen" || it.second == "look_screen" }
             val screenOut = if (blocked) screen else screenDelta.payload(screen, wantFull)
             // The rules are in the system instruction already: repeat them once per request, or when they change.
-            val rules = app.settings.userRulesCache.joinToString("; ")
+            val rules = com.tarx.app.memory.PromptRules.pick(app.settings.userRulesCache, goal).rules.joinToString("; ")
             val rulesKey = "$token/${goal.hashCode()}/${rules.hashCode()}"
             val rulesForStep = rules.takeIf { it.isNotEmpty() && rulesKey != rulesSentFor }
             if (rulesForStep != null) rulesSentFor = rulesKey
@@ -3080,6 +3087,13 @@ When you finish a task, say so in one short sentence. If the user says stop or g
             flushSpeech()
         }
         lastKind = kind; buf.append(t)
+        if (kind == "you" && !localMode && !standby && captioner?.live() != true) torchReflex("main", buf.toString())
+        if (kind == "you" && !localMode && !standby) {
+            // Only torch words: drop the model's spoken reply, which would otherwise block the next "torch".
+            if (TorchReflex.only(buf.toString())) { torchMuted = true; muteTurn = true; clearPlayback() }
+            else if (torchMuted) { torchMuted = false; muteTurn = false }
+        }
+        if (kind == "you" && !localMode && !standby) TorchReflex.switchOf(buf.toString())?.let { instantTorch(it) }
         if (kind == "you" && autoScroll?.isActive == true && SCROLL_STOP.containsMatchIn(Roman.of(buf.toString()))) autoScroll?.cancel()
         if (kind == "tarx" && isRepeatOfLast(buf.toString())) { muteTurn = true; runCatching { clearPlayback() }; buf.setLength(0); lastKind = ""; return }
         val song = kind == "you" && !localMode && songFromLive(buf.toString())
@@ -3090,7 +3104,7 @@ When you finish a task, say so in one short sentence. If the user says stop or g
         if (!song && kind == "you" && !localMode && aiFirst) {
             val heard = buf.toString()
             shortcutJob?.cancel()
-            shortcutJob = scope.launch { delay(700L); fireShortcut(heard) }
+            shortcutJob = scope.launch { delay(if (InstantControls.noWait(app)) 250L else 700L); fireShortcut(heard) }
         }
         if (!song && kind == "you" && instantStream) feedInstant(t)
         else if (!song && kind == "you" && chain) chainFeed(t)
@@ -3192,6 +3206,32 @@ When you finish a task, say so in one short sentence. If the user says stop or g
         return true
     }
 
+    /** The captions arrive first: a tap they spell out runs now instead of waiting for the main transcript. */
+    private fun torchReflex(source: String, text: String) {
+        SystemControl.torchHeard(app, source, text)
+    }
+
+    private var torchSwitched = false
+    private var torchMuted = false
+    /** "instant torch off" in Gemini mode: saved on the phone; the model's answer to that sentence is dropped. */
+    private fun instantTorch(on: Boolean) {
+        if (torchSwitched) return   // already done for this sentence
+        torchSwitched = true
+        SystemControl.setInstantTorch(app, on)
+        armSuppress(); clearPlayback(); muteTurn = true
+        songUntil = System.currentTimeMillis() + SUPPRESS_MS   // its tool calls are answered without running
+        app.overlay.updateLive(if (on) "Instant torch on." else "Instant torch off.")
+        ack()
+    }
+
+    private fun captionAct(words: String, last: Boolean) {
+        if (!standby && !gate.tarxSpeaking(System.currentTimeMillis())) torchReflex("cap", words)
+        if (last) TorchReflex.end("cap")
+        if (!instantStream || standby || gate.tarxSpeaking(System.currentTimeMillis())) return
+        if ((app.latestPrefs.tarxFirst || strictName) && !BlackoutOverlay.black && !addressed(words)) return
+        instant.caption(words, last)
+    }
+
     private fun feedInstant(t: String) {
         if ((standby || ((app.latestPrefs.tarxFirst || strictName) && !BlackoutOverlay.black)) && !addressed(userNow())) return
         instant.engine.add(t)
@@ -3226,6 +3266,7 @@ When you finish a task, say so in one short sentence. If the user says stop or g
                 }
             }
         }
+        instant.onRepeat = { turnSpoiled = true }
         instant.onFound = { step ->
             armSuppress(); clearPlayback()
             val now = System.currentTimeMillis()
@@ -3235,7 +3276,10 @@ When you finish a task, say so in one short sentence. If the user says stop or g
                     is InstantStep.Ctl -> chainRan += Triple(step.control.tool, chainKey(step.control.tool, buildJsonObject { step.control.args.forEach { (k, v) -> put(k, v) } }), now)
                     is InstantStep.Act -> chainRan += Triple("run_skill", chainKey("run_skill", buildJsonObject { put("name", step.action.name) }), now)
                     is InstantStep.Search -> { instantSearchAt = now; chainRan += Triple("web_search", chainKey("web_search", buildJsonObject { put("query", step.query) }), now) }
-                    is InstantStep.Tap -> chainRan += Triple("tap_element", chainKey("tap_element", buildJsonObject { put("query", step.query) }), now)
+                    is InstantStep.Tap -> {
+                        turnSpoiled = true   // the model will not see this tap as its own step, so the sentence must not be saved without it
+                        chainRan += Triple("tap_element", chainKey("tap_element", buildJsonObject { put("query", step.query) }), now)
+                    }
                 }
             }
             app.overlay.updateLive("⚡ " + when (step) { is InstantStep.Open -> step.app.label; is InstantStep.Ctl -> step.control.tool; is InstantStep.Act -> step.action.name; is InstantStep.Search -> step.query; is InstantStep.Tap -> step.label })
@@ -3298,6 +3342,7 @@ When you finish a task, say so in one short sentence. If the user says stop or g
             "system_action" -> s("key")
             "global_action" -> s("action").replace("_", "")
             "launch_app" -> s("appName")
+            "tap_element" -> s("query")
             "web_search" -> normQuery((a["query"] as? JsonPrimitive)?.contentOrNull.orEmpty()).replace(" ", "")
             "scroll" -> s("direction")
             "clipboard" -> s("action")
@@ -3316,8 +3361,11 @@ When you finish a task, say so in one short sentence. If the user says stop or g
         // a search the phone already opened inside the app: the model must not open Google (or another page) over it
         if (instantStream && (name == "web_search" || name == "open_url") && now - instantSearchAt < 12_000L) return Res(true, "VERIFIED: the phone already did this while the user was speaking. Do not repeat it. Now do every remaining part of the request.", name)
         chainRan.removeAll { now - it.third > 15_000L }
+        // the model may ask for the same tap by element number instead of by name
+        val label = if (name != "tap_node") "" else (a["index"] as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull()?.toInt()
+            ?.let { com.tarx.app.executor.ScreenIndex.get(it)?.label }.orEmpty().lowercase().replace(" ", "")
         val key = chainKey(name, a)
-        val i = chainRan.indexOfFirst { it.first == name && it.second == key }
+        val i = chainRan.indexOfFirst { (it.first == name && it.second == key) || (label.isNotEmpty() && it.first == "tap_element" && it.second == label) }
         if (i < 0) return null
         chainRan.removeAt(i)
         return Res(true, "VERIFIED: the phone already did this while the user was speaking. Do not repeat it. Now do every remaining part of the request.", name)

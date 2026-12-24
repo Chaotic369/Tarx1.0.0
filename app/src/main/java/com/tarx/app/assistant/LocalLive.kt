@@ -196,6 +196,7 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
     }
 
     fun shutdown() {
+        chime.restore(); closeContinuous(); noContinuous = false
         live.instant.stop(); cloudEar?.stop(); cloudEar = null; WordTimer.reset();
         active = false
         ready = false
@@ -228,6 +229,7 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
 
     fun stopMic() {
         wantMic = false
+        chime.restore(); closeContinuous()
         if (cloudEar != null) { cloudEar?.stop(); isListening = false; live.micOn.value = false }
         mainHandler.post {
             runCatching { recognizer?.cancel() }
@@ -393,6 +395,24 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
     // ---------------------------------------------------------------- Direct-mic Google Soda (AMBIENT_ONESHOT)
     /** Instant mode: the recogniser is re-armed with no delay of our own, so the gap between phrases is only what Android itself needs. */
     private fun instantOn() = live.instant.on()
+    private val chime by lazy { ChimeMute(app) }
+
+    // ---- one open session with no restarts (Android 13+); falls back to restart-per-phrase when unsupported ----
+    @Volatile private var noContinuous = false
+    private var segment = false
+    private val continuous: ContinuousMic? by lazy {
+        if (Build.VERSION.SDK_INT < 33) null
+        else ContinuousMic({ micBlocked() }, { app.overlay.pushLiveLevel(it) }) { mainHandler.post { dropContinuous() } }
+    }
+    private fun closeContinuous() { if (Build.VERSION.SDK_INT >= 33) continuous?.stop() }
+    private fun dropContinuous() {
+        Log.w(TAG, "Continuous session not supported here; restarting per phrase")
+        noContinuous = true; closeContinuous()
+        mainHandler.removeCallbacks(sttWatchdog)
+        runCatching { recognizer?.cancel(); recognizer?.destroy() }
+        recognizer = null; isListening = false
+        scheduleListen(0L)
+    }
 
     private fun scheduleListen(delayMs: Long) {
         mainHandler.postDelayed({
@@ -410,7 +430,7 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
             2 -> Locale.getDefault().toLanguageTag().ifBlank { "en-US" } to true
             else -> "en-IN" to false
         }
-        // HARD RULE: Direct-mic AMBIENT_ONESHOT ONLY (never EXTRA_SEGMENTED_SESSION or EXTRA_AUDIO_SOURCE)
+        // Base request: one phrase from the mic. On Android 13+ ContinuousMic turns it into one open session.
         return Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
@@ -428,6 +448,7 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
     private val sttWatchdog = Runnable {
         if (!active || !ready || !wantMic) return@Runnable
         Log.w(TAG, "STT watchdog resetting hung recognizer (isListening=$isListening)")
+        closeContinuous()
         runCatching { recognizer?.cancel(); recognizer?.destroy() }
         recognizer = null
         isListening = false
@@ -471,6 +492,7 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
     private fun earPartial(text: String) {
         if (!active || !ready || !wantMic || live.standby) return
         val cleaned = earClean(text) ?: return
+        com.tarx.app.executor.SystemControl.torchHeard(app, "local", text)
         val inBlackout = com.tarx.app.executor.BlackoutOverlay.black
         val isStop = STOP.matches(cleaned)
         val gatePassed = inBlackout || !app.latestPrefs.tarxFirst || TarxGate.strip(cleaned) != null || live.windowOpen()
@@ -493,7 +515,9 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
 
     private fun earEnd(text: String) {
         if (!active || !ready) return
-        val cleaned = earClean(text) ?: run { live.instant.engine.reset(); return }
+        val cleaned = earClean(text) ?: run { TorchReflex.end("local"); live.instant.engine.reset(); return }
+        if (!live.standby) com.tarx.app.executor.SystemControl.torchHeard(app, "local", text)
+        TorchReflex.end("local")
         if (live.standby && Standby.wakeRest(cleaned) == null && Standby.command(cleaned) != Standby.Cmd.END) { live.instant.engine.reset(); return }
         val inBlackout = com.tarx.app.executor.BlackoutOverlay.black
         val gatePassed = inBlackout || !app.latestPrefs.tarxFirst || TarxGate.strip(cleaned) != null || live.windowOpen()
@@ -544,6 +568,8 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
                         override fun onBufferReceived(buffer: ByteArray?) {}
 
                         override fun onEndOfSpeech() {
+                            if (Build.VERSION.SDK_INT >= 33 && instantOn() && !noContinuous) { live.instant.engine.flush(); return }
+                            chime.hush()
                             if (instantOn()) live.instant.engine.flush()   // open steps (a search whose words ended) run now, not after the final result
                             live.micOn.value = false
                             mainHandler.removeCallbacks(sttWatchdog)
@@ -551,6 +577,12 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
                         }
 
                         override fun onError(error: Int) {
+                            TorchReflex.end("local")
+                            val wasPiped = Build.VERSION.SDK_INT >= 33 && instantOn() && !noContinuous
+                            closeContinuous()
+                            // anything but "nothing was said" means this recogniser will not take our audio
+                            if (wasPiped && error != SpeechRecognizer.ERROR_NO_MATCH && error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT) noContinuous = true
+                            if (!wasPiped) chime.hush()
                             if (instantOn()) live.instant.engine.end()
                             mainHandler.removeCallbacks(sttWatchdog)
                             isListening = false
@@ -581,14 +613,36 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
                             }
                             if (partialHandled) return
                             Log.w(TAG, "SpeechRecognizer error=$error (tier=$sttTier)")
-                            val delayMs = if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) 40L else 250L
+                            val delayMs = if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) 0L else 250L
                             if (active && wantMic) scheduleListen(delayMs)
                         }
 
-                        override fun onResults(results: Bundle?) {
+                        /** One finished phrase of the open session: handled like a result, but the mic stays on. */
+                        override fun onSegmentResults(segmentResults: Bundle) {
+                            if (Build.VERSION.SDK_INT >= 33) continuous?.heard()
+                            segment = true
+                            try { onResults(segmentResults) } finally { segment = false; partialHandled = false }
+                        }
+
+                        override fun onEndOfSegmentedSession() {
+                            closeContinuous()
                             mainHandler.removeCallbacks(sttWatchdog)
                             isListening = false
                             live.micOn.value = false
+                            if (active && wantMic) scheduleListen(0L)
+                        }
+
+                        override fun onResults(results: Bundle?) {
+                            val heardNow = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+                            if (active && ready && !live.standby && !micBlocked() && !isSelfEcho(heardNow, isFinal = true))
+                                com.tarx.app.executor.SystemControl.torchHeard(app, "local", heardNow)
+                            TorchReflex.end("local")
+                            mainHandler.removeCallbacks(sttWatchdog)
+                            if (!segment) {
+                                closeContinuous()
+                                isListening = false
+                                live.micOn.value = false
+                            }
                             if (partialHandled) return
                             val alts = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                                 .orEmpty().map { it.trim() }.filter { it.isNotEmpty() }
@@ -624,6 +678,7 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
                             }
                             val mySeq = ++turnSeq
                             turnJob?.cancel()
+                            if (instantOn() && active && wantMic) scheduleListen(0L)   // keep hearing while the command runs
                             turnJob = live.scope.launch {
                                 try {
                                     live.speechReplace("you", stripped)
@@ -646,8 +701,10 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
                             val text = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                                 ?.firstOrNull()?.trim().orEmpty()
                             if (text.isEmpty()) return
+                            if (Build.VERSION.SDK_INT >= 33) continuous?.heard()
 
                             if (micBlocked() || isSelfEcho(text, isFinal = false)) return
+                            com.tarx.app.executor.SystemControl.torchHeard(app, "local", text)
 
                             val cleaned = rescueFastCommand(normalizeCmd(stripEchoPrefix(text, isFinal = false)))
                             if (cleaned.isEmpty()) return
@@ -680,9 +737,10 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
                                 live.speechReplace("you", cleaned)
                                 app.overlay.updateLive("Stopped.")
                                 app.overlay.setLiveMode(OverlayManager.ORB_LISTENING)
+                                closeContinuous()
                                 runCatching { recognizer?.cancel() }
                                 isListening = false
-                                scheduleListen(60L)
+                                scheduleListen(0L)
                                 return
                             }
 
@@ -735,10 +793,12 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
                 }
             }
             val intent = buildSttIntent(sttTier)
+            val piped = Build.VERSION.SDK_INT >= 33 && instantOn() && !noContinuous && continuous?.attach(intent) == true
             partialHandled = false
             mainHandler.removeCallbacks(sttWatchdog)
             mainHandler.postDelayed(sttWatchdog, 5500L)
             Log.i(TAG, "STT listening (tier=$sttTier)...")
+            if (!piped) chime.hush()
             runCatching { recognizer?.startListening(intent) }.onFailure {
                 mainHandler.removeCallbacks(sttWatchdog)
                 isListening = false
@@ -1708,6 +1768,15 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
         if (com.tarx.app.dev.DevVoice.handle(app, text) { confirmQuietly(it) }) return
         if (kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { com.tarx.app.browser.BrowserVoice.handle(text) { confirmQuietly(it) } }) return
 
+        // Already switched while it was being heard. Staying silent keeps the mic open for the next "torch".
+        if (!typed && TorchReflex.only(text)) return
+
+        TorchReflex.switchOf(text)?.let {
+            com.tarx.app.executor.SystemControl.setInstantTorch(app, it)
+            say(if (it) "Instant torch on." else "Instant torch off.")
+            return
+        }
+
         // The file manager sheet: while it is open (or after "open file manager") every file word goes to it, in any engine mode.
         if (FileManagerOverlay.isOpen || FileVoice.startsWithManager(text)) { if (tryFileVoice(text, mySeq)) return }
         else FileVoice.parseDirect(text)?.let { if (tryFileVoice(text, mySeq, it)) return }   // plain file commands with the sheet closed: on the phone, no cloud round trip
@@ -1849,7 +1918,7 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
 
         // Inject compact dynamic context (saved skills + user rules + live screen if relevant)
         val skillNames = runCatching { app.repo.actionsNow().take(10).joinToString(", ") { it.name } }.getOrDefault("")
-        val rules = runCatching { app.settings.userRulesCache.ifEmpty { app.latestPrefs.userRules }.takeLast(50) }.getOrDefault(emptyList())
+        val rules = runCatching { app.settings.userRulesCache.ifEmpty { app.latestPrefs.userRules } }.getOrDefault(emptyList())
         val initialScreen = if (SCREEN_HINT_RX.containsMatchIn(userText) || ScreenNeed.wanted(userText)) {
             runCatching { LocalBrain.compactScreen(live.screenAfter(false, quick = true)) }.getOrDefault("")
         } else ""
@@ -1864,7 +1933,7 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
                 append(LOCAL_LLM_PROMPT)
                 append(Humour.localRule(app.latestPrefs.humour))
                 if (skillNames.isNotBlank()) append("\nSaved skills: ").append(skillNames)
-                if (rules.isNotEmpty()) append("\nUser rules: ").append(rules.joinToString("; "))
+                if (rules.isNotEmpty()) append("\nUser rules: ").append(com.tarx.app.memory.PromptRules.pick(rules, userText).rules.joinToString("; "))
                 append("\n\n")
                 localHistory.forEach { append(it).append('\n') }
                 if (extraContext.isNotBlank()) append(extraContext).append('\n')
@@ -2345,6 +2414,7 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
             }
         })
         Log.i(TAG, "TTS speak: $clean")
+        chime.restore()   // a reply must never start on a muted stream
         val rc = runCatching { e.speak(Pronounce.forSpeech(clean.take(3000)), TextToSpeech.QUEUE_FLUSH, null, uttId) }.getOrDefault(TextToSpeech.ERROR)
         if (rc != TextToSpeech.SUCCESS) {
             mainHandler.removeCallbacks(ttsWatchdog)

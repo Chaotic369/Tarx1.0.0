@@ -13,7 +13,7 @@ class FileFailure(msg: String) : Exception(msg)
  * Everything stays inside [root] (shared storage). Deleting moves to [trash]; nothing is lost until emptyTrash().
  * Every result says what was VERIFIED on disk afterwards, never what was merely attempted.
  */
-class FileOps(val root: File, val trash: File) {
+class FileOps(val root: File, val trash: File, private val indexCache: File? = null) {
     private val rootC = root.canonicalFile
     private val trashC = trash.canonicalFile
     private val index = File(trash, "index.tsv")
@@ -31,7 +31,8 @@ class FileOps(val root: File, val trash: File) {
         )
         private val SKIP = setOf("Android/data", "Android/obb")
         private val HOT = listOf("Download", "DCIM/Camera", "Pictures/Screenshots", "Pictures", "Documents", "Recordings", "Movies", "Music")
-        private const val MAX_INDEX = 200_000
+        /** A guard against running out of memory, not a working limit. */
+        private const val MAX_INDEX = 1_000_000
         private const val STALE_MS = 30_000L
         /** A complete index younger than this is trusted for "nothing found": folders other apps fill (Download, DCIM...) are re-checked on every query and our own changes patch it. */
         private const val TRUST_MS = 600_000L
@@ -142,11 +143,26 @@ class FileOps(val root: File, val trash: File) {
             try {
                 var tries = 0
                 do { val g = gen.get(); val s = build(); synchronized(lock) { snap = s }; tries++ } while (gen.get() != g && tries < 2)
+                snap?.let { save(it) }
             } catch (_: Throwable) { } finally { building.set(false) }
         }, "tarx-index-build").apply { isDaemon = true; start() }
     }
     /** Call once at app start so the very first spoken search is already instant. */
-    fun warm() { fast = true; refreshAsync() }
+    fun warm() { fast = true; loadSaved(); refreshAsync() }
+
+    /** The last index from disk, so a search right after the app starts does not wait for the walk. Marked old on purpose. */
+    private fun loadSaved() {
+        val f = indexCache ?: return
+        if (snap != null) return
+        val ents = com.tarx.app.memory.FileIndexStore.load(f, rootC.path) ?: return
+        val list = ents.map { val n = File(it.path).name; Ent(File(it.path), it.dir, it.size, it.mtime, NameMatch.squashOf(n), NameMatch.stemSquashOf(n)) }
+        synchronized(lock) { if (snap == null) snap = Snap(list, 0L, false, emptyMap()) }
+    }
+
+    private fun save(s: Snap) {
+        val f = indexCache ?: return
+        runCatching { com.tarx.app.memory.FileIndexStore.save(f, rootC.path, s.ents.asSequence().map { com.tarx.app.memory.FileIndexStore.Entry(it.f.path, it.dir, it.size, it.mtime) }, s.ents.size) }
+    }
     /** Waits for the first walk (tests, or callers that prefer waiting once over walking live). */
     fun awaitIndex(ms: Long = 20_000L): Boolean { val end = System.currentTimeMillis() + ms; while (snap == null && System.currentTimeMillis() < end) Thread.sleep(10); return snap != null }
 
