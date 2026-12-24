@@ -272,6 +272,23 @@ class InstantGrammar(private val lexicon: () -> Lexicon) : Grammar<InstantStep> 
         return words.size
     }
 
+    private fun tapAt(lex: Lexicon, words: List<String>, i: Int): Look<InstantStep>? {
+        if (words[i] !in TAP_VERBS) return null
+        val n = words.size
+        var from = i + 1
+        while (from < n && words[from] in TAP_LEAD) from++
+        if (from >= n) return Look.Wait
+        val limit = connectorAt(words, from + 1)
+        for (len in minOf(4, limit - from) downTo 1) {
+            val cand = words.subList(from, from + len).joinToString(" ")
+            val hit = lex.screenTarget(cand) ?: continue
+            val end = from + len
+            return Look.Found(hit, i, end, open = end == n && lex.longerScreen(cand))
+        }
+        return null
+    }
+
+
     private fun searchAt(lex: Lexicon, words: List<String>, i: Int): Look<InstantStep>? {
         val n = words.size
         var from = i + 1
