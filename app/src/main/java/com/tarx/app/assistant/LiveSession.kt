@@ -1008,7 +1008,7 @@ When you finish a task, say so in one short sentence. If the user says stop or g
     }
 
     /** System prompt (shared by Gemini Live and Local live) with the saved skills and recent tasks. */
-    internal fun systemText(extra: String = ""): String = SYSTEM + clockRule() + policy + wakeRule + userMemoryNote() + alfredNote() + Brain.RULE + Humour.rule(app.latestPrefs.humour) + ContactBook.note(app) + InstantControls.note(app) + extra + (if (catalog.isNotBlank()) "\n\nSaved skills:\n$catalog" else "\n\nSaved skills: none yet.") +
+    internal fun systemText(extra: String = ""): String = SYSTEM + clockRule() + policy + wakeRule + userMemoryNote() + com.tarx.app.dev.DevVoice.snapshot(app) + alfredNote() + Brain.RULE + Humour.rule(app.latestPrefs.humour) + ContactBook.note(app) + InstantControls.note(app) + extra + (if (catalog.isNotBlank()) "\n\nSaved skills:\n$catalog" else "\n\nSaved skills: none yet.") +
         (if (recent.isNotBlank()) "\n\nRecent tasks (memory from earlier sessions, newest first):\n$recent" else "")
 
     /** The model has no clock and once said 10:35 AM at 4 pm. It gets the phone's time at session start and a rule to read the clock for anything about time. */
@@ -1068,7 +1068,7 @@ When you finish a task, say so in one short sentence. If the user says stop or g
         putJsonObject("setup") {
             put("model", "models/$liveModel")
             putJsonObject("generationConfig") { putJsonArray("responseModalities") { add("AUDIO") }; putJsonObject("speechConfig") { putJsonObject("voiceConfig") { putJsonObject("prebuiltVoiceConfig") { put("voiceName", "Puck") } } } }
-            putJsonObject("systemInstruction") { putJsonArray("parts") { addJsonObject { put("text", SYSTEM + "\n\nSCRIPT: speak, write and type only in English or Hinglish using Latin letters. Never use Devanagari unless the user explicitly asks for it." + policy + wakeRule + (if (fastVad) LIVE_FACTS else "") + userMemoryNote() + alfredNote() + Brain.RULE + Humour.rule(app.latestPrefs.humour) + BUDDY_VOICE + ContactBook.note(app) + InstantControls.note(app) + TaskPlan.note(app).let { if (it.isEmpty()) "" else "\n\nUNFINISHED from earlier (continue only if the user wants it): $it" } + (if (InstantControls.instantOn(app)) instantPrompt else "") + (if (catalog.isNotBlank()) "\n\nSaved skills:\n$catalog" else "\n\nSaved skills: none yet.") + (if (recent.isNotBlank()) "\n\nRecent tasks (memory from earlier sessions, newest first):\n$recent" else "")) } } }
+            putJsonObject("systemInstruction") { putJsonArray("parts") { addJsonObject { put("text", SYSTEM + "\n\nSCRIPT: speak, write and type only in English or Hinglish using Latin letters. Never use Devanagari unless the user explicitly asks for it." + policy + wakeRule + (if (fastVad) LIVE_FACTS else "") + userMemoryNote() + com.tarx.app.dev.DevVoice.snapshot(app) + alfredNote() + Brain.RULE + Humour.rule(app.latestPrefs.humour) + BUDDY_VOICE + ContactBook.note(app) + InstantControls.note(app) + TaskPlan.note(app).let { if (it.isEmpty()) "" else "\n\nUNFINISHED from earlier (continue only if the user wants it): $it" } + (if (InstantControls.instantOn(app)) instantPrompt else "") + (if (catalog.isNotBlank()) "\n\nSaved skills:\n$catalog" else "\n\nSaved skills: none yet.") + (if (recent.isNotBlank()) "\n\nRecent tasks (memory from earlier sessions, newest first):\n$recent" else "")) } } }
             putJsonObject("contextWindowCompression") { putJsonObject("slidingWindow") {} }
             putJsonObject("sessionResumption") { resumeHandle?.let { put("handle", it) } }   // a dropped or timed-out connection continues the same conversation
             val vad = TurnTiming.of(InstantControls.instantOn(app), app.latestPrefs.silenceSec)
@@ -1283,7 +1283,7 @@ When you finish a task, say so in one short sentence. If the user says stop or g
                 "op start: make AND apply the change (commit, build, announce when done), also when the user names the AI that should write it. op prompt: only when they just want to ask an AI and apply nothing. op status: the real progress or result, call it whenever they ask if it is done. " +
                 "Pass app whenever the user says who should write it, even on its own ('Gemini se karo'). " +
                 "Fill change yourself with the full request and every detail from the conversation; never ask the user what to write.",
-                "op" to "prompt, start, status, cancel (stops a running patch), reread (read the AI reply on the page again), resend (send the last message to the AI again) or log (the steps the job really took; use it when asked what happened or why)", "change" to "The full request, for op prompt or start", "app" to "AI site named by the user: Gemini, Claude or ChatGPT", required = listOf("op")),
+                "op" to "prompt, start, status, new_session (only when the user wants patches to start a fresh AI chat), cancel (stops a running patch), reread (read the AI reply on the page again), resend (send the last message to the AI again) or log (the steps the job really took; use it when asked what happened or why)", "change" to "The full request, for op prompt or start", "app" to "AI site named by the user: Gemini, Claude or ChatGPT", required = listOf("op")),
             decl("git_manage", "Everything for git, GitHub and the files inside a repository. Pick ONE action and pass only the fields it needs. " +
                 "GIT on the phone: clone, init, set_remote, status, add, commit(message), log(limit,path), diff(path), show(ref), branches, create_branch, switch_branch, delete_branch, merge, fetch, pull, push, force_push, push_tags, tag(ref,message), tags, stash, stash_pop, revert(ref), reset_hard, restore(path), zip_import, zip_export, job_status. " +
                 "FILES in a repo (a GitHub repo not on the phone is cloned automatically; changes stay local until commit and push): " +
@@ -2772,6 +2772,30 @@ When you finish a task, say so in one short sentence. If the user says stop or g
         app.overlay.updateLive((if (r.ok) "✓ " else "✕ ") + r.desc)
         scope.launch(Dispatchers.IO) { runCatching { app.repo.log("Live: ${r.desc}", r.ok, r.note) } }   // after the action, off the critical path
         r.ok to r.note
+    }
+
+    // ---------- patch job events, told to the model as they happen ----------
+    private val devEvents = ArrayList<String>()
+    private var devJob: kotlinx.coroutines.Job? = null
+
+    /** Waits for a quiet moment so it never talks over anyone, then adds the news to the model's context silently. */
+    internal fun devEvent(line: String) {
+        synchronized(devEvents) { devEvents.add(line.take(300)); while (devEvents.size > 6) devEvents.removeAt(0) }
+        if (devJob?.isActive == true) return
+        devJob = scope.launch {
+            repeat(60) {
+                delay(1_000L)
+                if (!active.value || localMode || standby) return@launch   // the next session gets it from the snapshot
+                val now = System.currentTimeMillis()
+                if (ready && toolsRunning == 0 && !gate.tarxSpeaking(now) && now - gate.lastVoiceAt() > 3_000L) {
+                    val news = synchronized(devEvents) { devEvents.joinToString(" | ").also { devEvents.clear() } }
+                    if (news.isBlank()) return@launch
+                    muteTurn = true
+                    ws?.send(buildJsonObject { putJsonObject("realtimeInput") { put("text", "(Automatic status note from the phone, not from the user. Remember it, say nothing and call no tool. Patch job log: $news)") } }.toString())
+                    return@launch
+                }
+            }
+        }
     }
 
     // ---------- AI first, then the phone ----------

@@ -33,13 +33,16 @@ object BrowserRelay {
         return true
     }
     private val AI_SITES = setOf("Gemini", "Claude", "ChatGPT")
+    /** Address of the conversation that gave the latest reply. */
+    @Volatile var lastUrl = ""
+        private set
     /** The page that holds the latest conversation. */
     @Volatile var lastSite = ""
         private set
 
     @Synchronized
     fun ask(site: String, message: String, newChat: Boolean, allowFallback: Boolean = false, marked: Boolean = false,
-            note: (String) -> Unit = {}): String {
+            note: (String) -> Unit = {}, resume: String? = null): String {
         check(Looper.myLooper() != Looper.getMainLooper()) { "Relay must not run on the main thread." }
         until(600_000, "Tarx was not on screen for 10 minutes.") { onMain { BrowserVoice.space?.isOnScreen() == true } }
         val active = onMain { BrowserVoice.space?.top?.current?.takeIf { it in AI_SITES } }
@@ -57,7 +60,9 @@ object BrowserRelay {
             Thread.sleep(250)
             val pre = probe(p)
             android.util.Log.i("TarxDev", "Relay candidate=$cand pre=$pre newChat=$newChat")
-            if (newChat) { onMain { p.newChat() }; Thread.sleep(1_400) }
+            if (resume != null) {
+                if (onMain { p.url } != resume) { onMain { p.go(resume) }; Thread.sleep(3_500) }   // let the old messages load
+            } else if (newChat) { onMain { p.newChat() }; Thread.sleep(1_400) }
             val waitMs = if (idx < candidates.lastIndex) 12_000L else 45_000L
             val ok = runCatching {
                 until(waitMs, "not ready") {
@@ -69,6 +74,10 @@ object BrowserRelay {
             if (ok) { chosen = p; chosenSite = cand; break }
         }
         val pane = chosen ?: error("The $chosenSite page did not become ready. Are you signed in?")
+        if (resume != null) {
+            val id = android.net.Uri.parse(resume).lastPathSegment.orEmpty()
+            check(onMain { pane.url }.contains(id)) { "The earlier chat could not be opened." }
+        }
         lastSite = chosenSite
         val parts = split(message)
         var reply = ""
@@ -78,6 +87,7 @@ object BrowserRelay {
                 (if (i < parts.lastIndex) "More follows: reply only OK.\n" else "This is the last part: now answer the whole message.\n") + part
             reply = try { exchange(pane, text, marked && i == parts.lastIndex, note) } finally { state = ""; nudge = "" }
         }
+        lastUrl = runCatching { onMain { pane.url } }.getOrDefault("")
         return reply
     }
 

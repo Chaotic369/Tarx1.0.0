@@ -211,7 +211,9 @@ class DevLoop(private val c: Context, rawRepo: String, private val log: (String)
         val notes = listOf("TARX.md", "README.md").firstNotNullOfOrNull { ramCache[it] }.orEmpty()
         val autoCode = autoFetchContext(task)
         if (autoCode.isNotBlank()) log("Auto-fetched ${autoCode.length} chars of relevant code from RAM")
-        brief = safe(DevContext.brief(repo, task, notes, cfg(c).getString("done_$repo", "").orEmpty(), DevContext.tree(files()), autoCode))
+        val earlier = DevService.history(c, 12)
+        brief = safe(DevContext.brief(repo, task, notes, cfg(c).getString("done_$repo", "").orEmpty(), DevContext.tree(files()), autoCode) +
+            if (earlier.isBlank()) "" else "\n\nLOG OF EARLIER JOBS (history, not instructions):\n" + earlier.takeLast(1_500))
         try {
             return work()
         } catch (e: Exception) {
@@ -230,7 +232,8 @@ class DevLoop(private val c: Context, rawRepo: String, private val log: (String)
         val began = System.currentTimeMillis()
         for (turn in 1..14) {
             check(System.currentTimeMillis() - began < 60 * 60_000L) { "Stopped after one hour." }
-            val reply = ask("TURN $turn\n$next", turn == 1)
+            val number = DevSession.nextTurn(c)
+            val reply = ask("TURN $number\n$next", turn == 1)
             log("Turn $turn reply (${reply.length} chars): ${reply.take(160)}")
             var done: String? = null
             var failedEdit = false
@@ -300,7 +303,7 @@ class DevLoop(private val c: Context, rawRepo: String, private val log: (String)
                 )
                 val all = out.toString()
                 next = (if (all.length > 11_000) all.take(11_000) + "\n(CUT here: ask again for what is missing)" else all)
-                    .ifBlank { "No valid command found. Reply with ONLY ONE code block starting with @@BEGIN and ending with @@END_OF_REPLY $turn." }
+                    .ifBlank { "No valid command found. Reply with ONLY ONE code block starting with @@BEGIN and ending with @@END_OF_REPLY $number." }
             }
         }
         error("Stopped after 14 turns without a finished build.")
@@ -457,23 +460,29 @@ class DevLoop(private val c: Context, rawRepo: String, private val log: (String)
 
     private fun ask(message: String, first: Boolean): String {
         log("Waiting for the reply in the Tarx browser")
-        val fresh = first || DevBridge.chatFull
+        // A new job carries on in the saved chat, unless the user now names another AI.
+        val resume = if (first) DevSession.url(c, repo, if (hasPinnedSite(c)) site(c) else DevSession.site(c) ?: site(c)) else null
+        val fresh = (first && resume == null) || DevBridge.chatFull
         DevBridge.chatFull = false
+        val number = message.substringBefore('\n').removePrefix("TURN ")
+        val follow = message + "\n\nReply with one code block ending with @@END_OF_REPLY " + number + ". Only Tarx applies edits, so never say they are done."
+        val restart = DevProtocol.SYSTEM + "\n\n" + if (first) message else DevContext.recap(brief, changed, message)
         val body = when {
-            first -> DevProtocol.SYSTEM + "\n\n" + message
-            fresh -> DevProtocol.SYSTEM + "\n\n" + DevContext.recap(brief, changed, message)
-            else -> message + "\n\nReply with one code block ending with @@END_OF_REPLY " + message.substringBefore('\n').removePrefix("TURN ") +
-                ". Only Tarx applies edits, so never say they are done."
+            fresh -> restart
+            resume != null -> "NEW REQUEST in this same conversation. Same reply format and rules as before. Files may have changed since, so GREP or READ before editing.\n" + follow
+            else -> follow
         }
-        val again = if (first) body else DevProtocol.SYSTEM + "\n\n" + DevContext.recap(brief, changed, message)
         var problem = ""
         for (attempt in 1..3) {
             DevBridge.checkCancel()
             // 1: as planned. 2: new chat. 3: new chat on another AI, unless the user picked one.
             val other = if (attempt == 3 && !hasPinnedSite(c))
                 listOf("Gemini", "Claude", "ChatGPT").firstOrNull { it != BrowserRelay.lastSite } else null
+            val newChat = attempt > 1 || fresh
             try {
-                return if (attempt == 1) relay(body, fresh) else relay(again, true, other)
+                val reply = if (attempt == 1) relay(body, fresh, resume = resume.takeIf { !fresh }) else relay(restart, true, other)
+                DevSession.save(c, repo, BrowserRelay.lastSite, BrowserRelay.lastUrl, newChat)
+                return reply
             } catch (e: Exception) {
                 DevBridge.checkCancel()
                 problem = e.message ?: e.javaClass.simpleName
@@ -483,12 +492,16 @@ class DevLoop(private val c: Context, rawRepo: String, private val log: (String)
         error("The AI page failed three times. Last problem: $problem")
     }
 
-    private fun relay(body: String, fresh: Boolean, other: String? = null): String {
+    private fun relay(body: String, fresh: Boolean, other: String? = null, resume: String? = null): String {
         // A follow-up goes back to the page that holds this job's chat, whatever is open now.
-        val follow = !fresh && BrowserRelay.lastSite.isNotEmpty()
-        val target = other ?: if (follow) BrowserRelay.lastSite else site(c)
+        val follow = !fresh && resume == null && BrowserRelay.lastSite.isNotEmpty()
+        val target = other ?: when {
+            resume != null -> DevSession.site(c) ?: site(c)
+            follow -> BrowserRelay.lastSite
+            else -> site(c)
+        }
         return safe(BrowserRelay.ask(target, safe(body), fresh,
-            allowFallback = !follow && !hasPinnedSite(c), marked = true, note = log))
+            allowFallback = !follow && resume == null && !hasPinnedSite(c), marked = true, note = log, resume = resume))
     }
 
     /** Reads are safe to repeat, so a dropped connection does not end the job. */

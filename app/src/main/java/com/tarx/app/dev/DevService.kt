@@ -37,6 +37,11 @@ class DevService : Service() {
         }
         fun text(): String = synchronized(lines) { lines.takeLast(80).joinToString("\n") }
         private fun add(s: String) { android.util.Log.i("TarxDev", s); synchronized(lines) { lines.add(s) } }
+        /** The voice AI hears about progress as it happens. */
+        fun tellAi(c: Context, text: String) {
+            val app = c.applicationContext as TarxApp
+            Handler(Looper.getMainLooper()).post { app.live.devEvent(text) }
+        }
         /** Job progress and questions show up in the Tarx chat. */
         fun chat(c: Context, text: String) {
             val app = c.applicationContext as TarxApp
@@ -95,6 +100,7 @@ class DevService : Service() {
                     add(line)
                     record(this, line)
                     if (DevRoute.isStage(line)) chat(this, line)
+                    if (DevRoute.isStage(line) && !line.startsWith("Waiting for the reply")) tellAi(this, line)
                     if (line.startsWith("Committing")) DevVoice.say(this, "Pushing the change.")
                     if (line.startsWith("Build failed")) DevVoice.say(this, "The build failed. Trying a fix.")
                 }
@@ -132,6 +138,7 @@ class DevService : Service() {
             record(this, result)
             if (task.isNotEmpty()) DevLoop.saveReport(this, result, builtOn)
             chat(this, result)
+            tellAi(this, result)
             DevVoice.say(this, "Tarx Dev. $result")
             stopForeground(STOP_FOREGROUND_REMOVE)
             nm.notify(72, note(result, tap))
