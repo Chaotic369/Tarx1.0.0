@@ -427,7 +427,7 @@ class DevLoop(private val c: Context, rawRepo: String, private val forceApi: Boo
             fresh -> DevProtocol.SYSTEM + "\n\n" + DevContext.recap(brief, changed, message)
             else -> message
         }
-        return safe(BrowserRelay.ask(site(c), safe(body), fresh, allowFallback = !hasPinnedSite(c)))
+        return safe(BrowserRelay.ask(site(c), safe(body), fresh, allowFallback = !hasPinnedSite(c), marked = true))
     }
 
     /** Hands-free route: the free tier of the Gemini API, with the key saved in Tarx settings. */

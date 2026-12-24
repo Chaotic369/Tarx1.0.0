@@ -21,11 +21,13 @@ object BrowserRelay {
     private val AI_SITES = setOf("Gemini", "Claude", "ChatGPT")
 
     @Synchronized
-    fun ask(site: String, message: String, newChat: Boolean, allowFallback: Boolean = false): String {
+    fun ask(site: String, message: String, newChat: Boolean, allowFallback: Boolean = false, marked: Boolean = false): String {
         check(Looper.myLooper() != Looper.getMainLooper()) { "Relay must not run on the main thread." }
         until(600_000, "Tarx was not on screen for 10 minutes.") { onMain { BrowserVoice.space?.isOnScreen() == true } }
         val active = onMain { BrowserVoice.space?.top?.current?.takeIf { it in AI_SITES } }
-        val candidates = if (allowFallback) listOfNotNull(active, site, "Gemini", "Claude", "ChatGPT").distinct() else listOf(site)
+        // A new job starts on the chosen AI; a follow-up stays with the page that has the conversation.
+        val first = if (newChat) listOf(site, active) else listOf(active, site)
+        val candidates = if (allowFallback) (first + listOf("Gemini", "Claude", "ChatGPT")).filterNotNull().distinct() else listOf(site)
         var chosen: AiPane? = null
         var chosenSite = candidates.first()
         for ((idx, cand) in candidates.withIndex()) {
@@ -55,7 +57,7 @@ object BrowserRelay {
             val text = if (parts.size == 1) part else
                 "PART ${i + 1} of ${parts.size}. " +
                 (if (i < parts.lastIndex) "More follows: reply only OK.\n" else "This is the last part: now answer the whole message.\n") + part
-            reply = exchange(pane, text)
+            reply = exchange(pane, text, marked && i == parts.lastIndex)
         }
         return reply
     }
@@ -75,7 +77,7 @@ object BrowserRelay {
         return out
     }
 
-    private fun exchange(pane: AiPane, text: String): String {
+    private fun exchange(pane: AiPane, text: String, marked: Boolean): String {
         var put = ""
         repeat(3) { attempt ->
             put = run(pane, "compose", JSONObject().put("text", text))
@@ -104,11 +106,7 @@ object BrowserRelay {
             if (curSig != sig) { sig = curSig; changed = now }
             check(now - changed < SILENCE) { "Nothing changed for 3 minutes." }
             val eof = s.optBoolean("eof", false)
-            val quiet = when {
-                eof && !busy -> 250L
-                sawBusy -> 800L
-                else -> 650L
-            }
+            val quiet = com.tarx.app.dev.DevRoute.quietMs(eof, busy, sawBusy, marked)
             if (busy || s.getInt("n") == 0 || now - changed < quiet) continue
             if (!eof && s.getBoolean("more") && continues < 5) {
                 run(pane, "continue")

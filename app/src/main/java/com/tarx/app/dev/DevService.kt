@@ -71,11 +71,18 @@ class DevService : Service() {
                 val repo = RepoGuess.resolve(this, task)
                 DevLoop.cfg(this).edit().putString("repo", repo).apply()
                 chat(this, "Working on $repo.")
-                // A Gemini key means one direct API call, no browser. A site pinned with "Use ..." still wins.
+                // The AI's page does the writing; the API only if the user chose it.
                 val key = kotlinx.coroutines.runBlocking { com.tarx.app.data.SettingsRepo(applicationContext).geminiKey() }
-                val useApi = !key.isNullOrBlank() && !DevLoop.hasPinnedSite(this)
+                val useApi = DevRoute.useApi(DevLoop.cfg(this).getString("ai_pkg", null), !key.isNullOrBlank())
+                if (task.isNotEmpty()) {
+                    chat(this, "Patch started with " + if (useApi) "the Gemini API." else "the ${DevLoop.site(this)} page. Keep Tarx on screen.")
+                    // The page can only be driven while Tarx is in front; without this the job waits in silence.
+                    if (!useApi && com.tarx.app.browser.BrowserVoice.space?.isOnScreen() != true)
+                        runCatching { startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)) }
+                }
                 val loop = DevLoop(this, repo, useApi) { line ->
                     add(line)
+                    if (DevRoute.isStage(line)) chat(this, line)
                     if (line.startsWith("Committing")) DevVoice.say(this, "Pushing the change.")
                     if (line.startsWith("Build failed")) DevVoice.say(this, "The build failed. Trying a fix.")
                 }

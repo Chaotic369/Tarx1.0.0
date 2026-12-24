@@ -112,9 +112,10 @@ object DevVoice {
         return true
     }
 
-    fun run(c: Context, op: String, change: String): String {
+    fun run(c: Context, op: String, change: String, ai: String = ""): String {
+        DevRoute.prefFor(ai)?.let { DevLoop.cfg(c).edit().putString("ai_pkg", it).apply() }   // "use Gemini" is remembered
         if (op.equals("status", true)) return DevService.text().lines().takeLast(3).joinToString(" ").ifBlank { "Nothing is running." }
-        if (DevService.running()) return "A change is already running."
+        if (DevService.running()) return "A change is already running. Latest step: ${DevService.text().lines().lastOrNull().orEmpty()}. A new choice of AI counts from the next run."
         if (change.isBlank()) return "Ask what to change."
         val p = DevLoop.cfg(c)
         android.os.Handler(android.os.Looper.getMainLooper()).post {

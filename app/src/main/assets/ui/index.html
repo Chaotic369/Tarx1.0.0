@@ -1353,7 +1353,7 @@ html:not([data-theme=light]) body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#
 html:not([data-theme=light]) body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph #home .todo-meta{margin:0!important}
 html:not([data-theme=light]) body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph #home .todo-empty{padding:2px 6px!important}
 /* orb on top, a little smaller so the cards fit */
-html:not([data-theme=light]) body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph #home #pxOrbWrap{margin-top:8px!important}
+html:not([data-theme=light]) body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph #home #pxOrbWrap{margin-top:var(--orb-down,36px)!important}
 html:not([data-theme=light]) body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph #home #pxOrbWrap #orb,html:not([data-theme=light]) body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph #home #orbcv{width:150px!important;height:150px!important}
 </style>
 <style>[data-ht="blackout"]{display:none!important}</style><style id="uifix">
@@ -1364,7 +1364,48 @@ html body .acx>summary{list-style:none;display:flex;justify-content:space-betwee
 html body .acx>summary::-webkit-details-marker{display:none}
 html body .acx>summary::after{content:"";width:8px;height:8px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg)}
 html body .acx[open]>summary::after{transform:rotate(225deg)}
-</style></head><body>
+</style><style id="premium">
+:root{--ink:#eef1f7;--dim:#8c94a8}
+html:not([data-theme=light]) body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph{background:#080a10!important}
+html:not([data-theme=light]) body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph .card,html:not([data-theme=light]) body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph .np,html:not([data-theme=light]) body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph .todo-card,html:not([data-theme=light]) body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph .sys-card,html:not([data-theme=light]) body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph #setb .slist>.card{background:linear-gradient(180deg,#141824,#10131c)!important;border:1px solid rgba(255,255,255,.07)!important;border-radius:18px!important;box-shadow:none!important;color:var(--ink)!important}
+html:not([data-theme=light]) body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph .card.acc[data-k=cpu]{--k:#6ea8fe}
+html:not([data-theme=light]) body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph .card.acc[data-k=mic]{--k:#9b8cff}
+html:not([data-theme=light]) body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph .card.acc[data-k=vol]{--k:#4fd1c5}
+html:not([data-theme=light]) body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph .card.acc[data-k=zap]{--k:#f5b971}
+html:not([data-theme=light]) body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph .card.acc[data-k=book]{--k:#7ed49b}
+html:not([data-theme=light]) body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph .card.acc[data-k=radio]{--k:#f08fb4}
+html:not([data-theme=light]) body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph .card.acc[data-k=power]{--k:#f2777a}
+html:not([data-theme=light]) body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph .card.acc{margin-bottom:10px!important;overflow:hidden!important}
+html:not([data-theme=light]) body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph .card.acc.open{border-color:color-mix(in srgb,var(--k,#8fa3c8) 45%,transparent)!important}
+html:not([data-theme=light]) body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph .acch{display:flex!important;align-items:center!important;gap:12px!important;width:100%!important;min-height:60px!important;padding:10px 14px!important;background:transparent!important;border:0!important;box-shadow:none!important;text-align:left!important}
+html:not([data-theme=light]) body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph .acch b{flex:1!important;min-width:0!important;font-size:15px!important;font-weight:600!important;color:var(--ink)!important}
+html:not([data-theme=light]) body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph .acci{display:grid!important;place-items:center!important;flex:none!important;width:36px!important;height:36px!important;border-radius:11px!important;color:var(--k,#8fa3c8)!important;background:color-mix(in srgb,var(--k,#8fa3c8) 16%,transparent)!important}
+html:not([data-theme=light]) body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph .accv{max-width:38%!important;overflow:hidden!important;text-overflow:ellipsis!important;white-space:nowrap!important;font-size:12px!important;color:var(--dim)!important}
+html:not([data-theme=light]) body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph #setb .row{gap:12px!important;align-items:center!important;min-height:44px!important}
+html:not([data-theme=light]) body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph #setb .row>.sp{min-width:0!important}
+html:not([data-theme=light]) body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph #setb .mut{color:var(--dim)!important;font-size:12.5px!important;line-height:1.45!important}
+html:not([data-theme=light]) body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph #setb .chips{display:flex!important;flex-wrap:wrap!important;gap:8px!important}
+html:not([data-theme=light]) body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph #setb .chip,html:not([data-theme=light]) body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph #setb .btn{min-height:40px!important;white-space:normal!important;border-radius:12px!important;background:#1a1f2d!important;border:1px solid rgba(255,255,255,.08)!important;box-shadow:none!important}
+html:not([data-theme=light]) body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph #setb .chip.p,html:not([data-theme=light]) body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph #setb .btn:active{background:color-mix(in srgb,var(--k,var(--ac)) 22%,#141824)!important;border-color:var(--k,var(--ac))!important;color:#fff!important}
+html:not([data-theme=light]) body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph #setb input.f,html:not([data-theme=light]) body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph #setb select,html:not([data-theme=light]) body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph #setb textarea{width:100%!important;box-sizing:border-box!important;min-height:44px!important;border-radius:12px!important;background:#0b0e15!important;border:1px solid rgba(255,255,255,.09)!important}
+html:not([data-theme=light]) body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph #setb .sw{flex:none!important}
+html:not([data-theme=light]) body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph #setb .sw.on{background:var(--k,var(--ac))!important}
+html:not([data-theme=light]) body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph #setb input[type=range]{accent-color:var(--k,var(--ac))!important}
+html:not([data-theme=light]) body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph #nv{position:absolute!important;left:12px!important;right:12px!important;bottom:calc(var(--nav-up,12px) + env(safe-area-inset-bottom,0px))!important;width:auto!important;height:66px!important;transform:none!important;display:grid!important;grid-template-columns:1fr 1fr 76px 1fr 1fr!important;align-items:center!important;padding:0 6px!important;border-radius:24px!important;background:#121622!important;border:1px solid rgba(255,255,255,.08)!important;box-shadow:0 12px 32px rgba(0,0,0,.45)!important}
+html:not([data-theme=light]) body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph #nv .lgs{display:none!important}
+html:not([data-theme=light]) body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph #nv button{background:transparent!important;box-shadow:none!important;color:var(--dim)!important;height:54px!important;width:100%!important;transform:none!important}
+html:not([data-theme=light]) body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph #nv button.on{color:#fff!important;background:color-mix(in srgb,var(--ac) 18%,transparent)!important;border-radius:16px!important}
+html:not([data-theme=light]) body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph #nv button[data-t=chat]{grid-column:4!important}
+html:not([data-theme=light]) body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph #nvfab{position:absolute!important;left:50%!important;right:auto!important;top:auto!important;bottom:calc(30px + env(safe-area-inset-bottom,0px))!important;transform:translateX(-50%)!important;width:64px!important;height:64px!important;border-radius:50%!important;z-index:30!important;color:#fff!important;background:radial-gradient(circle at 32% 26%,color-mix(in srgb,var(--ac) 55%,#fff),var(--ac) 48%,color-mix(in srgb,var(--ac) 45%,#05060a))!important;border:4px solid #080a10!important;box-shadow:0 8px 28px color-mix(in srgb,var(--ac) 55%,transparent)!important}
+html:not([data-theme=light]) body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph #orb{border-radius:50%!important;box-shadow:0 0 0 1px color-mix(in srgb,var(--ac) 30%,transparent),0 0 0 16px color-mix(in srgb,var(--ac) 7%,transparent),0 24px 70px color-mix(in srgb,var(--ac) 35%,transparent)!important}
+html:not([data-theme=light]) body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph #hcap:not(:empty),html:not([data-theme=light]) body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph #lcap{box-sizing:border-box!important;max-width:min(92%,420px)!important;margin:12px auto 0!important;padding:12px 18px!important;border-radius:18px!important;background:rgba(18,22,34,.92)!important;border:1px solid rgba(255,255,255,.09)!important;color:var(--ink)!important;font-size:17px!important;line-height:1.5!important;font-weight:500!important;text-align:center!important;text-wrap:balance!important}
+</style>
+<style id="patch">
+/* Self patch: put new UI overrides here, at the end, with !important and at least the selectors used in #premium */
+/* Position knobs: bigger --orb-down moves the home orb lower, bigger --nav-up lifts the bottom bar. */
+:root{--orb-down:36px;--nav-up:12px}
+</style>
+</head><body>
 <div id="ph" data-tab="home">
  <div id="acglow" aria-hidden="true"></div>
  <div id="banner">Browser preview · sample data. The real app talks to your phone.</div>
@@ -1873,7 +1914,7 @@ function sec(title,icon,inner,val){
   const q=(S.sq||'').trim().toLowerCase();
   if(q){const plain=(title+' '+nm+' '+inner.replace(/<[^>]+>/g,' ')).toLowerCase();if(!plain.includes(q))return SEC[title]=''}
   const o=q?true:S.sec.has(title);
-  return SEC[title]='<div class="card acc '+(o?'open':'')+'"><button class="acch" data-a="sec" data-s="'+esc(title)+'"><span class="acci">'+ic(icon)+'</span><b>'+nm+'</b>'+(val?'<span class="accv">'+val+'</span>':'')+'<span class="accc">'+ic('chev')+'</span></button><div class="accw"><div class="accb">'+inner+'</div></div></div>';
+  return SEC[title]='<div class="card acc '+(o?'open':'')+'" data-k="'+icon+'"><button class="acch" data-a="sec" data-s="'+esc(title)+'"><span class="acci">'+ic(icon)+'</span><b>'+nm+'</b>'+(val?'<span class="accv">'+val+'</span>':'')+'<span class="accc">'+ic('chev')+'</span></button><div class="accw"><div class="accb">'+inner+'</div></div></div>';
 }
 const sw=(k,on)=>'<button class="sw '+(on?'on':'')+'" role="switch" aria-checked="'+!!on+'" data-a="pref" data-k="'+k+'" data-v="'+(!on)+'"></button>';
 function trow(t,sub,k,on){return '<div class="row"><div class="sp"><div>'+t+'</div>'+(sub?'<div class="mut">'+sub+'</div>':'')+'</div>'+sw(k,on)+'</div>'}
@@ -3362,5 +3403,4 @@ g.uniform1f(uS,s);g.uniform1f(uT,t);g.uniform1f(uL,l);var R=window.orbRainbow||0
 /* the accent hue filter would tint the rainbow, so fade it out with it */
 c.style.filter='hue-rotate(calc(var(--orbhue,0deg) * '+(1-R).toFixed(2)+'))';g.drawArrays(g.TRIANGLES,0,3)})(0);
 })();</script>
-<button type="button" aria-label="Open browser" onclick="window.TarxNative&&TarxNative.openAi()" style="position:fixed;left:12px;bottom:96px;z-index:9999;width:36px;height:36px;padding:0;border-radius:18px;border:1px solid #1c1e23;background:#0e0f12;color:#f2f3f5"><svg viewBox="0 0 24 24" width="18" height="18" style="display:block;margin:auto"><circle cx="12" cy="12" r="10" fill="currentColor"/><path d="M2 12h20M12 2c-6 5.5-6 14.5 0 20M12 2c6 5.5 6 14.5 0 20" fill="none" stroke="#0e0f12" stroke-width="1.6"/></svg></button>
 </body></html>

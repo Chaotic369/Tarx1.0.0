@@ -133,6 +133,8 @@
       const se = document.scrollingElement || document.documentElement;
       if (se) se.scrollTop = se.scrollHeight;
       window.scrollTo(0, document.documentElement.scrollHeight);
+      // Also reaches scrollers the walk above cannot see (shadow DOM).
+      if (rs.length) rs[rs.length - 1].scrollIntoView({ block: 'end', behavior: 'instant' });
     } catch (_) {}
   }
 
