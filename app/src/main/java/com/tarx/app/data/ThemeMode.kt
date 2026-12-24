@@ -29,5 +29,5 @@ object ThemeMode {
     /** "auto" (and the old default) follow the theme; a colour the user picked is kept. */
     fun surface(c: Context, overlayBg: String): String =
         if (Regex("#[0-9A-Fa-f]{6}").matches(overlayBg) && !overlayBg.equals("#061A10", true)) overlayBg
-        else if (isDark(c)) "#131722" else "#FFFFFF"
+        else if (isDark(c)) "#000000" else "#FFFFFF"
 }

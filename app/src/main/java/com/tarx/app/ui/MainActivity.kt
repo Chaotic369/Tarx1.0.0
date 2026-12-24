@@ -81,7 +81,7 @@ class MainActivity : ComponentActivity() {
         }
         window.attributes = window.attributes.apply { preferredRefreshRate = 120f }
         if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true)   // chrome://inspect to edit the UI live
-        val bg = if (isDark) Color.parseColor("#090B11") else Color.parseColor("#F3F4F9")
+        val bg = if (isDark) Color.parseColor("#000000") else Color.parseColor("#F3F4F9")
         window.decorView.setBackgroundColor(bg)
         WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = !isDark
         WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightNavigationBars = !isDark
@@ -152,7 +152,7 @@ class MainActivity : ComponentActivity() {
 
     /** Paints everything behind the web page for the Tarx theme (black / white). */
     private fun applyChrome(dark: Boolean) {
-        val c = Color.parseColor(if (dark) "#090B11" else "#F3F4F9")
+        val c = Color.parseColor(if (dark) "#000000" else "#F3F4F9")
         window.decorView.setBackgroundColor(c)
         if (::web.isInitialized) web.setBackgroundColor(c)
         val ic = WindowCompat.getInsetsController(window, window.decorView)

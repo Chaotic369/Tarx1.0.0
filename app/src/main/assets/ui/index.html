@@ -686,6 +686,12 @@ html[data-theme=dark] :is(.appic,.acci){box-shadow:inset 0 0 0 1px color-mix(in 
 #set .slist>.btn>svg.i{width:38px;height:19px;flex:none;color:var(--tx2)}
 #set .themes button[aria-pressed=true]{background:color-mix(in srgb,var(--ac) 22%,var(--sf2))}
 #set #setq:focus{background:var(--sf2)}
+/* ---------- pure black, no card backgrounds or outlines; no home header ---------- */
+#hhead{display:none!important}
+html[data-theme=dark]{--bg:#000;--sf:#000;--sf2:#0E0E0E;--sf3:#222;--line:transparent;--dockbg:#000;--rim:none;--sh:none;--sh-up:none}
+html[data-theme=dark] #acglow{display:none!important}
+html[data-theme=dark] body :is(#_a#_b,.card,.card.pcard,.np,.todo-card,.htimer-card,#hcap,#actTabs,details.acx,#insL,#msgs .m.a,.slist,.sys-tile){background:transparent!important;border:0!important;box-shadow:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+html[data-theme=dark] body :is(#_a#_b,.chip,.f,#aq,#ci,.dd,.seg,.cpb,.btn,.icbtn,.pm,.stepc,.gp,#nv,#nv .lgs,#nvfab,.appic,.acci){border:0!important;box-shadow:none!important}
 </style>
 </head><body>
 <div id="ph" data-tab="home">
@@ -1285,7 +1291,7 @@ function cpkPaint(src){var c=CPK;if(!c)return;var a=cpkRgb(c.h,c.s,c.v),hex=cpkT
   if(src!=='hex')$('cphex').value=hex;
   document.querySelectorAll('#cpk .cps').forEach(function(b){b.classList.toggle('sel',b.dataset.c===hex)})}
 /* the floating card follows the theme unless a colour was chosen */
-function ovBg(){const v=String(S.prefs.overlayBg||'auto').toLowerCase();return /^#[0-9a-f]{6}$/.test(v)&&v!=='#061a10'?v:(isAppDark()?'#131722':'#ffffff')}
+function ovBg(){const v=String(S.prefs.overlayBg||'auto').toLowerCase();return /^#[0-9a-f]{6}$/.test(v)&&v!=='#061a10'?v:(isAppDark()?'#000000':'#ffffff')}
 function cpkCommit(c,save){var hex=cpkToHex(c.h,c.s,c.v);
   if(c.k==='accent'){S.prefs.accent=hex;applyAccent(hex);ovPrev();wdgPrev();if(save)sp('accent',hex)}
   else if(c.k==='overlayBg'){S.prefs.overlayBg=hex;ovPrev();wdgPrev();if(save)sp('overlayBg',hex)}
