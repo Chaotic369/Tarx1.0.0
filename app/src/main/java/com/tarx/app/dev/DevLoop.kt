@@ -297,7 +297,7 @@ class DevLoop(private val c: Context, rawRepo: String, private val log: (String)
                     else "@@DONE was ignored: nothing has been edited yet.\n"
                 )
                 val all = out.toString()
-                next = (if (all.length > 60_000) all.take(60_000) + "\n(CUT here: ask again for what is missing)" else all)
+                next = (if (all.length > 11_000) all.take(11_000) + "\n(CUT here: ask again for what is missing)" else all)
                     .ifBlank { "No valid command found. Reply with ONLY ONE code block starting with @@BEGIN and ending with @@END_OF_REPLY $turn." }
             }
         }
@@ -353,7 +353,7 @@ class DevLoop(private val c: Context, rawRepo: String, private val log: (String)
             val text = StringBuilder("(${lines.size} lines total)\n")
             for (n in from..to) {
                 val line = "$n| ${lines[n - 1]}\n"
-                if (n > from && text.length + line.length > 24_000) { text.append("(STOPPED before line $n: READ from $n for the rest)\n"); break }
+                if (n > from && text.length + line.length > 10_000) { text.append("(STOPPED before line $n: READ from $n for the rest)\n"); break }
                 text.append(line)
             }
             safe(text.toString())
@@ -388,7 +388,7 @@ class DevLoop(private val c: Context, rawRepo: String, private val log: (String)
                 // Later code overrides earlier code (CSS), so it gets the room first.
                 blocks.addAll(own.asReversed())
             }
-            var room = 24_000
+            var room = 9_000
             val shown = StringBuilder()
             val left = ArrayList<String>()
             for (b in blocks) {

@@ -232,18 +232,52 @@
   function submit() {
     const b = sendButton();
     if (b && !b.disabled) {
-      markOld();
+      markOld(); wire = [];
       b.click(); setTimeout(scrollBottom, 100); return 'ok';
     }
     const c = composer();
     if (c && squash(textOf(c)).length > 0) {
-      markOld();
+      markOld(); wire = [];
       c.focus();
       c.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
       setTimeout(scrollBottom, 100); return 'ok';
     }
     return 'wait';
   }
+
+  // ---- the reply as the browser receives it, whatever the page does with it ----
+  let wire = [], wireSeen = 0;
+  function wireTake(body) {
+    if (typeof body !== 'string' || body.indexOf('END_OF_REPLY') < 0) return;
+    const walk = (v, depth) => {
+      if (depth > 12 || v === null) return;
+      if (typeof v === 'string') {
+        if (v.indexOf('@@') < 0) return;
+        if (/^\s*[\[{]/.test(v)) { try { walk(JSON.parse(v), depth + 1); return; } catch (_) {} }
+        if (v.indexOf('END_OF_REPLY') >= 0) { wire.push(v); if (wire.length > 20) wire.shift(); }
+      } else if (typeof v === 'object') Object.values(v).forEach(x => walk(x, depth + 1));
+    };
+    for (const line of body.split('\n')) {
+      const t = line.replace(/^data:\s*/, '').trim();
+      if (t[0] === '[' || t[0] === '{') { try { walk(JSON.parse(t), 0); } catch (_) {} }
+    }
+  }
+  try {
+    const xhrSend = XMLHttpRequest.prototype.send;
+    XMLHttpRequest.prototype.send = function (...args) {
+      const read = () => { try { wireTake(this.responseText); } catch (_) {} };
+      this.addEventListener('progress', read);
+      this.addEventListener('load', () => { wireSeen++; read(); });
+      return xhrSend.apply(this, args);
+    };
+    const pageFetch = window.fetch;
+    window.fetch = function (...args) {
+      return pageFetch.apply(this, args).then(r => {
+        try { r.clone().text().then(t => { wireSeen++; wireTake(t); }).catch(() => {}); } catch (_) {}
+        return r;
+      });
+    };
+  } catch (_) {}
 
   // Page text including shadow roots and same-origin frames, which body.innerText leaves out.
   function deepText() {
@@ -263,7 +297,10 @@
 
   // Last resort: read this turn's block from the page text, whatever elements the site uses.
   function rescue(turn) {
-    const blocks = deepText().match(/@@BEGIN(?:(?!@@BEGIN)[\s\S])*?@@END_OF_REPLY[ \t]*\d+/g) || [];
+    return blockIn(wire.join('\n'), turn) || blockIn(deepText(), turn);
+  }
+  function blockIn(source, turn) {
+    const blocks = source.match(/@@BEGIN(?:(?!@@BEGIN)[\s\S])*?@@END_OF_REPLY[ \t]*\d+/g) || [];
     const mine = blocks.map(x => {
       if (x.indexOf('exact existing lines') >= 0 || Number(x.match(/\d+$/)[0]) !== turn) return '';
       if (!/^@@BEGIN\s*@@(READ|GREP|TREE|EDIT|NEW|DELETE|ASK|DONE)\b/.test(x)) return '';
@@ -278,8 +315,10 @@
   // What the page holds, for the error message when no reply could be read.
   function diag() {
     const t = deepText();
-    return 'pre=' + qAll('pre').length + ' replyElements=' + allReplies().length +
-      ' endMarkers=' + (t.match(/@@END_OF_REPLY/g) || []).length;
+    return 'received=' + wireSeen + ' replyCaptured=' + wire.length + ' pre=' + qAll('pre').length + ' replyElements=' + allReplies().length +
+      ' endMarkers=' + (t.match(/@@END_OF_REPLY/g) || []).length +
+      ' stopButton="' + ((sel.stop && qOne(sel.stop) && qOne(sel.stop).getAttribute('aria-label')) || '') + '"' +
+      ' codeTags=' + qAll('code').length + ' pageEnd="' + t.replace(/\s+/g, ' ').slice(-400) + '"';
   }
 
   function run(cmd, a) {
