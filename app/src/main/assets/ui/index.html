@@ -1404,6 +1404,18 @@ html:not([data-theme=light]) body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#
 /* Self patch: put new UI overrides here, at the end, with !important and at least the selectors used in #premium */
 /* Position knobs: bigger --orb-down moves the home orb lower, bigger --nav-up lifts the bottom bar. */
 :root{--orb-down:36px;--nav-up:12px}
+/* nav bar: full-width pill, mic docked inside it, accent pill behind the active icon */
+html:not([data-theme=light]) body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph{
+ --na:hsl(calc(212deg + var(--orbhue,0deg)) 89% 56%);
+ &:not(.kb) #chat{padding-bottom:calc(var(--nav-up,12px) + 56px + env(safe-area-inset-bottom,0px))!important}
+ & #nv{max-width:none!important;height:68px!important;padding:0 8px!important;border-radius:34px!important;background:rgba(18,22,34,.94)!important;border:1px solid rgba(255,255,255,.1)!important}
+ & #nv button{display:flex!important;flex-direction:column!important;gap:3px!important;height:60px!important;min-height:0!important}
+ & #nv button.on{background:transparent!important}
+ & #nv button .ni{display:grid!important;place-items:center!important;width:52px!important;height:30px!important;border-radius:15px!important}
+ & #nv button.on .ni{background:color-mix(in srgb,var(--na) 34%,transparent)!important}
+ & #nv button .nl{font-size:11.5px!important;line-height:14px!important}
+ & #nvfab{bottom:calc(var(--nav-up,12px) + 6px + env(safe-area-inset-bottom,0px))!important;width:56px!important;height:56px!important;border:0!important;background:linear-gradient(145deg,color-mix(in srgb,var(--na) 70%,#fff),var(--na) 55%,color-mix(in srgb,var(--na) 70%,#000))!important;box-shadow:0 4px 16px color-mix(in srgb,var(--na) 45%,transparent)!important}
+}
 </style>
 </head><body>
 <div id="ph" data-tab="home">
