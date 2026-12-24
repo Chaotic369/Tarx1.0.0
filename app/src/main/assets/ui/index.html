@@ -674,6 +674,18 @@ html[data-theme=dark] #actTabs .chip.p{background:none;color:var(--ac-solid-fg)}
 html[data-theme=dark] #set .slist>.card{background:transparent!important;box-shadow:none!important}
 html[data-theme=dark] #nv .lgs{background:color-mix(in srgb,var(--ac-solid) 26%,var(--sf));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ac) 55%,transparent)}
 html[data-theme=dark] :is(.appic,.acci){box-shadow:inset 0 0 0 1px color-mix(in srgb,currentColor 32%,transparent)}
+/* ---------- settings: flat, no outlines or divider lines, plain one-colour icons ---------- */
+#set .card,#set .slist,#set .bar .icbtn,#set .chip,#set .f,#set .dd,#set .cpb,#set .btn,#set .themes button,#set #setq,#set .themes i{border:0!important;box-shadow:none!important;outline-width:0}
+#set .slist>*+*{border-top:0!important}
+#set .sgrph::after{display:none}
+#set .sgrp{--c:var(--tx2)}
+#set .sgrph{color:var(--tx3)}
+#set .acci,html[data-theme=dark] #set .acci{background:none;box-shadow:none;color:var(--tx2)}
+#set .acc.open .acch{background:none}
+#set .slist>.btn::before{display:none}
+#set .slist>.btn>svg.i{width:38px;height:19px;flex:none;color:var(--tx2)}
+#set .themes button[aria-pressed=true]{background:color-mix(in srgb,var(--ac) 22%,var(--sf2))}
+#set #setq:focus{background:var(--sf2)}
 </style>
 </head><body>
 <div id="ph" data-tab="home">
@@ -1458,7 +1470,7 @@ function renderSettings(){
     +'<div class="row"><button class="chip sp" data-a="ovreset">Reset overlay</button></div>',(p.overlayOpacity==null?96:p.overlayOpacity)+'%');}
   ov+=wdgPanel();
   let songs='';songs+='<div class="card"><span class="albl">Play songs in</span><div class="chips">'+[['ask','Ask me'],['youtube','YouTube app'],['spotify','Spotify'],['ytmusic','YT Music'],['brave','Brave']].map(x=>'<button class="chip'+((p.songPlayer||'ask')===x[0]?' p':'')+'" data-a="songPlayer" data-id="'+x[0]+'">'+x[1]+'</button>').join('')+'</div></div>';
-  g3+='<button class="btn g" data-a="ovPage">Overlays, widgets &amp; pop-ups</button>';
+  g3+='<button class="btn g" data-a="ovPage">'+ic('layers')+'<span>Overlays, widgets &amp; pop-ups</span></button>';
   const hc=h=>{if(!h)return '';const warn=h.show?'<div class="hl"><b>'+esc(h.headline)+'</b><ol>'+h.steps.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ol></div>':'';
     const st=h.connected?'Running':(h.enabledInSettings?'On in Android, not running':'Off');
     return warn+'<div class="pm"><div><b>Service status: '+st+'</b><small>'+h.restarts24h+' restart'+(h.restarts24h===1?'':'s')+' in 24 h'+(h.lastRestart?' · last '+esc(h.lastRestart):'')+(h.windowFails24h?' · screen unreadable '+h.windowFails24h+'×':'')+'</small></div><button class="chip" data-a="healthClear">Clear</button></div>'

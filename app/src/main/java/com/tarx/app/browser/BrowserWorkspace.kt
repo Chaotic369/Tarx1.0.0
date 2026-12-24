@@ -23,7 +23,7 @@ class BrowserWorkspace(val activity: ComponentActivity, val top: AiPane, private
     private var shown: AiPane? = null
     val webFull get() = shown != null
     private var beforeFull = "hidden"
-    private val card = DataCard(activity, { url -> openWeb(url) }, { closePeek() })
+    private val card: DataCard = DataCard(activity, { url -> openWeb(url) }, { closePeek() })
     val peeking get() = card.view.visibility == View.VISIBLE
     val isOpen get() = mode != "hidden" || webFull || peeking
     private val handle = View(activity)
@@ -100,9 +100,9 @@ class BrowserWorkspace(val activity: ComponentActivity, val top: AiPane, private
         card.loading(heading)
     }
 
-    fun showData(heading: String, data: org.json.JSONObject) = card.show(heading, data)
+    fun showData(heading: String, data: org.json.JSONObject): Unit = card.show(heading, data)
 
-    fun closePeek() = card.hide()
+    fun closePeek(): Unit = card.hide()
 
     /** The fetch pane full screen, on [url] or on the page it already holds. */
     fun openWeb(url: String = "") {
