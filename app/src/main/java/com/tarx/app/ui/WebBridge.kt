@@ -190,7 +190,7 @@ class WebBridge(private val a: MainActivity) {
         put("externalTriggers", p.externalTriggers); put("liveModel", p.liveModel); put("instantModel", p.instantModel); put("liveVoice", p.liveVoice); put("humour", p.humour)
         put("songPlayer", com.tarx.app.assistant.SongPlay.player(app)); put("overlayOpacity", p.overlayOpacity); put("overlayBg", p.overlayBg); put("overlayText", p.overlayText); put("overlayRadius", p.overlayRadius); put("overlayOrb", p.overlayOrb); put("overlayOutline", p.overlayOutline); put("overlayWidth", p.overlayWidth); put("voiceOutput", p.voiceOutput); put("autoSaveTasks", p.autoSaveTasks); put("accent", p.accent); put("widgets", p.widgets)
         put("wakeEngine", p.wakeEngine); put("owwThreshold", p.owwThreshold); put("owwReady", WakeControl.owwReady(app))
-        put("liveEngine", p.liveEngine); put("noWait", com.tarx.app.assistant.InstantControls.noWait(app)); put("localSpeak", p.localSpeak); put("localOffline", p.localOffline); put("localTranscribe", p.localTranscribe); put("askBeforeSend", p.askBeforeSend); put("autoReadScreen", p.autoReadScreen); put("searchBrowser", p.searchBrowser)
+        put("liveEngine", p.liveEngine); put("noWait", com.tarx.app.assistant.InstantControls.noWait(app)); put("aiFirst", com.tarx.app.assistant.Shortcuts.aiFirst(app)); put("localSpeak", p.localSpeak); put("localOffline", p.localOffline); put("localTranscribe", p.localTranscribe); put("askBeforeSend", p.askBeforeSend); put("autoReadScreen", p.autoReadScreen); put("searchBrowser", p.searchBrowser)
         put("autoPinPay", p.autoPinPay); put("hasSavedPin", p.hasSavedPin); put("userRules", buildJsonArray { p.userRules.forEach { add(it) } })
         put("liveModels", buildJsonArray { LIVE_MODELS.forEach { (id, d) -> addJsonObject { put("id", id); put("desc", d) } } })
     }
@@ -769,6 +769,7 @@ class WebBridge(private val a: MainActivity) {
             "overlayOutline" -> { s.setOverlayOutline(v.boolean); app.overlay.applyPrefs(s.prefs.first()) }
             "voiceOutput" -> s.setVoiceOutput(v.content)
             "widgets" -> { s.setWidgets(v.content); app.overlay.applyPrefs(s.prefs.first()) }
+            "aiFirst" -> com.tarx.app.assistant.Shortcuts.setAiFirst(app, v.boolean)
             "autoSaveTasks" -> s.setAutoSaveTasks(v.boolean)
             "accent" -> { s.setAccent(v.content); app.overlay.applyPrefs(s.prefs.first()) }
             "wakeEnabled" -> { s.setWake(v.boolean); if (v.boolean) WakeControl.start(a, s.prefs.first().wakeEngine) else WakeControl.stop(a) }

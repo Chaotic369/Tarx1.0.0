@@ -91,14 +91,18 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
         is InstantStep.Act -> tool("run_skill", buildJsonObject { put("name", s.action.name) })
         is InstantStep.Search -> {
             val front = contextPkg()
-            // "play X" plays in YouTube (Morphe) when installed, else Spotify, unless the user named another app.
-            val pd = if (runCatching { app.packageManager.getLaunchIntentForPackage("app.morphe.android.youtube") == null && app.packageManager.getLaunchIntentForPackage("com.spotify.music") != null }.getOrDefault(false)) "spotify" else "youtube"
+            // "play X" goes to the app named, else the saved default (asked once). The open app does not decide.
+            val pd = Defaults.music(app) ?: "youtube"
+            val named = s.target?.takeIf { it in DefaultsTalk.NAMES }
             val route = SearchRoute.resolve(s.query, s.target, front, s.play, pd)
-            // "play X" on YouTube opens the video itself, not a page of results.
-            if (s.play && SearchRoute.effectiveTarget(s.target, front, true, pd) == "youtube" && !live.isOffScreen() &&
-                SongPlay.play(app, SongPlay.clean(s.query).ifBlank { s.query })) {
-                lastPkg = "com.google.android.youtube"; lastPkgAt = System.currentTimeMillis()
-                true
+            if (s.play && (s.target == null || named != null) && !live.isOffScreen()) {
+                val song = SongPlay.clean(s.query).ifBlank { s.query }
+                val ask = Defaults.question(app, song, named)
+                if (ask != null) { why = ask; live.addEntry("tarx", ask); false }
+                else SongPlay.play(app, song, named).also { ok ->
+                    if (ok) { lastPkg = SongPlay.packages(named ?: pd).first(); lastPkgAt = System.currentTimeMillis() }
+                    else why = "The music app could not be opened."
+                }
             }
             else if (route != null && !live.isOffScreen() && InstantControls.view(app, route.url, route.pkg)) {
                 route.pkg?.let { lastPkg = it; lastPkgAt = System.currentTimeMillis() }

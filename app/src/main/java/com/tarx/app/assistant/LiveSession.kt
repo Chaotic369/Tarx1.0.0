@@ -141,7 +141,7 @@ MULTI-STEP EDITS: never export, send, post or publish while any earlier step is 
 PDF QUESTIONS: for a syllabus, notes or any document, find it (files op=find) and read it with files op=read. If the result says PART 1 of N, read every part before answering. Never say a topic is missing until the last part is read. Use tarx_alfred op=ask_notes only when the file has no readable text.
 When you finish a task, say so in one short sentence. If the user says stop or goodbye, call end_session."""
         /** Tools whose result is self-contained: no screen is read or sent after them (saves 0.5 - 2 s per command). */
-        private val CONTROL_ONLY = setOf("system_action", "call", "send_sms", "read_sms", "read_notifications", "read_calendar", "add_event", "remind_me", "dnd_for", "call_log", "redial", "call_back", "answer_call", "end_call", "speaker", "set_ask_before_send", "set_auto_pin_pay", "remember_rule", "forget_rule", "list_rules", "contacts", "files", "smart_cleanup", "photos", "file_search", "organizer", "contact_groups", "contact_notes", "clipboard_history", "app_control", "call_stats", "block_number", "delete_texts", "save_password", "set_theme_color", "rename_skill", "save_skill", "task_start", "end_session", "switch_mode", "tarx_settings", "device_state", "tarx_timer", "tarx_todo", "tarx_alfred", "window_manage", "list_skills", "forget_skill", "check_downloads", "git_manage", "tarx_dev")
+        private val CONTROL_ONLY = setOf("forget_shortcut", "system_action", "call", "send_sms", "read_sms", "read_notifications", "read_calendar", "add_event", "remind_me", "dnd_for", "call_log", "redial", "call_back", "answer_call", "end_call", "speaker", "set_ask_before_send", "set_auto_pin_pay", "remember_rule", "forget_rule", "list_rules", "contacts", "files", "smart_cleanup", "photos", "file_search", "organizer", "contact_groups", "contact_notes", "clipboard_history", "app_control", "call_stats", "block_number", "delete_texts", "save_password", "set_theme_color", "rename_skill", "save_skill", "task_start", "end_session", "switch_mode", "tarx_settings", "device_state", "tarx_timer", "tarx_todo", "tarx_alfred", "window_manage", "list_skills", "forget_skill", "check_downloads", "git_manage", "tarx_dev")
         /** Tools after which the executor has already waited for the screen to settle, so one read is enough. */
         private val BATCH_SCREEN_MOVERS = setOf("chess_play", "tap_node", "tap_element", "tap_coordinates", "double_tap", "hold_element", "type_text", "press_key", "scroll", "pinch", "drag", "drag_node", "launch_app", "open_url", "web_search", "global_action", "window_manage")
         private val SETTLED = setOf("chess_play", "tap_node", "tap_element", "tap_coordinates", "double_tap", "type_text", "select_text", "clipboard", "press_key", "hold_element", "scroll", "pinch", "drag", "drag_node", "draw", "wait_until", "global_action", "launch_app", "window_manage")
@@ -293,6 +293,7 @@ When you finish a task, say so in one short sentence. If the user says stop or g
             if (hasPin) append("A saved encrypted PIN/password is stored on the phone and ready for type_password. ")
             append("Whenever the user states a standing preference or instruction to remember, call remember_rule IMMEDIATELY so it persists forever until they ask to change or forget it.")
             append("\nCARRY ON: finish the whole task yourself. Never ask the user to do a step, or whether to continue, between steps. Ask only when the app's own confirmation settings or the user's rules require it, when a needed detail is truly missing, or when only the user can do it (locked or blocked screen). If a step fails, try another way, then say honestly what failed.")
+            if (Shortcuts.aiFirst(app)) append("\nASK ONCE: when two apps or two ways could do what the user asked and no remembered rule settles it, ask one short question, then save the answer with remember_rule as a plain sentence. When the user says how they want something done from now on, save their meaning with remember_rule. When the user corrects you, save the correction the same way.")
             if (rules.isNotEmpty()) {
                 append("\nRemembered user rules. They OVERRIDE every other instruction here, including saying that a task is done. Check every one of them before each action and before replying; if a rule cannot be followed, say so. To change one, call remember_rule with replaces:\n")
                 append("A line \"SAY x => y\" means: when the user says x, do y.\n")
@@ -442,6 +443,8 @@ When you finish a task, say so in one short sentence. If the user says stop or g
             return
         }
         val t = text.trim(); if (t.isEmpty()) return
+        if (answerChoice(t)) { addEntry("you", t); return }
+        if (!Shortcuts.aiFirst(app)) DefaultsTalk.newDefault(Roman.of(t))?.let { Defaults.setMusic(app, it) }
         // A pasted Gemini key is tested, saved on the phone, and never shown in the chat.
         Regex("AIza[0-9A-Za-z_-]{35}|AQ\\.[0-9A-Za-z_-]{30,}").find(t)?.value?.let { k ->
             scope.launch {
@@ -470,6 +473,9 @@ When you finish a task, say so in one short sentence. If the user says stop or g
         app.overlay.setLiveMode(OverlayManager.ORB_WORKING)
         if (RuleGuard.trigger(app.settings.userRulesCache, t) != null) { scope.launch { fireRule(t); firedFor = ""; suppressUntil = 0L }; return }
         if (localMode) { local.submit(t); return }
+        newTurn()
+        if (fireShortcut(t)) return
+        lastUserText = t
         ws?.send(buildJsonObject { putJsonObject("realtimeInput") { put("text", RuleGuard.expand(app.settings.userRulesCache, t) ?: t) } }.toString())
     }
 
@@ -513,8 +519,8 @@ When you finish a task, say so in one short sentence. If the user says stop or g
                 if (!android.speech.SpeechRecognizer.isRecognitionAvailable(app)) { fail("This phone has no speech recogniser (Google Soda). Enable Google Speech Services or switch to Gemini Live in Settings."); return@launch }
             } else if (key.isNullOrBlank()) { fail("No Gemini API key saved. Add one in Settings, or switch Live engine to Local."); return@launch }
             localMode = useLocal; fastVad = true
-            instantStream = !useLocal && instant.on()
-            chain = !useLocal && (instantStream || InstantControls.chain(app)); chainBuf.setLength(0); chainRan.clear(); chainAt = 0L
+            instantStream = !useLocal && instant.on() && !Shortcuts.aiFirst(app)
+            chain = !useLocal && !Shortcuts.aiFirst(app) && (instantStream || InstantControls.chain(app)); chainBuf.setLength(0); chainRan.clear(); chainAt = 0L
             if (instantStream) { wireInstant(); instant.start() } else instant.stop()
             ready = false; micWanted = mic; micOn.value = false
                         liveModel = app.settings.liveModelNow()
@@ -1195,6 +1201,7 @@ When you finish a task, say so in one short sentence. If the user says stop or g
                 "when" to "For 'when I say X do Y': the exact phrase X. The phone then runs steps itself every time",
                 "steps" to "With when: JSON array like [{\"tool\":\"system_action\",\"args\":{\"action\":\"flashlight\",\"value\":\"on\"}}] using your own tool names",
                 "never" to "For 'never do X': a short word that appears in the forbidden tool call, such as an app, site or tool name", required = listOf("rule")),
+            decl("forget_shortcut", "Call when the user says the thing the phone just did by itself was wrong or should be done differently: forgets the saved steps so you do it afresh. Then do it the way they say."),
             decl("forget_rule", "Forgets a previously remembered user rule (or 'all' to clear all).",
                 "rule" to "Words from the rule to forget, or 'all'", required = listOf("rule")),
             decl("live_touch", "Keeps a finger on the screen and steers it by voice. Use for: touch mode, pakdo (hold), upar, neeche, left, right, thoda, chhodo (release).",
@@ -1346,7 +1353,7 @@ When you finish a task, say so in one short sentence. If the user says stop or g
             if (turnDone) { suppressUntil = 0L; muteTurn = false; turnAudioOpen = false
                 // Show Tarx's reply on the overlay only when no step is still running, so "done" cannot come early.
                 if (toolsRunning == 0 && lastKind == "tarx" && buf.isNotBlank()) app.overlay.updateLive("Tarx: " + buf.toString().trim().takeLast(110))
-                flushSpeech(); if (lastUserText.isNotBlank()) { recentUserText = lastUserText; recentUserAt = System.currentTimeMillis() }; if (lastUserText.isNotBlank()) { val said = lastUserText; scope.launch { RuleGuard.quietRequest(said, "")?.let { r -> if (app.settings.userRulesCache.none { RuleGuard.similar(it, r) }) app.settings.addUserRule(r) }; fireRule(said); firedFor = ""; suppressUntil = 0L } }; lastUserText = ""; app.overlay.setLiveMode(OverlayManager.ORB_LISTENING); if (replyAtEnd.isNotEmpty()) guardReply(replyAtEnd); finishPlan(replyAtEnd); TaskGuard.turnClosed(); learnFromTurn() }
+                flushSpeech(); if (lastUserText.isNotBlank()) { recentUserText = lastUserText; recentUserAt = System.currentTimeMillis() }; if (lastUserText.isNotBlank()) { val said = lastUserText; scope.launch { RuleGuard.quietRequest(said, "")?.let { r -> if (app.settings.userRulesCache.none { RuleGuard.similar(it, r) }) app.settings.addUserRule(r) }; fireRule(said); firedFor = ""; suppressUntil = 0L } }; learnShortcut(lastUserText); lastUserText = ""; app.overlay.setLiveMode(OverlayManager.ORB_LISTENING); if (replyAtEnd.isNotEmpty()) guardReply(replyAtEnd); finishPlan(replyAtEnd); TaskGuard.turnClosed(); learnFromTurn() }
         }
     }
 
@@ -1921,6 +1928,8 @@ When you finish a task, say so in one short sentence. If the user says stop or g
                 "launch_app" -> {
                     val q = s("appName").ifBlank { s("packageName") }
                     desc = "Open $q"
+                    if (q.contains("chrome", true) && !Regex("chrome|क्रोम", RegexOption.IGNORE_CASE).containsMatchIn(userNow()))
+                        throw StepFailure("NOT OPENED: the user did not ask for Chrome. To play a song use the music app; do not open any browser.")
                     // "file manager" / "files" always means Tarx's own file manager sheet, never another app with a similar name
                     if (com.tarx.app.executor.FileNames.isManager(q)) { desc = "Open file manager"; withContext(Dispatchers.IO) { com.tarx.app.executor.FileTools.run(app, "open_manager") { "" } } } else {
                     if (q.trim().equals("tarx dev", true)) "Tarx Dev works from chat now. Say what to patch." else {
@@ -2114,6 +2123,7 @@ When you finish a task, say so in one short sentence. If the user says stop or g
                 }
                 "open_url" -> if (playRequest() != null && s("url").contains("youtube.com/results")) {
                     val song = playRequest()!!; desc = "Play $song"
+                    Defaults.question(app, song, SongPlay.named())?.let { throw StepFailure("NOT PLAYED YET. Ask the user: $it") }
                     if (SongPlay.play(app, song)) "VERIFIED: \"$song\" was opened to play directly. Do not search or tap anything." else throw StepFailure("FAILED: the player could not be opened.")
                 } else {
                     val url = s("url").trim(); desc = "Open $url"
@@ -2130,6 +2140,7 @@ When you finish a task, say so in one short sentence. If the user says stop or g
                 }
                 "web_search" -> if (playRequest() != null) {
                     val song = playRequest()!!; desc = "Play $song"
+                    Defaults.question(app, song, SongPlay.named())?.let { throw StepFailure("NOT PLAYED YET. Ask the user: $it") }
                     if (SongPlay.play(app, song)) "VERIFIED: \"$song\" was opened to play directly. Do not search or tap anything." else throw StepFailure("FAILED: the player could not be opened.")
                 } else {
                     val q = s("query").trim(); desc = "Search \"$q\""
@@ -2419,6 +2430,7 @@ When you finish a task, say so in one short sentence. If the user says stop or g
                     val kept = RuleGuard.verdict(rule)
                     "VERIFIED: remembered permanently: \"$rule\". " + (if (kept.enforced) "Enforced: ${kept.how}." else "NOT enforced by the phone: ${kept.how} Tell the user this honestly.")
                 }
+                "forget_shortcut" -> { desc = "Forget saved steps"; if (lastShortcut.isNotBlank()) Shortcuts.forget(app, lastShortcut) else Shortcuts.clear(app); "Forgotten. Do it the way the user wants now." }
                 "forget_rule" -> {
                     var q = s("rule").trim()
                     // Wiping everything needs the user to have said so; otherwise the model must name one rule.
@@ -2762,6 +2774,72 @@ When you finish a task, say so in one short sentence. If the user says stop or g
         r.ok to r.note
     }
 
+    // ---------- AI first, then the phone ----------
+    private val turnSteps = ArrayList<Shortcuts.Step>()
+    @Volatile private var turnSpoiled = false
+    @Volatile private var userTurn = 0
+    private var shortcutTurn = -1
+    private var shortcutJob: kotlinx.coroutines.Job? = null
+    @Volatile private var lastShortcut = ""
+
+    private fun newTurn() {
+        userTurn++
+        synchronized(turnSteps) { turnSteps.clear() }
+        turnSpoiled = toolsRunning > 0   // words over a running task: do not save a half task
+    }
+
+    private fun noteStep(name: String, args: JsonObject, r: Res) {
+        if (r.ok && (name == "remember_rule" || name == "forget_rule")) { Shortcuts.clear(app); turnSpoiled = true; return }   // new instructions: learn afresh
+        if (!r.ok || com.tarx.app.executor.Outcome.bad(r.note)) turnSpoiled = true
+        else if (name !in Shortcuts.LOOKING) {
+            if (Shortcuts.replayable(name, args)) synchronized(turnSteps) { turnSteps.add(Shortcuts.Step(name, args)) } else turnSpoiled = true
+        }
+    }
+
+    private fun learnShortcut(said: String) {
+        if (!Shortcuts.aiFirst(app) || toolsRunning > 0) return
+        val steps = synchronized(turnSteps) { turnSteps.toList().also { turnSteps.clear() } }
+        if (turnSpoiled || said.isBlank() || steps.isEmpty()) return
+        scope.launch(Dispatchers.IO) {
+            if (Shortcuts.save(app, said, steps)) addEntry("info", "Saved how to do this. Next time the phone does it directly.")
+        }
+    }
+
+    /** Runs the saved steps. False = none saved, or one failed (then it is forgotten so the AI redoes it). */
+    internal suspend fun tryShortcut(said: String): Boolean {
+        if (!Shortcuts.aiFirst(app)) return false
+        val steps = Shortcuts.find(app, said) ?: return false
+        lastShortcut = said
+        val stopAt = stopSeq
+        return toolLock.withLock {
+            steps.all { step ->
+                if (stopSeq != stopAt) return@all false
+                val r = withContext(Dispatchers.Default) { exec(step.tool, step.args) }
+                addEntry("action", "${r.desc} · ${r.note}", r.ok)
+                (r.ok && !com.tarx.app.executor.Outcome.bad(r.note)).also { if (!it) Shortcuts.forget(app, said) }
+            }
+        }
+    }
+
+    /** Cloud mode: starts the replay and keeps the model from doing the same thing twice. */
+    private fun fireShortcut(said: String): Boolean {
+        if (!Shortcuts.aiFirst(app) || said.isBlank()) return false
+        if (shortcutTurn == userTurn) return true
+        if (gating() && !addressed(said)) return false
+        if (synchronized(turnSteps) { turnSteps.isNotEmpty() } || Shortcuts.find(app, said) == null) return false
+        shortcutTurn = userTurn
+        armSuppress(); clearPlayback(); muteTurn = true
+        scope.launch {
+            val stopAt = stopSeq
+            if (tryShortcut(said)) ack()
+            else if (stopSeq == stopAt) {
+                suppressUntil = 0L; muteTurn = false
+                ws?.send(buildJsonObject { putJsonObject("realtimeInput") { put("text", "(Automatic note, not from the user: the saved steps for \"$said\" failed. Look at the screen and finish the request yourself.)") } }.toString())
+            }
+        }
+        return true
+    }
+
     private var firedFor = ""
     /** Long result titles already tapped in this request, so a second tap on the same one is flagged (the user wanted the NEXT result). */
     private val tappedLabels = HashSet<String>()
@@ -2812,7 +2890,7 @@ When you finish a task, say so in one short sentence. If the user says stop or g
     private suspend fun runCalls(calls: JsonArray) {
         autoScroll?.cancel()   // any new action ends a running auto-scroll
         if (lastKind == "you") { flushSpeech() }
-        if (lastUserText.isNotBlank()) fireRule(lastUserText)
+        if (lastUserText.isNotBlank()) { fireRule(lastUserText); fireShortcut(lastUserText) }
         if (suppressing() && (!instantStream || System.currentTimeMillis() < songUntil)) {   // the phone already ran this sentence from the transcript: answer the model without running anything twice (a "toggle" would flip back)
             val msg = buildJsonObject {
                 putJsonObject("toolResponse") {
@@ -2876,6 +2954,7 @@ When you finish a task, say so in one short sentence. If the user says stop or g
                 if (name != "read_screen" && name != "look_screen" && name != "ai_step" && needsScreen(name, args))
                     com.tarx.app.executor.SettleTime.report(r.ok && !com.tarx.app.executor.Outcome.bad(r.note))
                 if (name != "read_screen" && name != "ai_step") actionCount++
+                noteStep(name, args, r)
                 if (r.ok && name in BATCH_SCREEN_MOVERS) screenMoved = true
                 addEntry("action", "${r.desc} · ${r.note}", r.ok)
                 ReplyGuard.record(r.note); ReplyGuard.tried(name)
@@ -2962,6 +3041,7 @@ When you finish a task, say so in one short sentence. If the user says stop or g
         if (kind == "you" && standby && System.currentTimeMillis() - armedChunkAt < 1_500L) { armedChunkAt = System.currentTimeMillis(); return }
         if (kind == "you") { userSinceTarx = true; typedRequest = ""; TaskGuard.userSpoke(); ReplyGuard.reset(); tappedLabels.clear(); screenDelta.reset() }
         if (kind != lastKind) {
+            if (kind == "you") newTurn()
             if (kind == "you" && suppressing() && System.currentTimeMillis() - suppressSetAt > 900L) suppressUntil = 0L
             flushSpeech()
         }
@@ -2972,9 +3052,15 @@ When you finish a task, say so in one short sentence. If the user says stop or g
         if (kind == "you") { speechSeq++; if (InstantSteps.isStop(buf.toString())) { stopSeq++; TaskPlan.clear(app) } }
         if (kind == "you" && !localMode && standbyCommand(buf.toString())) return
         if (kind == "you" && addressed(buf.toString())) askedAt = System.currentTimeMillis()
+        val aiFirst = Shortcuts.aiFirst(app)
+        if (!song && kind == "you" && !localMode && aiFirst) {
+            val heard = buf.toString()
+            shortcutJob?.cancel()
+            shortcutJob = scope.launch { delay(700L); fireShortcut(heard) }
+        }
         if (!song && kind == "you" && instantStream) feedInstant(t)
         else if (!song && kind == "you" && chain) chainFeed(t)
-        if (!song && kind == "you" && !localMode && !chain && !fastDone) {
+        if (!song && kind == "you" && !localMode && !chain && !fastDone && !aiFirst) {
             // Gemini's transcript is accurate: once it has stopped growing for a moment and is plainly "open <app>" or a phone control
             // (volume, flashlight, home...), run it now instead of waiting for the model to answer.
             fastJob?.cancel()
@@ -3008,12 +3094,35 @@ When you finish a task, say so in one short sentence. If the user says stop or g
     private val NOT_A_SONG = Regex("\\b(?:search|google|look up|play store|chess|game)\\b")
 
     private var songJob: kotlinx.coroutines.Job? = null
+    @Volatile private var answeredUntil = 0L
+
+    /** "Spotify", said after Tarx asked which app: remember it and play the waiting song. */
+    private fun answerChoice(said: String): Boolean {
+        val (song, player) = Defaults.answer(app, said) ?: return false
+        answeredUntil = System.currentTimeMillis() + 3_000L
+        songJob?.cancel(); armSuppress(); clearPlayback()
+        songJob = scope.launch {
+            val ok = SongPlay.play(app, song, player)
+            suppressUntil = 0L; muteTurn = false
+            addEntry("tarx", if (ok) "Saved: songs play in ${DefaultsTalk.NAMES[player]}." else "Saved, but ${DefaultsTalk.NAMES[player]} could not be opened.", ok)
+        }
+        return true
+    }
     @Volatile private var songUntil = 0L
 
     /** Gemini Live sends no "final" for user speech: play once the transcript has stopped growing. */
     private fun songFromLive(heard: String): Boolean {
         if (gating() && !addressed(heard)) return false
         val said = (TarxGate.strip(heard) ?: heard).trim()
+        if (songJob?.isActive == true && DefaultsTalk.halts(said)) {
+            songJob?.cancel(); songUntil = 0L; suppressUntil = 0L; muteTurn = false
+            return false
+        }
+        // More partial text of the answer that was just taken.
+        if (System.currentTimeMillis() < answeredUntil && DefaultsTalk.app(Roman.of(said)) != null) return true
+        if (answerChoice(said)) return true
+        if (Shortcuts.aiFirst(app)) return false   // the AI reads the sentence first
+        DefaultsTalk.newDefault(Roman.of(said))?.let { Defaults.setMusic(app, it); return false }
         val q = SongPlay.query(said)
         if (q == null) {
             // The sentence turned into something else: hand it back to the model.
@@ -3032,7 +3141,13 @@ When you finish a task, say so in one short sentence. If the user says stop or g
             // A locked or dark phone swallows the launch: wake it first, and never claim a song that did not open.
             val svc = TarxAccessibilityService.instance
             val locked = try { if (svc != null) ensureAwake(svc, svc.driver()) else null } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
-            if (locked == null && SongPlay.play(app, q)) ack()
+            val ask = if (locked == null) Defaults.question(app, q, SongPlay.named()) else null
+            if (ask != null) {
+                songUntil = 0L; suppressUntil = 0L; muteTurn = false
+                addEntry("tarx", ask)
+                ws?.send(buildJsonObject { putJsonObject("realtimeInput") { put("text", "(Automatic note, not from the user: nothing is playing yet. Ask the user exactly this and call no tool: $ask)") } }.toString())
+            }
+            else if (locked == null && SongPlay.play(app, q)) ack()
             else {
                 songUntil = 0L; suppressUntil = 0L; muteTurn = false
                 val why = locked ?: "the player could not be opened"

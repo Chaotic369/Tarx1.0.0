@@ -1686,6 +1686,7 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
         }
         val norm = rescueFastCommand(normalizeCmd(text))
         heard = norm
+        if (live.tryShortcut(norm)) { confirmQuietly("Done."); return }
         // "When I say X" rules run on the phone in Local mode too.
         val ruled = if (Regex("^(forget|remember|when|whenever|if|jab|agar) ").containsMatchIn(norm)) null else RuleGuard.trigger(app.settings.userRulesCache, norm)
         if (ruled != null) {
@@ -1727,10 +1728,24 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
         if (tryTodoCommand(norm, text)) return
 
 
-        // "play X": open the top video directly
+        // The answer to "which app?", and "always play songs in X".
+        Defaults.answer(app, norm)?.let { (song, player) ->
+            if (SongPlay.play(app, song, player)) confirmQuietly("Saved. Playing in ${DefaultsTalk.NAMES[player]}.")
+            else say("Saved, but ${DefaultsTalk.NAMES[player]} could not be opened.", false)
+            return
+        }
+        DefaultsTalk.newDefault(norm)?.let {
+            Defaults.setMusic(app, it)
+            confirmQuietly("Saved: songs play in ${DefaultsTalk.NAMES[it]}.")
+            return
+        }
+
+        // "play X": open the song directly
         SongPlay.query(norm)?.let { q ->
             logBrain("rules", "play song", text)
-            if (SongPlay.play(app, q)) confirmQuietly("Playing $q.") else say("Could not open YouTube.", false)
+            val ask = Defaults.question(app, q, SongPlay.named())
+            if (ask != null) say(ask)
+            else if (SongPlay.play(app, q)) confirmQuietly("Playing $q.") else say("Could not open the music app.", false)
             return
         }
 

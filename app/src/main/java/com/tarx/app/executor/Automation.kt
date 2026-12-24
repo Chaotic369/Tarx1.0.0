@@ -50,7 +50,18 @@ object IntentBypass {
         val target = normalize(url)
         val ruled = ruledApp(ctx, target)
         val asked = ruled ?: preferredPackage?.takeIf { it.isNotBlank() }
-        val pkg = youtubePkg(ctx, target, asked ?: taughtAppFor(ctx, target))
+        var pkg = youtubePkg(ctx, target, asked ?: taughtAppFor(ctx, target))
+        // YouTube and Spotify links always go to their app, never to a browser.
+        val host = Uri.parse(target).host?.lowercase().orEmpty()
+        val media = when {
+            host == "music.youtube.com" -> "ytmusic"
+            host == "youtu.be" || host == "youtube.com" || host.endsWith(".youtube.com") -> "youtube"
+            host == "open.spotify.com" -> "spotify"
+            else -> null
+        }
+        if (media != null && (pkg == null || pkg == CHROME)) {
+            pkg = com.tarx.app.assistant.SongPlay.packages(media).firstOrNull { ctx.packageManager.getLaunchIntentForPackage(it) != null } ?: pkg
+        }
         if (com.tarx.app.browser.BrowserVoice.web(ctx, target, pkg)) return true
         return try {
             val compose = target.startsWith("mailto:", true) || target.startsWith("smsto:", true) || target.startsWith("sms:", true)

@@ -2,7 +2,6 @@ package com.tarx.app.assistant
 
 import android.content.Context
 import android.content.Intent
-import com.tarx.app.executor.IntentBypass
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.*
 import okhttp3.*
@@ -16,17 +15,25 @@ object SongPlay {
     private val PLAY = Regex("\\bplay\\b|\\b(?:bajao|chalao|baja do|chala do|bja do|bjao)\\b")
     // Questions and negations that merely mention "play".
     private val NOT_COMMAND = Regex("^(?:how|what|why|where|when|who|did|do|does|don't|dont|is|are|mat)\\b|\\b(?:don't|dont|mat) (?:play|bajao|chalao)\\b")
-    private val FILLER = Regex("\\b(?:tarx|tars|tarz|hey|ok|okay|please|pls|can you|could you|i want to|i wanna|mujhe|zara|play|karo|kro|kar do|kr do|krdo|kardo|bajao|bjao|chalao|baja do|bja do|chala do|the song|song|gaana|gana|(?:in|on) (?:my )?(?:brave|youtube|browser))\\b")
+    private val FILLER = Regex("\\b(?:tarx|tars|tarz|hey|ok|okay|please|pls|can you|could you|i want to|i wanna|mujhe|zara|play|karo|kro|kar do|kr do|krdo|kardo|bajao|bjao|chalao|baja do|bja do|chala do|the song|song|gaana|gana|(?:in|on) (?:my )?(?:youtube music|yt music|brave|youtube|spotify|browser))\\b")
     private val JUNK = listOf("reaction", "cover", "remix", "slowed", "reverb", "karaoke", "live", "status", "shorts", "8d")
     private const val BRAVE = "com.brave.browser"
     @Volatile private var askedPlayer: String? = null
 
-    fun player(ctx: Context) = ctx.getSharedPreferences("song_player", Context.MODE_PRIVATE).getString("p", "youtube") ?: "youtube"
-    fun setPlayer(ctx: Context, p: String) = ctx.getSharedPreferences("song_player", Context.MODE_PRIVATE).edit().putString("p", p).apply()
+    fun player(ctx: Context) = Defaults.music(ctx) ?: "ask"
+    fun setPlayer(ctx: Context, p: String) = Defaults.setMusic(ctx, p)
+    /** The app named in the latest "play" sentence, if any. */
+    fun named(): String? = askedPlayer
+    fun packages(app: String): List<String> = when (app) {
+        "spotify" -> listOf("com.spotify.music")
+        "ytmusic" -> listOf("com.google.android.apps.youtube.music")
+        "brave" -> listOf(BRAVE)
+        else -> listOf("app.morphe.android.youtube", "com.google.android.youtube")
+    }
     // Not a song name: media controls, other apps, multi-step requests.
     private val SKIP = Regex(
         "^(?:it|this|that|music|song|a song|video|the video|next|previous|again|pause|game|recording)$" +
-            "|\\b(?:spotify|gaana app|wynk|jiosaavn|youtube music|gallery|recording|then)\\b" +
+            "|\\b(?:gaana app|wynk|jiosaavn|gallery|recording|then)\\b" +
             "|\\band (?:open|send|share|turn|set|call)\\b",
         RegexOption.IGNORE_CASE,
     )
@@ -39,12 +46,9 @@ object SongPlay {
     /** "play X", "X play", "play X in brave", "X bajao": returns X, in whatever order it was said. */
     fun query(said: String): String? {
         val t = Roman.of(said).lowercase().trim().trimEnd('.', '!', '?', ',', '\u0964')
-        if (!PLAY.containsMatchIn(t) || NOT_COMMAND.containsMatchIn(t)) return null
-        askedPlayer = when {
-            Regex("\\b(?:in|on) (?:my )?(?:brave|browser)\\b").containsMatchIn(t) -> "brave"
-            Regex("\\b(?:in|on) (?:my )?youtube\\b").containsMatchIn(t) -> "youtube"
-            else -> null
-        }
+        if (!PLAY.containsMatchIn(t) || NOT_COMMAND.containsMatchIn(t) || DefaultsTalk.aboutPlay(t) || DefaultsTalk.halts(t)) return null
+        askedPlayer = if (Regex("\\b(?:in|on) (?:my )?browser\\b").containsMatchIn(t)) "brave"
+            else Regex("\\b(?:in|on) (?:my )?(youtube music|yt music|youtube|spotify|brave)\\b").find(t)?.let { DefaultsTalk.app(it.groupValues[1]) }
         val q = t.replace(FILLER, " ").replace(Regex("[,\\s]+"), " ").trim()
         return q.takeIf { it.isNotEmpty() && !SKIP.containsMatchIn(it) }
     }
@@ -67,31 +71,24 @@ object SongPlay {
         lookup(ctx, q)
     }
 
-    /** Call with the final speech result. */
-    suspend fun play(ctx: Context, q: String): Boolean {
+    /** Call with the final speech result. Opens a music app only, never a web browser (unless Brave was chosen). */
+    suspend fun play(ctx: Context, q: String, named: String? = askedPlayer): Boolean {
+        val player = named ?: Defaults.music(ctx)
+            ?: listOf("youtube", "spotify", "ytmusic").firstOrNull { p -> packages(p).any { ctx.packageManager.getLaunchIntentForPackage(it) != null } }
+            ?: return false
+        val pkg = packages(player).firstOrNull { ctx.packageManager.getLaunchIntentForPackage(it) != null } ?: return false
+        fun fromSearch() = Intent(android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).setPackage(pkg)
+            .putExtra(android.app.SearchManager.QUERY, q)
+        fun view(url: String) = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)).setPackage(pkg)
+        suspend fun start(vararg tries: Intent) = withContext(Dispatchers.Main) {
+            tries.any { runCatching { ctx.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess }
+        }
+        if (player == "spotify") return start(fromSearch(), view("spotify:search:" + android.net.Uri.encode(q)))
         // Cache, then the quick lookup, then one slower retry (second source) so a slow network still finds the video.
         val id = cached(ctx, q) ?: lookup(ctx, q).await() ?: retry(ctx, q)
-        val brave = (askedPlayer ?: player(ctx)) == "brave"
-        val apps = if (brave) listOf(BRAVE) else listOf("app.morphe.android.youtube", "com.google.android.youtube")
-        val pkg = apps.firstOrNull { ctx.packageManager.getLaunchIntentForPackage(it) != null }
-        if (id == null && pkg != null && !brave) {
-            // Still no id: ask the YouTube app itself to play the top match, which does not show a results page.
-            val asked = withContext(Dispatchers.Main) {
-                runCatching {
-                    ctx.startActivity(Intent(android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).setPackage(pkg)
-                        .putExtra(android.app.SearchManager.QUERY, q).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                }.isSuccess
-            }
-            if (asked) return true
-        }
-        val url = if (id != null) "https://www.youtube.com/watch?v=$id"
-        else "https://www.youtube.com/results?search_query=" + android.net.Uri.encode(q)
-        return withContext(Dispatchers.Main) {
-            // Start the chosen app directly, so a saved link rule cannot override the choice.
-            pkg != null && runCatching {
-                ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)).setPackage(pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            }.isSuccess || IntentBypass.openUrl(ctx, url, pkg)
-        }
+        val host = if (player == "ytmusic") "https://music.youtube.com" else "https://www.youtube.com"
+        val page = view(if (id != null) "$host/watch?v=$id" else "$host/results?search_query=" + android.net.Uri.encode(q))
+        return if (id != null || player == "brave") start(page, fromSearch()) else start(fromSearch(), page)
     }
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("song_ids_v2", Context.MODE_PRIVATE)

@@ -2160,6 +2160,7 @@ function renderSettings(){
     +'<div class="mut">'+(p.liveEngine==='system'?'Uses your phone’s built-in speech recognizer with no extra downloads.':(p.liveEngine==='local'?'Uses your phone’s speech recognizer and voice. Commands may still go to Gemini.':'Gemini Live is a cloud service: your voice is sent to Google.'))+' Applies to every trigger.</div>'
     +'<button class="btn" data-a="liveBtn">'+ic('mic')+' '+(S.live?'Stop ':'Start ')+(p.liveEngine==='local'?'on-device':p.liveEngine==='system'?'system':'Gemini')+' Live</button>'
     +(S.live?'<div class="mut ok">Live mode is active.</div>':'')
+    +trow('AI first','The AI understands a command the first time, then the phone repeats it by itself. Takes effect the next time you start Live.','aiFirst',p.aiFirst!==false)
     +trow('Instant mode','Always listening, no gaps. Every command runs the moment you finish saying it (open youtube, search lofi, go home...) and Tarx keeps listening. Uses intents and accessibility nodes only: no screen reading.','noWait',!!p.noWait)
     +trow('Speak replies aloud','Read responses using your phone’s text-to-speech.','localSpeak',p.localSpeak!==false)
     +'<div style="display:'+(p.liveEngine==='system'?'none':'contents')+'">'
@@ -2204,7 +2205,7 @@ function renderSettings(){
     +ovSl('Orb size','ovsz',p.overlayOrb||60,44,100,2,' dp')
     +'<div class="row"><button class="chip sp" data-a="ovreset">Reset overlay</button></div>',(p.overlayOpacity==null?96:p.overlayOpacity)+'%');}
   ov+=wdgPanel();
-  let songs='';songs+='<div class="card"><span class="albl">Play songs in</span><div class="chips">'+[['youtube','YouTube app'],['brave','Brave']].map(x=>'<button class="chip'+((p.songPlayer||'youtube')===x[0]?' p':'')+'" data-a="songPlayer" data-id="'+x[0]+'">'+x[1]+'</button>').join('')+'</div></div>';
+  let songs='';songs+='<div class="card"><span class="albl">Play songs in</span><div class="chips">'+[['ask','Ask me'],['youtube','YouTube app'],['spotify','Spotify'],['ytmusic','YT Music'],['brave','Brave']].map(x=>'<button class="chip'+((p.songPlayer||'ask')===x[0]?' p':'')+'" data-a="songPlayer" data-id="'+x[0]+'">'+x[1]+'</button>').join('')+'</div></div>';
   g3+='<button class="btn g" data-a="ovPage">Overlays, widgets &amp; pop-ups</button>';
   const hc=h=>{if(!h)return '';const warn=h.show?'<div class="hl"><b>'+esc(h.headline)+'</b><ol>'+h.steps.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ol></div>':'';
     const st=h.connected?'Running':(h.enabledInSettings?'On in Android, not running':'Off');
