@@ -229,6 +229,7 @@ class DevLoop(private val c: Context, rawRepo: String, private val log: (String)
         var idle = 0
         for (turn in 1..14) {
             val reply = ask("TURN $turn\n$next", turn == 1)
+            log("Turn $turn reply (${reply.length} chars): ${reply.take(160)}")
             var done: String? = null
             var failedEdit = false
             val out = StringBuilder()
@@ -240,6 +241,7 @@ class DevLoop(private val c: Context, rawRepo: String, private val log: (String)
                     if (cmd.op in setOf("EDIT", "NEW", "DELETE")) failedEdit = true
                     "ERROR: ${it.message}"
                 }
+                log("  -> ${result.lineSequence().first().take(160)}")
                 out.append("## ${cmd.op} ${cmd.arg}\n").append(result).append('\n')
             }
             idle = if (cmds.isEmpty()) idle + 1 else 0

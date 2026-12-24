@@ -71,6 +71,10 @@ object DevVoice {
             return true
         }
         fun has(r: String) = Regex(r, RegexOption.IGNORE_CASE).matches(t)
+        if (has("(?:show |read )?(?:me )?(?:the )?(?:self[- ]?)?patch (?:logs?|history)(?: (?:dikhao|batao))?")) {
+            reply(run(c, "log", ""))
+            return true
+        }
         if (has("(?:cancel|stop|abort) (?:the )?(?:self[- ]?)?patch(?:ing)?|(?:self[- ]?)?patch (?:cancel|band|roko)(?: karo| kar do)?")) {
             reply(run(c, "cancel", ""))
             return true
@@ -120,6 +124,7 @@ object DevVoice {
         DevRoute.prefFor(ai)?.let { DevLoop.cfg(c).edit().putString("ai_pkg", it).apply() }   // "use Gemini" is remembered
         if (op.equals("status", true)) return if (DevService.running()) "NOT DONE, still working. Latest step: ${DevService.text().lines().lastOrNull().orEmpty()}"
             else DevLoop.lastReport(c)
+        if (op.equals("log", true)) return DevService.history(c, 15).ifBlank { "The patch log is empty." }
         if (op.equals("cancel", true)) {
             if (!DevService.running()) return "Nothing is running."
             DevBridge.cancel()

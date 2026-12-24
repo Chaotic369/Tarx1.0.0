@@ -24,6 +24,17 @@ class DevService : Service() {
         private val lines = ArrayList<String>()
         @Volatile private var busy = false
         fun running() = busy
+        private fun logFile(c: Context) = File(c.filesDir, "patch.log")
+        /** The saved patch log, newest last. It survives an app restart, unlike the lines in memory. */
+        fun history(c: Context, count: Int): String = runCatching { logFile(c).readLines().takeLast(count).joinToString("\n") }.getOrDefault("")
+        fun record(c: Context, s: String) {
+            runCatching {
+                val f = logFile(c)
+                if (f.length() > 200_000) f.writeText(f.readLines().takeLast(300).joinToString("\n") + "\n")
+                val at = java.text.SimpleDateFormat("dd MMM HH:mm:ss", java.util.Locale.US).format(java.util.Date())
+                f.appendText("$at  ${s.replace('\n', ' ').take(300)}\n")
+            }
+        }
         fun text(): String = synchronized(lines) { lines.takeLast(80).joinToString("\n") }
         private fun add(s: String) { android.util.Log.i("TarxDev", s); synchronized(lines) { lines.add(s) } }
         /** Job progress and questions show up in the Tarx chat. */
@@ -82,6 +93,7 @@ class DevService : Service() {
                 }
                 val loop = DevLoop(this, repo) { line ->
                     add(line)
+                    record(this, line)
                     if (DevRoute.isStage(line)) chat(this, line)
                     if (line.startsWith("Committing")) DevVoice.say(this, "Pushing the change.")
                     if (line.startsWith("Build failed")) DevVoice.say(this, "The build failed. Trying a fix.")
@@ -117,6 +129,7 @@ class DevService : Service() {
                 busy = false
             }
             add(result)
+            record(this, result)
             if (task.isNotEmpty()) DevLoop.saveReport(this, result, builtOn)
             chat(this, result)
             DevVoice.say(this, "Tarx Dev. $result")
