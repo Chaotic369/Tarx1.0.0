@@ -1079,7 +1079,8 @@ When you finish a task, say so in one short sentence. If the user says stop or g
             }
             // Extras share the fastVad fallback: if the server refuses the setup, it is retried without them.
             putJsonArray("tools") {
-                addJsonObject { put("functionDeclarations", declarations()) }
+                // Part of the fastVad fallback too: if the server refuses the setup, the retry leaves "behavior" out.
+                addJsonObject { put("functionDeclarations", if (fastVad) blockingDeclarations() else declarations()) }
             }
             putJsonObject("inputAudioTranscription") {
                 if (fastVad) {
@@ -1099,6 +1100,13 @@ When you finish a task, say so in one short sentence. If the user says stop or g
             putJsonArray("required") { required.forEach { add(it) } }
         }
     }
+
+    /** [declarations] for the Live setup, with screen steps marked BLOCKING (see [ToolBehavior]). */
+    private fun blockingDeclarations(): JsonArray = JsonArray(declarations().map { d ->
+        val o = d as? JsonObject ?: return@map d
+        val name = (o["name"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+        if (ToolBehavior.blocking(liveModel, name)) JsonObject(o + ("behavior" to JsonPrimitive("BLOCKING"))) else o
+    })
 
     /** Tools from assets/GeminiLiveToolsSchema.json plus launch_app, read_screen and end_session. */
     internal fun declarations(): JsonArray {
@@ -2796,6 +2804,9 @@ When you finish a task, say so in one short sentence. If the user says stop or g
 
     private val screenDelta = ScreenDelta()
 
+    /** Which request and rule set the last "user_rules" reminder went with. */
+    @Volatile private var rulesSentFor = ""
+
     private suspend fun runCalls(calls: JsonArray) {
         autoScroll?.cancel()   // any new action ends a running auto-scroll
         if (lastKind == "you") { flushSpeech() }
@@ -2887,6 +2898,11 @@ When you finish a task, say so in one short sentence. If the user says stop or g
             // A read the model asked for, or a failed step, always gets the whole list.
             val wantFull = results.any { !it.third.ok || it.second == "read_screen" || it.second == "look_screen" }
             val screenOut = if (blocked) screen else screenDelta.payload(screen, wantFull)
+            // The rules are in the system instruction already: repeat them once per request, or when they change.
+            val rules = app.settings.userRulesCache.joinToString("; ")
+            val rulesKey = "$token/${goal.hashCode()}/${rules.hashCode()}"
+            val rulesForStep = rules.takeIf { it.isNotEmpty() && rulesKey != rulesSentFor }
+            if (rulesForStep != null) rulesSentFor = rulesKey
             val msg = buildJsonObject {
                 putJsonObject("toolResponse") {
                     putJsonArray("functionResponses") {
@@ -2895,10 +2911,13 @@ When you finish a task, say so in one short sentence. If the user says stop or g
                             addJsonObject {
                                 put("id", id); put("name", name)
                                 putJsonObject("response") { put("ok", r.ok); put("result", r.note + hint); put("untrusted_screen_data", if (i == 0) screenOut else "(same screen as in the first result)")
-                                    if (goal.isNotBlank() && !blocked) put("user_request", goal)   // keeps the goal in view on long tasks
-                                    TaskPlan.note(app).takeIf { it.isNotEmpty() && !blocked }?.let { put("plan", it) }
-                                    if (i == 0) planHint?.let { put("plan_reminder", it) }
-                                    app.settings.userRulesCache.takeIf { it.isNotEmpty() }?.let { put("user_rules", it.joinToString("; ")) } }
+                                    // Once per batch: copies in every result only grow what the model re-reads at each step.
+                                    if (i == 0) {
+                                        if (goal.isNotBlank() && !blocked) put("user_request", goal)   // keeps the goal in view on long tasks
+                                        TaskPlan.note(app).takeIf { it.isNotEmpty() && !blocked }?.let { put("plan", it) }
+                                        planHint?.let { put("plan_reminder", it) }
+                                        rulesForStep?.let { put("user_rules", it) }
+                                    } }
                             }
                         }
                     }
@@ -2906,7 +2925,7 @@ When you finish a task, say so in one short sentence. If the user says stop or g
             }
             // The server drops answers to cancelled calls. If no words came with the cancel (a noise or a tiny pause), tell the model to carry on.
             val cancelled = results.count { cancelledCalls.remove(it.first) }
-            if (cancelled > 0) screenDelta.reset()   // the server drops those answers, so the model never saw that list
+            if (cancelled > 0) { screenDelta.reset(); rulesSentFor = "" }   // the server drops those answers, so the model never saw them
             if (cancelled > 0 && cancelled == results.size && speechSeq == speechAt && stopSeq == stopAt && !blocked) {
                 val note = "(Automatic note, not from the user: your last steps were cut off by a sound but they did run. " +
                     results.joinToString(" ") { "${it.second}: ${it.third.note.take(200)}." } + " Continue the task \"$goal\" from the current screen, without repeating what worked.)\nuntrusted_screen_data:\n$screen"

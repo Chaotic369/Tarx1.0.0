@@ -1833,6 +1833,7 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
         if (!active || mySeq != turnSeq) return
         app.overlay.setLiveMode(OverlayManager.ORB_WORKING)
         app.overlay.updateLive("Thinking...")
+        ReplyGuard.reset()   // a new request starts with no evidence
         localHistory.addLast("User: $userText")
         while (localHistory.size > 4) localHistory.removeFirst()
 
@@ -1900,6 +1901,10 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
             }
             localHistory.addLast("Assistant: $reply")
             say(reply, last == null || !LocalBrain.isBad(last))
+            // Solved cleanly with real steps: the second time, it is saved and replays with no model call.
+            if (last != null && !LocalBrain.isBad(last) && ReplyGuard.cleanRun()) {
+                withContext(Dispatchers.IO) { runCatching { live.learnRepeat(userText) } }
+            }
             return
         }
     }
