@@ -3408,11 +3408,15 @@ var calm=matchMedia('(prefers-reduced-motion:reduce)');
 o.appendChild(c);o.classList.add('gl');
 var st=document.createElement('style'),q='#ph'.repeat(20)+' #home #orb.gl';
 st.textContent=q+' #orbfr,'+q+'::after{display:none!important}';document.head.appendChild(st);
-var t=0,l=0,last=0;
+var t=0,l=0,last=0,lv=0,sw=0,spd=.7;
 (function f(now){requestAnimationFrame(f);var dt=Math.min(.05,(now-last)/1000||0);last=now;
 if(!c.offsetWidth)return;var s=Math.round(c.offsetWidth*devicePixelRatio);if(c.width!==s){c.width=c.height=s;g.viewport(0,0,s,s)}
-var sp=ph.classList.contains('speaking'),on=ph.classList.contains('liveon');
-var a=window.orbAmp||0;t=(t+dt*((sp?1.7:on?1.3:.7)+a*5))%628.318;l+=(a*2.4-l)*Math.min(1,dt*22);
+/* same speed, voice swell and shake as the floating overlay orb (OrbView.kt) */
+var m=ph.dataset.orb,sp=m==='speaking'||ph.classList.contains('speaking');
+spd+=((sp?1.7:m==='thinking'?3:m==='listening'?1.3:.7)-spd)*Math.min(1,dt*3);
+var a=Math.min(1,Math.sqrt(Math.max(0,Math.min(1,window.orbAmp||0)))*1.35);
+lv=Math.max(a,lv*Math.exp(-dt*7));sw+=(lv-sw)*Math.min(1,dt*(lv>sw?22:9));
+t=(t+dt*spd)%628.318;l=sw*2.2;
 g.uniform1f(uS,s);g.uniform1f(uT,t);g.uniform1f(uL,l);var R=window.orbRainbow||0;g.uniform1f(uR,R);g.uniform1f(uC,calm.matches?0:(now||0)/4000%1);
 /* the accent hue filter would tint the rainbow, so fade it out with it */
 c.style.filter='hue-rotate(calc(var(--orbhue,0deg) * '+(1-R).toFixed(2)+'))';g.drawArrays(g.TRIANGLES,0,3)})(0);
