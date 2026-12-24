@@ -233,7 +233,10 @@ class DevLoop(private val c: Context, rawRepo: String, private val log: (String)
             var done: String? = null
             var failedEdit = false
             val out = StringBuilder()
-            val cmds = try { DevProtocol.parse(reply) } catch (e: Exception) { failedEdit = true; out.append("PARSE ERROR: ${e.message}\n"); emptyList() }
+            val bad = ArrayList<String>()
+            val cmds = DevProtocol.parse(reply, bad)
+            // Commands before a broken one still run, so they are not sent twice.
+            bad.forEach { failedEdit = true; out.append("PARSE ERROR: $it\n") }
             for (cmd in cmds) {
                 if (cmd.op == "DONE") { done = cmd.arg.ifBlank { "Dev mode change" }; continue }
                 log("${cmd.op} ${cmd.arg}")
@@ -368,21 +371,29 @@ class DevLoop(private val c: Context, rawRepo: String, private val log: (String)
         "GREP" -> {
             require(cmd.arg.length >= 2) { "Search text is too short." }
             val q = cmd.arg
-            val hits = ArrayList<String>(80)
+            val found = ArrayList<Triple<String, List<String>, Int>>()
             for ((rel, content) in ramCache) {
-                if (hits.size >= 80) break
+                if (found.size >= 80) break
                 if (!content.contains(q, ignoreCase = true)) continue
                 val lines = content.replace("\r\n", "\n").split('\n')
                 for (i in lines.indices) {
                     if (lines[i].contains(q, ignoreCase = true)) {
-                        // The first hits come with their neighbours, ready to copy into @@FIND.
-                        hits.add(if (hits.size >= 6) "$rel:${i + 1}: ${lines[i].trim().take(200)}" else
-                            (maxOf(0, i - 4)..minOf(lines.lastIndex, i + 4)).joinToString("\n", "--- $rel\n") { "${it + 1}| ${lines[it].take(200)}" })
-                        if (hits.size >= 80) break
+                        found.add(Triple(rel, lines, i))
+                        if (found.size >= 80) break
                     }
                 }
             }
-            safe(hits.joinToString("\n").take(11_000).ifEmpty { "No match." })
+            // The first and last hits come with their neighbours, always as whole lines so @@FIND can copy them.
+            var room = 9_000
+            val hits = found.mapIndexed { n, (rel, lines, i) ->
+                val near = maxOf(0, i - 4)..minOf(lines.lastIndex, i + 4)
+                val size = near.sumOf { lines[it].length }
+                if ((n < 3 || n >= found.size - 3) && near.all { lines[it].length <= 600 } && size <= room) {
+                    room -= size
+                    near.joinToString("\n", "--- $rel\n") { "${it + 1}| ${lines[it]}" }
+                } else "$rel:${i + 1} (shortened, READ before editing): ${lines[i].trim().take(200)}"
+            }
+            safe(hits.joinToString("\n").take(14_000).ifEmpty { "No match." })
         }
         "EDIT", "NEW", "DELETE" -> {
             val f = DevProtocol.file(root, cmd.arg)

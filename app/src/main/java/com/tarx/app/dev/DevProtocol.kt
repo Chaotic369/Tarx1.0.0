@@ -25,7 +25,7 @@ object DevProtocol {
         "OTHER COMMANDS: @@READ path 1-300 | @@GREP text | @@TREE folder | @@NEW path ... @@END | @@DELETE path | @@ASK question",
         "REPO MAP: UI colors/cards/nav/orb/caption -> app/src/main/assets/ui/index.html: add CSS ONLY inside the LAST <style id=\"patch\"> block (GREP for it). Earlier :root and style blocks are overridden by <style id=\"premium\">, so editing them changes nothing. Copy its selector prefix and use !important (hot-pushes live in 2s). Position of the home orb or the bottom nav bar: @@GREP --orb-down, then @@EDIT that :root line in <style id=\"patch\"> and change only the numbers (bigger --orb-down = orb lower, bigger --nav-up = bar higher); default prefs -> app/src/main/java/com/tarx/app/data/Settings.kt; overlay -> app/src/main/assets/overlay/blackout.html.\nBE FAST: put every command you need in ONE reply (several @@GREP/@@READ together, or all @@EDITs plus @@DONE). @@GREP returns the surrounding lines, so you can often @@EDIT straight after it.\nRULES: 1) End with @@END_OF_REPLY N matching TURN N. 2) Copy @@FIND only from code shown to you in this chat. If you have not seen the exact lines, reply with @@GREP or @@READ first. Never write existing code from memory, and never say anything is done: only Tarx applies edits. 3) Strip '12| ' line numbers from @@FIND. 4) Ensure valid syntax. Never edit .github/ or signing files."
     ).joinToString("\n")
-    fun parse(reply: String): List<Cmd> {
+    fun parse(reply: String, errors: MutableList<String>? = null): List<Cmd> {
         val lines = code(reply).replace("\r\n", "\n").split('\n')
         val out = ArrayList<Cmd>()
         var i = 0
@@ -41,7 +41,7 @@ object DevProtocol {
             if (raw.isEmpty() || raw == "@@BEGIN" || raw.startsWith("@@END_OF_REPLY")) continue
             val op = raw.substringBefore(' ')
             val arg = raw.substringAfter(' ', "").trim()
-            when (op) {
+            try { when (op) {
                 "@@READ", "@@GREP", "@@TREE", "@@ASK", "@@DELETE", "@@DONE" -> out.add(Cmd(op.drop(2), arg))
                 "@@EDIT" -> {
                     require(arg.isNotBlank()) { "Missing file path after @@EDIT." }
@@ -53,6 +53,9 @@ object DevProtocol {
                     require(arg.isNotBlank()) { "Missing file path after @@NEW." }
                     out.add(Cmd("NEW", arg, body = until("@@END")))
                 }
+            } } catch (e: IllegalArgumentException) {
+                errors?.add("${e.message}") ?: throw e
+                break
             }
         }
         return out
@@ -115,7 +118,10 @@ object DevProtocol {
     private fun tryApply(t: String, f: String, w: String): String? {
         val at = t.indexOf(f)
         if (at >= 0) {
-            require(t.indexOf(f, at + 1) < 0) { "FIND matched multiple times; add 2 more context lines." }
+            require(t.indexOf(f, at + 1) < 0) {
+                val second = t.indexOf(f, at + 1)
+                "FIND matched multiple times (at lines ${t.take(at).count { it == '\n' } + 1} and ${t.take(second).count { it == '\n' } + 1}); add the lines around the one you mean."
+            }
             return t.substring(0, at) + w + t.substring(at + f.length)
         }
         val tLines = t.split('\n'); val fLines = f.split('\n')
