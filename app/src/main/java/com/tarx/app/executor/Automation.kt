@@ -59,7 +59,9 @@ object IntentBypass {
             host == "open.spotify.com" -> "spotify"
             else -> null
         }
-        if (media != null && (pkg == null || pkg == CHROME)) {
+        // YouTube plays inside Tarx unless an app or browser was asked for.
+        if (media == "youtube" && (asked == null || asked == ctx.packageName)) pkg = null
+        else if (media != null && (pkg == null || pkg == CHROME)) {
             pkg = com.tarx.app.assistant.SongPlay.packages(media).firstOrNull { ctx.packageManager.getLaunchIntentForPackage(it) != null } ?: pkg
         }
         if (com.tarx.app.browser.BrowserVoice.web(ctx, target, pkg)) return true

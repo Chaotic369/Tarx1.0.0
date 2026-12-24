@@ -21,14 +21,8 @@ object Defaults {
 
     /** The question to put to the user when two players are installed and none is chosen; null = just play. */
     @Synchronized
-    fun question(c: Context, song: String, named: String?): String? {
-        if (named != null || music(c) != null) return null
-        val have = listOf("youtube", "spotify", "ytmusic").filter { installed(c, it) }
-        if (have.size < 2) return null
-        waitingSong = song
-        askedAt = System.currentTimeMillis()
-        return "Which app should play songs: " + have.joinToString(" or ") { DefaultsTalk.NAMES.getValue(it) } + "? I'll remember it."
-    }
+    /** Songs play inside Tarx unless an app is named, so there is nothing to ask. */
+    fun question(c: Context, song: String, named: String?): String? = null
 
     /** The user's reply to [question]: saves the app and returns the waiting song with it; null if this is not an answer. */
     @Synchronized

@@ -93,9 +93,9 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
             val front = contextPkg()
             // "play X" goes to the app named, else the saved default (asked once). The open app does not decide.
             val pd = Defaults.music(app) ?: "youtube"
-            val named = s.target?.takeIf { it in DefaultsTalk.NAMES }
+            val named = s.target?.takeIf { it in DefaultsTalk.NAMES && it != "youtube" }
             val route = SearchRoute.resolve(s.query, s.target, front, s.play, pd)
-            if (s.play && (s.target == null || named != null) && !live.isOffScreen()) {
+            if (s.play && (s.target == null || s.target == "youtube" || s.target == "browser" || named != null) && !live.isOffScreen()) {
                 val song = SongPlay.clean(s.query).ifBlank { s.query }
                 val ask = Defaults.question(app, song, named)
                 if (ask != null) { why = ask; live.addEntry("tarx", ask); false }
@@ -107,7 +107,7 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
             else if (route != null && !live.isOffScreen() && InstantControls.view(app, route.url, route.pkg)) {
                 route.pkg?.let { lastPkg = it; lastPkgAt = System.currentTimeMillis() }
                 true
-            } else tool("web_search", buildJsonObject { put("query", s.query) })
+            } else tool("web_search", buildJsonObject { put("query", s.query) }).also { if (it && live.localMode) live.local.sayFetched() }
         }
     }
 }

@@ -35,6 +35,8 @@ class MainActivity : ComponentActivity() {
     lateinit var ai: com.tarx.app.browser.AiPane
     lateinit var workspace: com.tarx.app.browser.BrowserWorkspace
     private var secondPane: com.tarx.app.browser.AiPane? = null
+    private var fetchPane: com.tarx.app.browser.AiPane? = null
+    private var playerPane: com.tarx.app.browser.AiPane? = null
 
     val permLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { bridge.emit("resume", JsonNull) }
     val permsLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { bridge.emit("resume", JsonNull) }
@@ -101,7 +103,11 @@ class MainActivity : ComponentActivity() {
         ai = com.tarx.app.browser.AiPane(this, web.webChromeClient!!)
         val second = com.tarx.app.browser.AiPane(this, web.webChromeClient!!, "second")
         secondPane = second
-        workspace = com.tarx.app.browser.BrowserWorkspace(this, ai, second, web)
+        val fetch = com.tarx.app.browser.AiPane(this, web.webChromeClient!!, "fetch")
+        fetchPane = fetch
+        val player = com.tarx.app.browser.AiPane(this, web.webChromeClient!!, "player")
+        playerPane = player
+        workspace = com.tarx.app.browser.BrowserWorkspace(this, ai, second, fetch, player, web)
         com.tarx.app.browser.BrowserVoice.space = workspace
         val frame = android.widget.FrameLayout(this).apply { addView(workspace.view) }
         setContentView(frame)
@@ -156,7 +162,7 @@ class MainActivity : ComponentActivity() {
     /** Applies hot-pushed files to what is on screen. */
     fun reloadHot(ui: Boolean, browser: Boolean) {
         if (ui) loadUi()
-        if (browser) { ai.rescript(); secondPane?.rescript() }
+        if (browser) { ai.rescript(); secondPane?.rescript(); fetchPane?.rescript(); playerPane?.rescript() }
     }
 
     fun loadUi() { if (customUi.exists()) web.loadUrl("file://" + customUi.absolutePath) else web.loadUrl("file:///android_asset/ui/index.html") }
@@ -168,7 +174,7 @@ class MainActivity : ComponentActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) { super.onWindowFocusChanged(hasFocus); if (hasFocus) hideBars() }
     override fun onResume() { super.onResume(); hideBars(); if (::bridge.isInitialized) bridge.emit("resume", JsonNull) }
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); handleIntent(intent) }
-    private fun handleIntent(i: Intent?) { if (i?.getBooleanExtra("browser", false) == true) { i.removeExtra("browser"); window.decorView.post { ai.show() } }; i?.getStringExtra("listen")?.let { src -> window.decorView.post { TarxApp.get(this).live.start(src) } } }
-    override fun onPause() { ai.flush(); secondPane?.flush(); super.onPause() }
-    override fun onDestroy() { if (::web.isInitialized) { ai.destroy(); secondPane?.destroy(); if (com.tarx.app.browser.BrowserVoice.space === workspace) com.tarx.app.browser.BrowserVoice.space = null; web.removeJavascriptInterface("TarxNative"); web.destroy() }; super.onDestroy() }
+    private fun handleIntent(i: Intent?) { if (i?.getBooleanExtra("browser", false) == true) { i.removeExtra("browser"); window.decorView.post { workspace.set("full") } }; if (i?.getBooleanExtra("player", false) == true) { i.removeExtra("player"); window.decorView.post { workspace.openPlayer() } }; i?.getStringExtra("listen")?.let { src -> window.decorView.post { TarxApp.get(this).live.start(src) } } }
+    override fun onPause() { ai.flush(); secondPane?.flush(); fetchPane?.flush(); playerPane?.flush(); super.onPause() }
+    override fun onDestroy() { if (::web.isInitialized) { com.tarx.app.browser.TarxPlayer.stop(); ai.destroy(); secondPane?.destroy(); fetchPane?.destroy(); playerPane?.destroy(); if (com.tarx.app.browser.BrowserVoice.space === workspace) com.tarx.app.browser.BrowserVoice.space = null; web.removeJavascriptInterface("TarxNative"); web.destroy() }; super.onDestroy() }
 }

@@ -2,7 +2,7 @@ package com.tarx.app.assistant
 
 /** Pure (no Android) reading of what the user says about default apps and about "play". */
 object DefaultsTalk {
-    val NAMES = mapOf("youtube" to "YouTube", "ytmusic" to "YouTube Music", "spotify" to "Spotify", "brave" to "Brave")
+    val NAMES = mapOf("youtube" to "YouTube", "ytmusic" to "YouTube Music", "spotify" to "Spotify", "brave" to "Brave", "chrome" to "Chrome")
     private val APPS = listOf(
         "ytmusic" to Regex("\\b(?:youtube|yt) ?music\\b"),
         "spotify" to Regex("\\bspotify\\b"),

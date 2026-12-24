@@ -2,6 +2,7 @@ package com.tarx.app.browser
 
 import android.content.Intent
 import android.net.Uri
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 /** One command set for spoken phrases and the Gemini Live "browser" tool. Main thread only. */
@@ -11,21 +12,29 @@ object BrowserVoice {
 
     fun command(action: String, target: String = "", text: String = "", pane: String = "", done: (String) -> Unit) {
         val s = space?.takeIf { it.isOnScreen() } ?: return done("error: open Tarx first")
-        if (action !in setOf("open", "dual") && s.mode == "hidden") return done("error: the browser is closed")
+        if (action !in setOf("open", "dual", "show_player") && !s.isOpen) return done("error: the browser is closed")
+        // Using the page is more than reading data from it: bring the whole page up first.
+        if (action in USES_PAGE && pane.isBlank() && s.peeking && s.mode == "hidden") s.openWeb()
         val p = s.paneFor(sites[pane.lowercase()] ?: pane)
         fun ok() = done("ok")
         fun dom(cmd: String, args: JSONObject = JSONObject()) =
             (p.agent()?.run(cmd, args) { done(it.ifBlank { "nothing found" }) }) ?: done("error: no page")
         when (action) {
             "open" -> {
-                if (s.mode == "hidden" || s.mode == "full") s.set("half")
+                // never split the home screen for this: a full page, or the one the user already split
                 val site = sites[target.lowercase()]
-                if (site != null) p.show(site) else if (target.isNotBlank()) p.go(target)
+                val split = s.mode == "half" || s.mode == "dual"   // already split by the user or a code job: leave it
+                if (site != null) { if (split) s.closeWeb() else s.set("full"); s.paneFor(site).show(site) }
+                else if (target.isNotBlank()) s.openWeb(if (target.contains('.') && !target.contains(' ')) target else WebData.searchUrl(target))
+                else if (s.peeking) s.openWeb()
+                else if (!split) s.set("full")
                 ok()
             }
+            "show_player" -> { s.openPlayer(); ok() }
             "dual" -> { s.set("dual"); ok() }
-            "hide" -> { s.set("hidden"); ok() }
-            "full" -> { s.set("full"); ok() }
+            "hide" -> { s.closeAll(); ok() }
+            "full" -> { if (s.peeking && s.mode == "hidden") s.openWeb() else if (!s.webFull) s.set("full"); ok() }
+            "exit_full" -> { if (s.webFull) s.closeWeb() else s.set("hidden"); ok() }
             "split" -> { s.set("half"); text.toIntOrNull()?.let { s.split(it) }; ok() }
             "back" -> { p.back(); ok() }
             "reload" -> { p.reload(); ok() }
@@ -73,7 +82,8 @@ object BrowserVoice {
         }
     }
 
-    private val APP_HOSTS = Regex("(?i)(^|\\.)(youtube\\.com|youtu\\.be|spotify\\.com|wa\\.me|t\\.me|play\\.google\\.com)$")
+    private val USES_PAGE = setOf("click", "type", "type_send", "send", "scroll_up", "scroll_down", "top", "bottom", "scroll_to", "find", "find_next", "fix_login")
+    private val APP_HOSTS = Regex("(?i)(^|\\.)(music\\.youtube\\.com|spotify\\.com|wa\\.me|t\\.me|play\\.google\\.com)$")
     private val BROWSERS = listOf("chrome", "browser", "firefox", "brave", "emmx", "opera")
 
     /** Web pages and searches open inside Tarx, never in an outside browser. False = not a web page, open it as before. */
@@ -86,12 +96,17 @@ object BrowserVoice {
         if (space?.isOnScreen() != true) runCatching {
             ctx.startActivity(Intent(ctx, com.tarx.app.ui.MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP))
         }.onFailure { return false }
+        // A plain search only needs its data (floating card); any other address is a site the user wants to see.
+        val search = uri.host.orEmpty().contains("google.") && uri.path == "/search" && uri.getQueryParameter("tbm") == null && uri.getQueryParameter("udm") == null
+        val query = if (search) uri.getQueryParameter("q").orEmpty() else ""
+        if (query.isNotBlank()) {
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch { WebData.fetch(ctx.applicationContext, query) }
+            return true
+        }
         fun load(tries: Int) {
             val s = space
             if (s == null || !s.isOnScreen()) { if (tries > 0) main.postDelayed({ load(tries - 1) }, 250); return }
-            if (s.mode == "hidden" || s.mode == "full") s.set("half")
-            s.top.show("Web")
-            s.top.go(url)
+            s.openWeb(url)
         }
         main.post { load(24) }
         return true
@@ -111,10 +126,11 @@ object BrowserVoice {
         match("open (?:both(?: in half)?|gemini and claude(?: in half)?)")?.let { return go("dual") }
         match("(?:split (.+)|open (.+) in half)")?.let { return go("open", it[1].ifEmpty { it[2] }) }
         match("open (?:the )?(browser|chrome|claude|chatgpt|gemini)(?: browser)?")?.let { return go("open", if (it[1].lowercase() in setOf("browser", "chrome")) "" else it[1]) }
-        match("(?:search|google)(?: for)? (.+?) (?:in|on) (?:the )?(?:browser|chrome)")?.let { return go("open", "https://www.google.com/search?q=" + Uri.encode(it[1])) }
-        if (s.mode == "hidden") return false
+        match("(?:search|google)(?: for)? (.+?) (?:in|on) (?:the )?(?:browser|chrome)")?.let { return go("open", WebData.searchUrl(it[1])) }
+        match("(?:open|show)(?: me)?(?: the| my)? (?:player|video)")?.let { if (TarxPlayer.active) return go("show_player") }
+        if (!s.isOpen) return false
         match("(?:hide|close) (?:the )?browser")?.let { return go("hide") }
-        match("(?:exit|close|leave) full ?screen")?.let { return go("split") }
+        match("(?:exit|close|leave) full ?screen")?.let { return go("exit_full") }
         match("(?:make (?:it|the browser) |browser )?full ?screen(?: the browser)?")?.let { return go("full") }
         match("give (?:the )?browser (\\d+) ?(?:%|percent)")?.let { return go("split", text = it[1]) }
         match("(?:switch|next) account")?.let { return go("next_account") }

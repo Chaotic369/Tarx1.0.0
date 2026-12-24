@@ -2,6 +2,54 @@
   if (window !== top || window.__tarx) return;
   const blocked = /(^|\.)(accounts\.google\.com|myaccount\.google\.com|oauth2\.googleapis\.com|challenges\.cloudflare\.com|hcaptcha\.com|recaptcha\.net|auth0\.com|appleid\.apple\.com|login\.microsoftonline\.com)$/;
   if (blocked.test(location.hostname) || (location.hostname === 'github.com' && /^\/(login|session)/.test(location.pathname))) return;
+  // ---- YouTube ad blocker ----
+  if (/(^|\.)youtube\.com$/.test(location.hostname)) {
+    const AD_KEYS = ['adPlacements', 'adSlots', 'playerAds', 'adBreakHeartbeatParams'];
+    const prune = o => {
+      if (o && typeof o === 'object') for (const t of [o, o.playerResponse]) if (t && typeof t === 'object') for (const k of AD_KEYS) if (k in t) delete t[k];
+      return o;
+    };
+    // keep playing in the background: the page is always told it is visible
+    try {
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+    } catch (_) {}
+    for (const t of ['visibilitychange', 'webkitvisibilitychange']) window.addEventListener(t, e => e.stopImmediatePropagation(), true);
+    // 1. take the ads out of the player data before the page reads it
+    const parse = JSON.parse;
+    JSON.parse = function (...args) { return prune(parse.apply(this, args)); };
+    const json = Response.prototype.json;
+    Response.prototype.json = function (...args) { return json.apply(this, args).then(prune); };
+    let first = window.ytInitialPlayerResponse;
+    try { Object.defineProperty(window, 'ytInitialPlayerResponse', { configurable: true, get: () => first, set: v => { first = prune(v); } }); prune(first); } catch (_) {}
+    // 2. hide banners and promoted items; 3. skip any video ad that still starts
+    const HIDE = 'ytd-ad-slot-renderer,ytm-promoted-sparkles-web-renderer,ytm-promoted-video-renderer,ytm-companion-ad-renderer,ytd-promoted-sparkles-web-renderer,ytd-display-ad-renderer,ytd-banner-promo-renderer,ytd-in-feed-ad-layout-renderer,ytm-companion-slot,#masthead-ad,#player-ads,.ytp-ad-overlay-container,ad-slot-renderer';
+    let muted = null;
+    const clean = () => {
+      if (document.documentElement && !document.getElementById('tarx-noads')) {
+        const style = document.createElement('style');
+        style.id = 'tarx-noads';
+        style.textContent = HIDE + '{display:none!important}';
+        document.documentElement.appendChild(style);
+      }
+      const still = document.querySelector('ytm-confirm-dialog-renderer button, yt-confirm-dialog-renderer #confirm-button');
+      if (still && visible(still)) still.click();   // "Video paused. Continue watching?"
+      const video = document.querySelector('video');
+      if (document.querySelector('.ad-showing, .ad-interrupting')) {
+        if (video) {
+          if (muted === null) muted = video.muted;
+          video.muted = true;
+          if (isFinite(video.duration) && video.duration > 0) video.currentTime = video.duration;
+        }
+        document.querySelectorAll('.ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-skip-ad-button').forEach(b => b.click());
+      } else if (muted !== null) {
+        if (video) video.muted = muted;
+        muted = null;
+      }
+    };
+    setInterval(clean, 300);
+  }
+
   const sel = (__SELECTORS__)[location.hostname] || {};
   const ACT = 'button,a[href],input:not([type=hidden]),textarea,select,[contenteditable=true],[role=button],[role=link],[role=textbox],[role=combobox],[role=option],[role=checkbox],[role=radio],[role=switch],[role=tab],[role=menuitem],[onclick],h1,h2,h3,pre';
   let els = [];
@@ -325,8 +373,44 @@
       ' codeTags=' + qAll('code').length + ' pageEnd="' + t.replace(/\s+/g, ' ').slice(-400) + '"';
   }
 
+  // Only the data of a page: the direct answer, the search results, the readable text.
+  function extract() {
+    const tidy = t => (t || '').replace(/[ \t]+/g, ' ').replace(/\s*\n\s*/g, '\n').trim();
+    const google = /(^|\.)google\./.test(location.hostname);
+    let answer = '';
+    const results = [];
+    if (google && location.pathname === '/search') {
+      // weather, calculator / conversions, short facts, featured snippet, knowledge panel
+      const w = document.querySelector('#wob_wc');
+      if (w) answer = tidy(w.innerText).slice(0, 300);
+      for (const q of ['#cwos', '[data-tts="answers"]', '.dDoNo', '.Z0LcW', '.IZ6rdc', '.hgKElc', '.LGOjhe', '[data-attrid="wa:/description"]', '.kno-rdesc span']) {
+        if (answer) break;
+        const e = document.querySelector(q);
+        if (e && visible(e)) answer = tidy(e.innerText).slice(0, 600);
+      }
+      const seen = new Set();
+      for (const h of document.querySelectorAll('a h3, a [role=heading]')) {
+        const a = h.closest('a');
+        if (!a || !/^https?:/.test(a.href) || seen.has(a.href) || !visible(h)) continue;
+        seen.add(a.href);
+        let box = a;
+        while (box.parentElement && box.parentElement.innerText.length < 600 && box.parentElement.querySelectorAll('h3, [role=heading]').length < 2) box = box.parentElement;
+        const title = tidy(h.innerText);
+        const snippet = tidy(box.innerText).split('\n').filter(l => l.length > 40 && l !== title && !l.startsWith('http')).join(' ').slice(0, 260);
+        results.push({ title, snippet, url: a.href });
+        if (results.length >= 8) break;
+      }
+    }
+    const main = (google && document.querySelector('#rso, #search')) || document.querySelector('article, main, [role=main]');
+    let text = tidy(main && main.innerText);
+    if (text.length < 200) text = tidy(document.body.innerText);
+    const needsUser = location.pathname.startsWith('/sorry') || [...document.querySelectorAll('input[type=password], iframe[src*="captcha"], iframe[src*="challenges.cloudflare"]')].some(visible);
+    return JSON.stringify({ url: location.href, title: tidy(document.title), answer, results, text: text.slice(0, 6000), needsUser, done: document.readyState === 'complete' });
+  }
+
   function run(cmd, a) {
     try {
+      if (cmd === 'extract') return extract();
       if (cmd === 'snapshot') return snapshot();
       if (cmd === 'lastReply') return lastReply();
       if (cmd === 'probe') return probe();

@@ -15,7 +15,7 @@ object SongPlay {
     private val PLAY = Regex("\\bplay\\b|\\b(?:bajao|chalao|baja do|chala do|bja do|bjao)\\b")
     // Questions and negations that merely mention "play".
     private val NOT_COMMAND = Regex("^(?:how|what|why|where|when|who|did|do|does|don't|dont|is|are|mat)\\b|\\b(?:don't|dont|mat) (?:play|bajao|chalao)\\b")
-    private val FILLER = Regex("\\b(?:tarx|tars|tarz|hey|ok|okay|please|pls|can you|could you|i want to|i wanna|mujhe|zara|play|karo|kro|kar do|kr do|krdo|kardo|bajao|bjao|chalao|baja do|bja do|chala do|the song|song|gaana|gana|(?:in|on) (?:my )?(?:youtube music|yt music|brave|youtube|spotify|browser))\\b")
+    private val FILLER = Regex("\\b(?:tarx|tars|tarz|hey|ok|okay|please|pls|can you|could you|i want to|i wanna|mujhe|zara|play|karo|kro|kar do|kr do|krdo|kardo|bajao|bjao|chalao|baja do|bja do|chala do|the song|song|gaana|gana|(?:in|on) (?:the |my )?(?:youtube music|yt music|youtube app|yt app|youtube|spotify|browser|chrome|brave|app))\\b")
     private val JUNK = listOf("reaction", "cover", "remix", "slowed", "reverb", "karaoke", "live", "status", "shorts", "8d")
     private const val BRAVE = "com.brave.browser"
     @Volatile private var askedPlayer: String? = null
@@ -28,6 +28,7 @@ object SongPlay {
         "spotify" -> listOf("com.spotify.music")
         "ytmusic" -> listOf("com.google.android.apps.youtube.music")
         "brave" -> listOf(BRAVE)
+        "chrome" -> listOf("com.android.chrome")
         else -> listOf("app.morphe.android.youtube", "com.google.android.youtube")
     }
     // Not a song name: media controls, other apps, multi-step requests.
@@ -47,8 +48,15 @@ object SongPlay {
     fun query(said: String): String? {
         val t = Roman.of(said).lowercase().trim().trimEnd('.', '!', '?', ',', '\u0964')
         if (!PLAY.containsMatchIn(t) || NOT_COMMAND.containsMatchIn(t) || DefaultsTalk.aboutPlay(t) || DefaultsTalk.halts(t)) return null
-        askedPlayer = if (Regex("\\b(?:in|on) (?:my )?browser\\b").containsMatchIn(t)) "brave"
-            else Regex("\\b(?:in|on) (?:my )?(youtube music|yt music|youtube|spotify|brave)\\b").find(t)?.let { DefaultsTalk.app(it.groupValues[1]) }
+        // Only words that ask for an app or another browser leave Tarx; "on youtube" and "in browser" stay inside.
+        askedPlayer = when {
+            Regex("\\b(?:youtube|yt) ?music\\b").containsMatchIn(t) -> "ytmusic"
+            Regex("\\b(?:in|on) (?:my )?spotify\\b").containsMatchIn(t) -> "spotify"
+            Regex("\\b(?:in|on) (?:my )?brave\\b").containsMatchIn(t) -> "brave"
+            Regex("\\b(?:in|on) (?:my )?chrome\\b").containsMatchIn(t) -> "chrome"
+            Regex("\\b(?:youtube app|yt app|(?:in|on) (?:the )?app)\\b").containsMatchIn(t) -> "youtube"
+            else -> null
+        }
         val q = t.replace(FILLER, " ").replace(Regex("[,\\s]+"), " ").trim()
         return q.takeIf { it.isNotEmpty() && !SKIP.containsMatchIn(it) }
     }
@@ -71,12 +79,15 @@ object SongPlay {
         lookup(ctx, q)
     }
 
-    /** Call with the final speech result. Opens a music app only, never a web browser (unless Brave was chosen). */
+    /** Call with the final speech result. Plays in Tarx's hidden player unless an app is named or was saved as the default. */
     suspend fun play(ctx: Context, q: String, named: String? = askedPlayer): Boolean {
-        val player = named ?: Defaults.music(ctx)
-            ?: listOf("youtube", "spotify", "ytmusic").firstOrNull { p -> packages(p).any { ctx.packageManager.getLaunchIntentForPackage(it) != null } }
-            ?: return false
+        val player = named ?: Defaults.music(ctx)?.takeIf { it != "youtube" }
+        if (player == null) {
+            val id = cached(ctx, q) ?: lookup(ctx, q).await() ?: retry(ctx, q)
+            return com.tarx.app.browser.TarxPlayer.play(ctx, id, q)
+        }
         val pkg = packages(player).firstOrNull { ctx.packageManager.getLaunchIntentForPackage(it) != null } ?: return false
+        com.tarx.app.browser.TarxPlayer.stop()
         fun fromSearch() = Intent(android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).setPackage(pkg)
             .putExtra(android.app.SearchManager.QUERY, q)
         fun view(url: String) = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)).setPackage(pkg)
@@ -88,7 +99,7 @@ object SongPlay {
         val id = cached(ctx, q) ?: lookup(ctx, q).await() ?: retry(ctx, q)
         val host = if (player == "ytmusic") "https://music.youtube.com" else "https://www.youtube.com"
         val page = view(if (id != null) "$host/watch?v=$id" else "$host/results?search_query=" + android.net.Uri.encode(q))
-        return if (id != null || player == "brave") start(page, fromSearch()) else start(fromSearch(), page)
+        return if (id != null || player == "brave" || player == "chrome") start(page, fromSearch()) else start(fromSearch(), page)
     }
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("song_ids_v2", Context.MODE_PRIVATE)

@@ -138,6 +138,7 @@ object SystemControl {
                 "Media is now ${if (nowMuted) "muted" else "unmuted"} (volume ${am.getStreamVolume(AudioManager.STREAM_MUSIC)}/${am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)}). The player itself keeps playing silently; use media pause to stop it."
             }
             "media" -> {
+                if (com.tarx.app.browser.TarxPlayer.active) com.tarx.app.browser.TarxPlayer.control(v)?.let { return it }
                 val am = ctx.getSystemService(AudioManager::class.java)
                 fun key(code: Int) { am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code)); am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code)) }
                 // Exact control of the player's own session (needs Notification access); null when unavailable.

@@ -1807,7 +1807,7 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
                 Log.i(TAG, "Fast-path web search: $q")
                 logBrain("rules", "web search", text)
                 val (ok, note) = live.runLocalTool("web_search", buildJsonObject { put("query", q) })
-                if (ok) confirmQuietly("Searching for $q.") else say(note.take(120), false)
+                if (ok) sayFetched("Searching for $q.") else say(note.take(120), false)
                 return
             }
         }
@@ -2134,6 +2134,7 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
         val (ok, note) = live.runLocalTool(m.tool, args)
         val line = if (!ok) spoken(note, 160) else m.say.ifBlank { spoken(note, if (m.tool in LONG_NOTES) 420 else 160) }
         val speakInfo = text.contains("battery") || text.contains("time") || text.contains("date")
+        if (ok && m.tool == "web_search") { sayFetched(line); return }
         if (!speakInfo && EarlyFire.beepOnly(text, m, ok, note)) confirmQuietly(line, rearm = rearm) else say(line, ok)
     }
 
@@ -2175,6 +2176,12 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
             (sameTurn && words.size >= 6 && words.count { it in prev } * 100 >= words.size * 80))
         if (!dup) { lastSayNorm = n; lastSayAt = now; lastSaySeq = turnSeq }
         return dup
+    }
+
+    /** Speaks what the last web fetch found; [otherwise] when the search happened inside an app. */
+    internal fun sayFetched(otherwise: String = "") {
+        val found = com.tarx.app.browser.WebData.takeSpoken()
+        if (found.isNotBlank()) say(found) else if (otherwise.isNotBlank()) confirmQuietly(otherwise)
     }
 
     private fun say(text: String, ok: Boolean = true) {
