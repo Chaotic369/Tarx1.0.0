@@ -132,7 +132,7 @@ sealed interface InstantStep {
     data class Open(val app: AppDef) : InstantStep
     data class Ctl(val control: LocalIntent.Control) : InstantStep
     data class Act(val action: ActionDef) : InstantStep
-        /** [target] is a name the user said ("youtube", "maps"...) or null = whatever app is open; [play] = "play X" rather than "search X". */
+    /** [target] is a name the user said ("youtube", "maps"...) or null = whatever app is open; [play] = "play X" rather than "search X". */
     data class Search(val query: String, val target: String? = null, val play: Boolean = false) : InstantStep
     data class Tap(val query: String, val nodeIdx: Int, val cx: Int, val cy: Int, val label: String) : InstantStep
 }
