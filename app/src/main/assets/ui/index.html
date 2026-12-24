@@ -1404,6 +1404,8 @@ html:not([data-theme=light]) body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#
 /* Self patch: put new UI overrides here, at the end, with !important and at least the selectors used in #premium */
 /* Position knobs: bigger --orb-down moves the home orb lower, bigger --nav-up lifts the bottom bar. */
 :root{--orb-down:36px;--nav-up:72px}
+/* settings: no press pop on tap */
+html body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph #setb :is(*,button,summary):active{transform:none!important;scale:none!important;animation:none!important}
 /* settings: tinted section cards, ringed icons, value pills, row dividers */
 html:not([data-theme=light]) body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph #setb{
 & .slist>.card.acc{margin-bottom:12px!important;border-radius:20px!important;background:radial-gradient(130% 120% at 0% 0%,color-mix(in srgb,var(--k,#8fa3c8) 14%,transparent),transparent 52%),linear-gradient(180deg,#1c2130,#151925)!important;border:1px solid rgba(255,255,255,.1)!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.07),0 8px 22px rgba(0,0,0,.45)!important}
