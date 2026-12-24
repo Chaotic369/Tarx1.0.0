@@ -150,7 +150,10 @@ interface Lexicon {
     fun app(key: String, verb: Boolean): AppDef?
     /** Another app name or control word starts with [key] and is longer. */
     fun longer(key: String): Boolean
+    fun screenTarget(query: String): InstantStep.Tap? = null
+    fun longerScreen(query: String): Boolean = false
 }
+
 
 class InstantGrammar(private val lexicon: () -> Lexicon) : Grammar<InstantStep> {
     companion object {
