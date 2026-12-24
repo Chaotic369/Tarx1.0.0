@@ -89,7 +89,16 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
         }
         is InstantStep.Ctl -> tool(s.control.tool, buildJsonObject { s.control.args.forEach { (k, v) -> put(k, v) } })
         is InstantStep.Act -> tool("run_skill", buildJsonObject { put("name", s.action.name) })
-        is InstantStep.Search -> {
+                is InstantStep.Tap -> {
+                    if (live.isOffScreen()) {
+                        tool("tap_node", buildJsonObject { put("index", s.nodeIdx) })
+                    } else {
+                        val svc = TarxAccessibilityService.instance
+                        if (svc != null && svc.tapHotPoint(s.cx, s.cy)) true
+                        else tool("tap_node", buildJsonObject { put("index", s.nodeIdx) })
+                    }
+                }
+                is InstantStep.Search -> {
             val front = contextPkg()
             // "play X" goes to the app named, else the saved default (asked once). The open app does not decide.
             val pd = Defaults.music(app) ?: "youtube"
