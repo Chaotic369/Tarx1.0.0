@@ -132,6 +132,8 @@ object DevVoice {
 
     fun run(c: Context, op: String, change: String, ai: String = ""): String {
         DevRoute.prefFor(ai)?.let { DevLoop.cfg(c).edit().putString("ai_pkg", it).apply() }   // "use Gemini" is remembered
+        val asking = DevBridge.question
+        if (op.equals("status", true) && asking != null) return "NOT DONE, waiting for the user's answer: $asking"
         if (op.equals("status", true)) return if (DevService.running()) "NOT DONE, still working. Latest step: ${DevService.text().lines().lastOrNull().orEmpty()}. ${com.tarx.app.browser.BrowserRelay.state}"
             else DevLoop.lastReport(c)
         if (op.equals("log", true)) return DevService.history(c, 15).ifBlank { "The patch log is empty." }

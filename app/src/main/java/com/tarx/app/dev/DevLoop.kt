@@ -227,7 +227,9 @@ class DevLoop(private val c: Context, rawRepo: String, private val log: (String)
         var next = brief
         var failures = 0
         var idle = 0
+        val began = System.currentTimeMillis()
         for (turn in 1..14) {
+            check(System.currentTimeMillis() - began < 60 * 60_000L) { "Stopped after one hour." }
             val reply = ask("TURN $turn\n$next", turn == 1)
             log("Turn $turn reply (${reply.length} chars): ${reply.take(160)}")
             var done: String? = null
@@ -463,19 +465,30 @@ class DevLoop(private val c: Context, rawRepo: String, private val log: (String)
             else -> message + "\n\nReply with one code block ending with @@END_OF_REPLY " + message.substringBefore('\n').removePrefix("TURN ") +
                 ". Only Tarx applies edits, so never say they are done."
         }
-        return try { relay(body, fresh) } catch (e: Exception) {
+        val again = if (first) body else DevProtocol.SYSTEM + "\n\n" + DevContext.recap(brief, changed, message)
+        var problem = ""
+        for (attempt in 1..3) {
             DevBridge.checkCancel()
-            log("Retrying in a new chat: ${e.message}")
-            val again = if (first) body else DevProtocol.SYSTEM + "\n\n" + DevContext.recap(brief, changed, message)
-            relay(again, true)
+            // 1: as planned. 2: new chat. 3: new chat on another AI, unless the user picked one.
+            val other = if (attempt == 3 && !hasPinnedSite(c))
+                listOf("Gemini", "Claude", "ChatGPT").firstOrNull { it != BrowserRelay.lastSite } else null
+            try {
+                return if (attempt == 1) relay(body, fresh) else relay(again, true, other)
+            } catch (e: Exception) {
+                DevBridge.checkCancel()
+                problem = e.message ?: e.javaClass.simpleName
+                if (attempt < 3) log("Retrying in a new chat ($attempt/2): $problem")
+            }
         }
+        error("The AI page failed three times. Last problem: $problem")
     }
 
-    private fun relay(body: String, fresh: Boolean): String {
+    private fun relay(body: String, fresh: Boolean, other: String? = null): String {
         // A follow-up goes back to the page that holds this job's chat, whatever is open now.
         val follow = !fresh && BrowserRelay.lastSite.isNotEmpty()
-        return safe(BrowserRelay.ask(if (follow) BrowserRelay.lastSite else site(c), safe(body), fresh,
-            allowFallback = !follow && !hasPinnedSite(c), marked = true))
+        val target = other ?: if (follow) BrowserRelay.lastSite else site(c)
+        return safe(BrowserRelay.ask(target, safe(body), fresh,
+            allowFallback = !follow && !hasPinnedSite(c), marked = true, note = log))
     }
 
     /** Reads are safe to repeat, so a dropped connection does not end the job. */
@@ -493,9 +506,12 @@ class DevLoop(private val c: Context, rawRepo: String, private val log: (String)
         log("Waiting for the build")
         val start = System.currentTimeMillis()
         var dispatched = false
+        var minute = 0L
         while (System.currentTimeMillis() - start < 40 * 60_000) {
             Thread.sleep(3_000)
             DevBridge.checkCancel()
+            val spent = (System.currentTimeMillis() - start) / 60_000
+            if (spent > minute) { minute = spent; log("Build still running, $spent min") }
             val runs = get("/actions/runs?head_sha=$sha&per_page=20").getJSONArray("workflow_runs")
             val list = (0 until runs.length()).map { runs.getJSONObject(it) }
             if (list.isEmpty()) {

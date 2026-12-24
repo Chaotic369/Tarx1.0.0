@@ -15,9 +15,11 @@ import java.util.concurrent.TimeUnit
 object BrowserRelay {
     private const val PART = 14_000       // stays below inline-paste attachment limits
     private const val POLL = 120L
-    private const val SILENCE = 180_000L
     private const val BLANK = 90_000L     // no reply and no Stop button at all
-    private const val LIMIT = 900_000L
+    private const val LIMIT = 480_000L    // one attempt; DevLoop retries
+    private const val STALE = 60_000L     // reply unchanged this long: the Stop button is not trusted
+    private const val STALL = 120_000L    // nothing moves at all: give up this attempt
+    private const val OFFSCREEN = 600_000L
     private val main = Handler(Looper.getMainLooper())
     /** "reread" or "resend", asked for by the user or Tarx while a reply is awaited. */
     @Volatile private var nudge = ""
@@ -36,7 +38,8 @@ object BrowserRelay {
         private set
 
     @Synchronized
-    fun ask(site: String, message: String, newChat: Boolean, allowFallback: Boolean = false, marked: Boolean = false): String {
+    fun ask(site: String, message: String, newChat: Boolean, allowFallback: Boolean = false, marked: Boolean = false,
+            note: (String) -> Unit = {}): String {
         check(Looper.myLooper() != Looper.getMainLooper()) { "Relay must not run on the main thread." }
         until(600_000, "Tarx was not on screen for 10 minutes.") { onMain { BrowserVoice.space?.isOnScreen() == true } }
         val active = onMain { BrowserVoice.space?.top?.current?.takeIf { it in AI_SITES } }
@@ -73,7 +76,7 @@ object BrowserRelay {
             val text = if (parts.size == 1) part else
                 "PART ${i + 1} of ${parts.size}. " +
                 (if (i < parts.lastIndex) "More follows: reply only OK.\n" else "This is the last part: now answer the whole message.\n") + part
-            reply = try { exchange(pane, text, marked && i == parts.lastIndex) } finally { state = ""; nudge = "" }
+            reply = try { exchange(pane, text, marked && i == parts.lastIndex, note) } finally { state = ""; nudge = "" }
         }
         return reply
     }
@@ -109,14 +112,18 @@ object BrowserRelay {
         }
     }
 
-    private fun exchange(pane: AiPane, text: String, marked: Boolean): String {
+    private fun exchange(pane: AiPane, text: String, marked: Boolean, note: (String) -> Unit): String {
         nudge = ""
         state = "sending the message"
         send(pane, text)
         state = "waiting for the reply"
         var resent = false
-        val start = SystemClock.elapsedRealtime()
+        var start = SystemClock.elapsedRealtime()
         var changed = start
+        var moved = start          // last time anything at all on the page changed
+        var page = -1
+        var last = start
+        var hidden = 0L
         var sig = ""
         var sawBusy = false
         var continues = 0
@@ -128,8 +135,20 @@ object BrowserRelay {
         while (true) {
             Thread.sleep(POLL)
             val now = SystemClock.elapsedRealtime()
-            check(now - start < LIMIT) { "The reply took more than 15 minutes." }
             com.tarx.app.dev.DevBridge.checkCancel()
+            val step = now - last
+            last = now
+            // Off screen the page may stop drawing the reply. Pause the clocks and say so.
+            if (!runCatching { onMain { BrowserVoice.space?.isOnScreen() == true } }.getOrDefault(true)) {
+                if (hidden == 0L) note("Paused: open Tarx and keep it on screen so the patch can continue.")
+                hidden += step
+                check(hidden < OFFSCREEN) { "Tarx was off screen for 10 minutes." }
+                start += step; changed += step; moved += step; seen += step; rescueAt += step
+                state = "paused, Tarx is not on screen"
+                continue
+            }
+            hidden = 0L
+            check(now - start < LIMIT) { "The reply took more than 8 minutes." }
             val s = probe(pane)
             // Fallback: if the normal reading has not finished, look for this turn's marked block in the whole page.
             if (marked && turn > 0 && now >= rescueAt) {
@@ -146,10 +165,15 @@ object BrowserRelay {
             seen = now
             seenState = "replies=" + s.optInt("n") + " writing=" + s.optBoolean("busy") + " endMarker=" + s.optBoolean("eof")
             state = "waiting ${(now - start) / 1000}s for the reply, $seenState"
-            val busy = s.getBoolean("busy")
+            var busy = s.getBoolean("busy")
             if (busy) sawBusy = true
             val curSig = s.getString("sig")
-            if (curSig != sig) { sig = curSig; changed = now }
+            if (curSig != sig) { sig = curSig; changed = now; moved = now }
+            val size = s.optInt("page")
+            if (size != page) { page = size; moved = now }
+            val idle = now - if (s.getInt("n") > 0) changed else moved
+            // A Stop button that stays up over a finished reply must not hold the job.
+            if (busy && s.getInt("n") > 0 && idle >= STALE) busy = false
             val blank = !busy && !sawBusy && s.getInt("n") == 0
             val asked = nudge
             nudge = ""
@@ -160,16 +184,18 @@ object BrowserRelay {
                 if (Regex("@@END_OF_REPLY[ \\t]*$turn\\b").containsMatchIn(shown)) return shown
             }
             // Send again when asked, or once by itself if the page shows no sign of the message.
-            if (!busy && (asked == "resend" || (blank && !resent && now - changed >= BLANK / 2))) {
+            if (asked == "resend" || (!busy && blank && !resent && now - changed >= BLANK / 2)) {
                 resent = true
                 com.tarx.app.dev.DevBridge.checkCancel()
+                if (s.getBoolean("busy")) { run(pane, "stop"); Thread.sleep(500) }
                 send(pane, text)
                 changed = SystemClock.elapsedRealtime()
+                moved = changed
                 sawBusy = false
                 continue
             }
-            if (now - changed >= if (blank) BLANK else SILENCE) {
-                error("No readable reply for ${(now - changed) / 1000} seconds ($seenState ${run(pane, "diag")}).")
+            if (idle >= if (blank) BLANK else STALL) {
+                error("No readable reply for ${idle / 1000} seconds ($seenState ${run(pane, "diag")}).")
             }
             val eof = s.optBoolean("eof", false)
             val quiet = com.tarx.app.dev.DevRoute.quietMs(eof, busy, sawBusy, marked)

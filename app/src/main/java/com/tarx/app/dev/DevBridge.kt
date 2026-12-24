@@ -75,7 +75,7 @@ object DevBridge {
     fun ask(q: String, posted: () -> Unit): String? {
         answers.clear()
         question = q
-        try { posted(); return answers.poll(30, TimeUnit.MINUTES) } finally { question = null }
+        try { posted(); return answers.poll(5, TimeUnit.MINUTES) } finally { question = null }
     }
 
     fun cancel() { cancelled = true; answers.offer("no") }

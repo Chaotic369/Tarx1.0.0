@@ -51,7 +51,10 @@
     return hit[0];
   }
 
-  const busy = () => !!(sel.stop && qOne(sel.stop));
+  // Only a visible, usable Stop button for generation counts. Hidden ones and "stop listening" do not.
+  const stopButton = () => (sel.stop && qAll(sel.stop).find(b => visible(b) && !b.disabled &&
+    !/listen|record|voice|mic|dictat|audio|read|shar/i.test(b.getAttribute('aria-label') || ''))) || null;
+  const busy = () => !!stopButton();
   const lastReply = () => {
     const r = sel.reply ? qAll(sel.reply) : [];
     return r.length ? r[r.length - 1].innerText : '';
@@ -183,6 +186,7 @@
       sig: end ? 'end:' + end.length : text.length + ':' + h,
       eof: !!end || EOF_RE.test(text),
       more: !!moreButton(),
+      page: (document.body.textContent || '').length,
       old: allReplies().length
     });
   }
@@ -337,7 +341,7 @@
       if (cmd === 'page') return document.body.innerText.slice(0, 4000);
       if (cmd === 'edge') { if (a.up) scrollTo(0, 0); else scrollBottom(); return 'ok'; }
       if (cmd === 'stop' || cmd === 'send') {
-        const b = sel[cmd] && qOne(sel[cmd]);
+        const b = cmd === 'stop' ? stopButton() : sel.send && qOne(sel.send);
         if (!b) return 'error: no ' + cmd + ' button';
         b.click(); return 'ok';
       }
