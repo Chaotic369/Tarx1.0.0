@@ -91,8 +91,8 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
         is InstantStep.Act -> tool("run_skill", buildJsonObject { put("name", s.action.name) })
         is InstantStep.Search -> {
             val front = contextPkg()
-            // "play X" plays in Spotify (when installed) unless the user named another app or is already inside YouTube / YT Music.
-            val pd = if (runCatching { app.packageManager.getLaunchIntentForPackage("com.spotify.music") != null }.getOrDefault(false)) "spotify" else "youtube"
+            // "play X" plays in YouTube (Morphe) when installed, else Spotify, unless the user named another app.
+            val pd = if (runCatching { app.packageManager.getLaunchIntentForPackage("app.morphe.android.youtube") == null && app.packageManager.getLaunchIntentForPackage("com.spotify.music") != null }.getOrDefault(false)) "spotify" else "youtube"
             val route = SearchRoute.resolve(s.query, s.target, front, s.play, pd)
             // "play X" on YouTube opens the video itself, not a page of results.
             if (s.play && SearchRoute.effectiveTarget(s.target, front, true, pd) == "youtube" && !live.isOffScreen() &&

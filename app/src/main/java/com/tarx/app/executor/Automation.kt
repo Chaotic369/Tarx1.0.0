@@ -37,11 +37,20 @@ object IntentBypass {
     private val DIRECT = Regex("(?i)^(https?|mailto|tel|sms|smsto|geo):.*", RegexOption.DOT_MATCHES_ALL)
     private fun normalize(url: String) = url.trim().let { if (DIRECT.matches(it)) it else "https://$it" }
 
+    /** YouTube links go to the Morphe build when installed, unless another app was asked for. */
+    fun youtubePkg(ctx: Context, url: String, pkg: String?): String? {
+        val host = Uri.parse(url).host?.lowercase() ?: return pkg
+        val isYoutube = host == "youtu.be" || host == "youtube.com" || host == "www.youtube.com" || host == "m.youtube.com"
+        if (!isYoutube || (pkg != null && pkg != "com.google.android.youtube")) return pkg
+        val morphe = "app.morphe.android.youtube"
+        return if (ctx.packageManager.getLaunchIntentForPackage(morphe) != null) morphe else pkg
+    }
+
     fun openUrl(ctx: Context, url: String, preferredPackage: String? = null): Boolean {
         val target = normalize(url)
         val ruled = ruledApp(ctx, target)
         val asked = ruled ?: preferredPackage?.takeIf { it.isNotBlank() }
-        val pkg = asked ?: taughtAppFor(ctx, target)
+        val pkg = youtubePkg(ctx, target, asked ?: taughtAppFor(ctx, target))
         if (com.tarx.app.browser.BrowserVoice.web(ctx, target, pkg)) return true
         return try {
             val compose = target.startsWith("mailto:", true) || target.startsWith("smsto:", true) || target.startsWith("sms:", true)

@@ -365,6 +365,7 @@ object SearchRoute {
     }
 
     private val PKG_TARGET = mapOf(
+        "app.morphe.android.youtube" to "youtube",
         "com.google.android.youtube" to "youtube",
         "com.google.android.apps.youtube.music" to "ytmusic",
         "com.spotify.music" to "spotify",
