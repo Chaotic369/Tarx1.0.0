@@ -219,6 +219,13 @@ class InstantGrammar(private val lexicon: () -> Lexicon) : Grammar<InstantStep> 
                 return c
             }
 
+            // 3b. hot-cached on-screen tap ("tap allow", "click skip ad")
+            tapAt(lex, words, i)?.let { return it }
+
+            // 4. "search X" / "play X" / "google X" / "look up X"
+            searchAt(lex, words, i)?.let { return it }
+
+
             // 4. "search X" / "play X" / "google X" / "look up X"
             searchAt(lex, words, i)?.let { return it }
 
