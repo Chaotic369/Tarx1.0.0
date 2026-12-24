@@ -44,7 +44,7 @@ object SystemControl {
             if (!torchWatched) {
                 torchWatched = true   // stays right when the torch is switched from quick settings
                 cm.registerTorchCallback(object : CameraManager.TorchCallback() {
-                    override fun onTorchModeChanged(cameraId: String, enabled: Boolean) { if (cameraId == torchId && System.currentTimeMillis() - reflexAt > 1_000L) torchOn = enabled   // a late report must not undo a fast repeat }
+                    override fun onTorchModeChanged(cameraId: String, enabled: Boolean) { if (cameraId == torchId && System.currentTimeMillis() - reflexAt > 1_000L) torchOn = enabled }   // the time check: a late report must not undo a fast repeat
                 }, android.os.Handler(android.os.Looper.getMainLooper()))
             }
         }
