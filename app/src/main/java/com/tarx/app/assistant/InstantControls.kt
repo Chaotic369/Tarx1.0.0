@@ -775,9 +775,26 @@ object InstantControls {
             return inst.firstOrNull { squash(norm(it.label)) == key }
         }
         override fun longer(key: String): Boolean =
-            (saved + inst).any { val o = squash(norm(it.label)); o != key && o.startsWith(key) } ||
-                phrases.any { val o = it.first.joinToString(""); o != key && o.startsWith(key) }
-    }
+                    (saved + inst).any { val o = squash(norm(it.label)); o != key && o.startsWith(key) } ||
+                        phrases.any { val o = it.first.joinToString(""); o != key && o.startsWith(key) }
+                private val payGuardWords = setOf("pay", "payment", "upi", "transfer", "checkout", "buy")
+                override fun screenTarget(query: String): InstantStep.Tap? {
+                    val q = norm(query)
+                    if (q.length < 2) return null
+                    val autoPin = (ctx.applicationContext as? TarxApp)?.let { it.settings.autoPinPayNow || it.latestPrefs.autoPinPay } == true
+                    if (!autoPin && q.split(' ').any { it in payGuardWords }) return null
+                    val hit = com.tarx.app.executor.ScreenIndex.findLocal(q) ?: return null
+                    return InstantStep.Tap(q, hit.idx, hit.cx, hit.cy, hit.label)
+                }
+                override fun longerScreen(query: String): Boolean {
+                    val q = com.tarx.app.executor.ScreenIndex.normalizeKey(query)
+                    if (q.isEmpty()) return false
+                    return com.tarx.app.executor.ScreenIndex.snapshot.nodes.any { n ->
+                        (n.clickable || n.editable) &&
+                            com.tarx.app.executor.ScreenIndex.normalizeKey(n.label).startsWith("$q ")
+                    }
+                }
+            }
 
     @Volatile private var lexKey: List<Any>? = null
     @Volatile private var lexVal: Lexicon? = null
