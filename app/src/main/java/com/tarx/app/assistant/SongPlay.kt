@@ -20,6 +20,8 @@ object SongPlay {
     private const val BRAVE = "com.brave.browser"
     @Volatile private var askedPlayer: String? = null
 
+    /** "Tarx direct": audio from the background player only, no other app is opened. */
+    fun direct(ctx: Context) = Defaults.music(ctx) == "internal"
     fun player(ctx: Context) = Defaults.music(ctx) ?: "ask"
     fun setPlayer(ctx: Context, p: String) = Defaults.setMusic(ctx, p)
     /** The app named in the latest "play" sentence, if any. */
@@ -65,8 +67,8 @@ object SongPlay {
     fun clean(q: String) = Roman.of(q).lowercase().replace(FILLER, " ").replace(Regex("[,\\s]+"), " ").trim()
 
     /** Opens the TLS connection early, so the real search skips the handshake. */
-    fun warm() {
-        com.tarx.app.browser.TarxPlayer.warm()
+    fun warm(ctx: Context? = null) {
+        com.tarx.app.browser.TarxPlayer.warm(ctx)
         scope.launch {
             runCatching { http.newCall(Request.Builder().url("https://www.youtube.com/generate_204").build()).execute().close() }
         }
@@ -82,8 +84,13 @@ object SongPlay {
 
     /** Call with the final speech result. Songs always play in Tarx's own player, whatever app was named or saved. */
     suspend fun play(ctx: Context, q: String, named: String? = askedPlayer): Boolean {
-        val id = cached(ctx, q) ?: lookup(ctx, q).await()
-        return com.tarx.app.browser.TarxPlayer.play(ctx, id, q)
+        val t0 = android.os.SystemClock.elapsedRealtime()
+        val hit = cached(ctx, q)
+        val id = hit ?: lookup(ctx, q).await()
+        Perf.log("song.id", android.os.SystemClock.elapsedRealtime() - t0, if (hit != null) "cached" else "searched")
+        val ok = com.tarx.app.browser.TarxPlayer.play(ctx, id, q)
+        Perf.log("song.sound", android.os.SystemClock.elapsedRealtime() - t0, if (ok) "playing" else "failed")
+        return ok
     }
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("song_ids_v3", Context.MODE_PRIVATE)

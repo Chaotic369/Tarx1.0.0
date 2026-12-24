@@ -53,6 +53,7 @@ class TarxApp : Application() {
                     var wakeStarted = false
                     settings.prefs.collect {
                         latestPrefs = it
+                        android.os.Handler(mainLooper).post { com.tarx.app.browser.TarxPlayer.warm(this@TarxApp) }
                         // Keep Tarx always listening (also with the screen off) when the wake word is enabled.
                         if (it.wakeEnabled && !wakeStarted) { wakeStarted = true; runCatching { WakeControl.start(this@TarxApp, it.wakeEngine) } }
                     }

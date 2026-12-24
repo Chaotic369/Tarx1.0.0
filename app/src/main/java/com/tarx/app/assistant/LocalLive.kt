@@ -521,7 +521,7 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
                 recognizer = SpeechRecognizer.createSpeechRecognizer(app).apply {
                     setRecognitionListener(object : RecognitionListener {
                         override fun onReadyForSpeech(params: Bundle?) {
-                            SongPlay.warm()
+                            SongPlay.warm(app)
                             mainHandler.removeCallbacks(sttWatchdog)
                             live.micOn.value = true
                             if (!isSpeaking) {

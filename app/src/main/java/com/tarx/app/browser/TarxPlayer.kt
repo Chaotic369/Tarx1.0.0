@@ -8,6 +8,7 @@ import android.os.Looper
 import kotlin.coroutines.resume
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -19,6 +20,85 @@ object TarxPlayer {
         private set
     private var appContext: Context? = null
     private val main = Handler(Looper.getMainLooper())
+
+    /** "Tarx direct": a 1 px web view of its own, so no activity or other app is needed. */
+    private var ghost: android.webkit.WebView? = null
+
+    private fun ghost(ctx: Context): android.webkit.WebView? {
+        ghost?.let { return it }
+        val app = ctx.applicationContext
+        if (!android.provider.Settings.canDrawOverlays(app)) return null
+        return runCatching {
+            val w = android.webkit.WebView(app)
+            w.settings.javaScriptEnabled = true
+            w.settings.domStorageEnabled = true
+            w.settings.mediaPlaybackRequiresUserGesture = false
+            w.webViewClient = android.webkit.WebViewClient()
+            AdBlock.install(w)
+            val lp = android.view.WindowManager.LayoutParams(1, 1,
+                android.view.WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+                android.graphics.PixelFormat.TRANSLUCENT)
+            app.getSystemService(android.view.WindowManager::class.java).addView(w, lp)
+            loadShell(w)
+            ghost = w
+            w
+        }.getOrNull()
+    }
+
+    /** One embedded player that stays loaded: a new song is only loadVideoById, no page reload. */
+    private const val SHELL = """<!doctype html><html><body style="margin:0"><div id="p"></div><script>
+var P,ready=false,want=null,err=0;
+function onYouTubeIframeAPIReady(){P=new YT.Player('p',{width:320,height:180,playerVars:{autoplay:1,playsinline:1},events:{
+onReady:function(){ready=true;if(want)tarxLoad(want)},onError:function(e){err=e.data}}})}
+function tarxLoad(id){want=id;err=0;if(ready){P.unMute();P.loadVideoById(id)}}
+function tarxState(id){if(err)return 'error';if(!ready)return 'wait';var d=P.getVideoData();
+return d&&d.video_id===id&&P.getPlayerState()===1&&P.getCurrentTime()>0.05?'playing':'wait'}
+</script><script src="https://www.youtube.com/iframe_api"></script></body></html>"""
+
+    private var embedded = false
+    private var current: String? = null
+
+    private fun loadShell(w: android.webkit.WebView) {
+        embedded = true
+        w.loadDataWithBaseURL("https://com.tarx.app/", SHELL, "text/html", "utf-8", null)
+    }
+
+    fun playAsync(ctx: Context, id: String?, query: String) {
+        kotlinx.coroutines.CoroutineScope(Dispatchers.Main).launch { play(ctx, id, query) }
+    }
+
+    private suspend fun playGhost(ctx: Context, w: android.webkit.WebView, id: String?, query: String): Boolean {
+        appContext = ctx.applicationContext
+        BrowserVoice.space?.player?.js("var v=document.querySelector('video');if(v)v.pause()") {}
+        active = true
+        PlayerService.send(ctx, PlayerService.PLAYING, query)
+        suspend fun run(code: String) = withTimeoutOrNull(2_000L) {
+            suspendCancellableCoroutine<String> { c -> w.evaluateJavascript(code) { if (c.isActive) c.resume(it.orEmpty()) } }
+        }.orEmpty()
+        current = id
+        if (id != null) {
+            if (!embedded) loadShell(w)
+            run("window.tarxLoad?tarxLoad('$id'):0")
+            for (i in 0 until 80) {
+                // the shell may still be loading: keep handing it the id until it has taken it
+                val state = run("window.tarxState?(want==='$id'?tarxState('$id'):(tarxLoad('$id'),'wait')):'wait'")
+                if (state.contains("playing")) return true
+                if (state.contains("error")) break   // embedding blocked: use the full watch page
+                delay(50)
+            }
+        }
+        embedded = false
+        run("window.__tarxOld=1")
+        w.loadUrl(if (id != null) "https://m.youtube.com/watch?v=$id" else "https://m.youtube.com/results?search_query=" + Uri.encode(query))
+        repeat(150) {
+            // the old page still carries the marker, so its song is never taken for the new one
+            if (run("window.__tarxOld?'old':location.href").let { u -> !u.contains("old") && (id == null || u.contains(id)) } &&
+                run(START).contains("playing")) return true
+            delay(100)
+        }
+        return false
+    }
 
     private const val START = """(function(){
         var v=document.querySelector('video');
@@ -51,8 +131,9 @@ object TarxPlayer {
     }.orEmpty()
 
     /** Loads YouTube in the hidden pane ahead of time, so the first song reuses its cached scripts. */
-    fun warm() {
+    fun warm(ctx: Context? = null) {
         main.post {
+            if (ctx != null && com.tarx.app.assistant.SongPlay.direct(ctx)) { ghost(ctx); return@post }
             val pane = BrowserVoice.space?.player ?: return@post
             if (active || (pane.url.isNotEmpty() && pane.url != "about:blank")) return@post
             pane.show("Web")
@@ -62,6 +143,10 @@ object TarxPlayer {
 
     /** Plays the video [id], or the first result for [query]. True once sound is really running. */
     suspend fun play(ctx: Context, id: String?, query: String): Boolean = withContext(Dispatchers.Main) {
+        val direct = com.tarx.app.assistant.SongPlay.direct(ctx)
+        if (direct) ghost(ctx)?.let { return@withContext playGhost(ctx, it, id, query) }
+        // Leaving direct mode: drop the background view so two songs never overlap.
+        ghost?.let { g -> runCatching { g.context.getSystemService(android.view.WindowManager::class.java).removeView(g); g.destroy() }; ghost = null }
         val s = space(ctx) ?: return@withContext false
         appContext = ctx.applicationContext
         val pane = s.player
@@ -99,7 +184,9 @@ object TarxPlayer {
         }
         main.post {
             if (act == "stop") { stop(); return@post }
-            val pane = BrowserVoice.space?.player ?: return@post
+            val g = ghost
+            val pane = BrowserVoice.space?.player
+            if (g == null && pane == null) return@post
             val code = when (act) {
                 "play", "resume" -> "var v=document.querySelector('video');if(v)v.play()"
                 "pause" -> "var v=document.querySelector('video');if(v)v.pause()"
@@ -107,7 +194,18 @@ object TarxPlayer {
                 "next" -> NEXT
                 else -> "history.back()"
             }
-            pane.js(code) {}
+            if (g != null && embedded) {
+                when (act) {
+                    "play", "resume" -> g.evaluateJavascript("P.playVideo()", null)
+                    "pause" -> g.evaluateJavascript("P.pauseVideo()", null)
+                    "play_pause", "toggle" -> g.evaluateJavascript("P.getPlayerState()===1?P.pauseVideo():P.playVideo()", null)
+                    else -> current?.let { id ->   // next / previous need the watch page's own list
+                        embedded = false
+                        g.loadUrl("https://m.youtube.com/watch?v=$id")
+                        if (act == "next") main.postDelayed({ g.evaluateJavascript(NEXT, null) }, 3_000L)
+                    }
+                }
+            } else if (g != null) g.evaluateJavascript(code, null) else pane?.js(code) {}
             appContext?.let { PlayerService.send(it, if (act == "pause") PlayerService.PAUSED else PlayerService.PLAYING, null) }
         }
         return said
@@ -118,6 +216,7 @@ object TarxPlayer {
         if (!active) return
         active = false
         main.post {
+            ghost?.let { loadShell(it) }
             BrowserVoice.space?.let { it.closeShownPlayer(); it.player.js("location.replace('about:blank')") {} }
             appContext?.let { it.stopService(Intent(it, PlayerService::class.java)) }
         }

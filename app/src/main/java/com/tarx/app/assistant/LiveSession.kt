@@ -1308,7 +1308,7 @@ When you finish a task, say so in one short sentence. If the user says stop or g
         if (!active.value) return
         runCatching {
             val o = Json.parseToJsonElement(raw).jsonObject
-            if (o.containsKey("setupComplete")) { Perf.log("live.ready", android.os.SystemClock.elapsedRealtime() - connT0, "socket start to setupComplete"); retries = 0; SongPlay.warm(); onReady()
+            if (o.containsKey("setupComplete")) { Perf.log("live.ready", android.os.SystemClock.elapsedRealtime() - connT0, "socket start to setupComplete"); retries = 0; SongPlay.warm(app); onReady()
                 if (renewing) { renewing = false; val plan = TaskPlan.note(app)
                     if (plan.isNotEmpty()) ws?.send(buildJsonObject { putJsonObject("realtimeInput") { put("text", "(App note: the connection was renewed mid-task. Unless the user said stop, read the screen, do not repeat anything already done, and carry on. $plan)") } }.toString()) }
                 return@runCatching }
@@ -2129,7 +2129,7 @@ When you finish a task, say so in one short sentence. If the user says stop or g
                     val url = s("url").trim(); desc = "Open $url"
                     // "... in chrome / brave": the user asked for that browser, so it does not go to the one inside Tarx.
                     val outside = Regex("(?i)\\b(?:in|on) (?:the |my )?(chrome|brave)\\b").find(userNow())?.groupValues?.get(1)?.lowercase()
-                    if (outside != null && url.startsWith("http")) {
+                    if (outside != null && url.startsWith("http") && !(SongPlay.direct(app) && url.contains("youtu"))) {
                         val pkg = SongPlay.packages(outside).first()
                         app.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)).setPackage(pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                         return Res(true, "VERIFIED: opened in $outside.", desc)
@@ -3165,12 +3165,12 @@ When you finish a task, say so in one short sentence. If the user says stop or g
         songUntil = System.currentTimeMillis() + SUPPRESS_MS
         SongPlay.prefetch(app, said)
         songJob = scope.launch {
-            delay(250)   // long enough for the rest of the song name to arrive
+            delay(100)   // long enough for the rest of the song name to arrive
             if (!active.value) return@launch
             armSuppress(); clearPlayback(); muteTurn = true
             songUntil = System.currentTimeMillis() + SUPPRESS_MS
             // A locked or dark phone swallows the launch: wake it first, and never claim a song that did not open.
-            val svc = TarxAccessibilityService.instance
+            val svc = if (SongPlay.direct(app)) null else TarxAccessibilityService.instance
             val locked = try { if (svc != null) ensureAwake(svc, svc.driver()) else null } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
             val ask = if (locked == null) Defaults.question(app, q, SongPlay.named()) else null
             if (ask != null) {

@@ -59,6 +59,15 @@ object IntentBypass {
             host == "open.spotify.com" -> "spotify"
             else -> null
         }
+        if (media == "youtube" && com.tarx.app.assistant.SongPlay.direct(ctx)) {
+            val u = Uri.parse(target)
+            val id = if (host == "youtu.be") u.lastPathSegment else u.getQueryParameter("v")
+            val q = u.getQueryParameter("search_query")
+            if (id != null || q != null) {
+                com.tarx.app.browser.TarxPlayer.playAsync(ctx, id, q ?: "YouTube")
+                return true
+            }
+        }
         // YouTube plays inside Tarx unless an app or browser was asked for.
         if (media == "youtube" && (asked == null || asked == ctx.packageName)) pkg = null
         else if (media != null && (pkg == null || pkg == CHROME)) {

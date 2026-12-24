@@ -26,6 +26,7 @@ class StandbyService : Service() {
             if (Build.VERSION.SDK_INT >= 34) startForeground(43, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
             else startForeground(43, n)
         }
+        com.tarx.app.assistant.SongPlay.warm(applicationContext)
         return START_STICKY
     }
 
