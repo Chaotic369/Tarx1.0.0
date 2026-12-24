@@ -138,8 +138,23 @@
     } catch (_) {}
   }
 
+  // A finished patch block is recognised by its own end marker, so it is read even when the site
+  // renames its reply element or a button labelled Stop stays on the page.
+  function finished() {
+    var all = qAll('pre, code').filter(function (e) {
+      var t = e.innerText || '';
+      return !e.closest('[data-tarx-old], [contenteditable=true]') && CMD_RE.test(t) && EOF_RE.test(t) && t.indexOf('exact existing lines') < 0;
+    });
+    return all.filter(function (e) { return !all.some(function (o) { return o !== e && o.contains(e); }); });
+  }
+  function markOld() {
+    allReplies().concat(qAll('pre, code')).forEach(function (e) { e.setAttribute('data-tarx-old', ''); });
+  }
+
   function answer() {
     scrollBottom();
+    var done = finished();
+    if (done.length) return cleanBlock(done[done.length - 1].innerText);
     const rs = replies();
     return rs.map(r => {
       const codes = [...r.querySelectorAll('pre')].map(p => cleanBlock((p.querySelector('code') || p).innerText)).filter(Boolean);
@@ -157,14 +172,16 @@
     const text = rs.map(r => r.innerText || '').join('\n');
     let h = 0;
     for (let i = 0; i < text.length; i++) h = (h * 31 + text.charCodeAt(i)) | 0;
+    var done = finished();
+    var end = done.length ? done[done.length - 1].innerText : '';
     return JSON.stringify({
       ready: !!c && document.readyState === 'complete',
       left: c ? squash(textOf(c)).length : 0,
       send: !!b && !b.disabled,
-      busy: bNow,
-      n: rs.length,
-      sig: text.length + ':' + h,
-      eof: EOF_RE.test(text),
+      busy: bNow && !end,
+      n: end ? 1 : rs.length,
+      sig: end ? 'end:' + end.length : text.length + ':' + h,
+      eof: !!end || EOF_RE.test(text),
       more: !!moreButton(),
       old: allReplies().length
     });
@@ -205,12 +222,12 @@
   function submit() {
     const b = sendButton();
     if (b && !b.disabled) {
-      allReplies().forEach(e => e.setAttribute('data-tarx-old', ''));
+      markOld();
       b.click(); setTimeout(scrollBottom, 100); return 'ok';
     }
     const c = composer();
     if (c && squash(textOf(c)).length > 0) {
-      allReplies().forEach(e => e.setAttribute('data-tarx-old', ''));
+      markOld();
       c.focus();
       c.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
       setTimeout(scrollBottom, 100); return 'ok';
