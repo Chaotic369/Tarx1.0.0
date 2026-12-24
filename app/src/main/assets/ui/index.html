@@ -712,6 +712,13 @@ html body #set :is(#_a#_b,.slist>:first-child){border-top-left-radius:22px!impor
 html body #set :is(#_a#_b,.slist>:last-child){border-bottom-left-radius:22px!important;border-bottom-right-radius:22px!important}
 html body #set :is(#_a#_b,#setq){background:var(--sf)!important}
 html body #set :is(#_a#_b,.accv,.cpb){background:var(--sf2)!important}
+/* ---------- nav live button: aligned with nav bar and synced with theme ---------- */
+#nvdock{display:flex;align-items:center;justify-content:center;gap:10px;left:14px;right:14px}
+#nvfab,html[data-theme=dark] #nvfab,html[data-theme=light] #nvfab{position:static;left:auto;top:auto;margin:0;flex:0 0 64px;width:64px;height:64px;align-self:center;border-radius:50%;display:grid;place-items:center;background:var(--sf);color:var(--ac);box-shadow:none!important}
+html[data-theme=light] #nvfab:not(.live){border:1px solid var(--line)!important}
+html[data-theme=dark] #nvfab:not(.live){border:0!important;background:var(--sf);color:var(--ac)}
+#nvfab svg.i{filter:none}
+#nvfab.live,html[data-theme=dark] #nvfab.live,html[data-theme=light] #nvfab.live{background:var(--bad)!important;color:#fff!important;border:0!important;box-shadow:none!important;animation:none}
 </style>
 </head><body>
 <div id="ph" data-tab="home">
