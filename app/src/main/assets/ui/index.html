@@ -1404,6 +1404,8 @@ html:not([data-theme=light]) body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#
 /* Self patch: put new UI overrides here, at the end, with !important and at least the selectors used in #premium */
 /* Position knobs: bigger --orb-down moves the home orb lower, bigger --nav-up lifts the bottom bar. */
 :root{--orb-down:36px;--nav-up:72px}
+/* caption: text only, no card behind it */
+html:not([data-theme=light]) body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph #hcap:not(:empty),html:not([data-theme=light]) body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph #lcap{background:none!important;border:0!important;box-shadow:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
 /* nav bar: full-width pill, mic docked inside it, accent pill behind the active icon */
 html:not([data-theme=light]) body #ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph#ph{
  --na:hsl(calc(212deg + var(--orbhue,0deg)) 89% 56%);
