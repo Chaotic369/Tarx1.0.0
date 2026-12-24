@@ -135,6 +135,15 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
     @Volatile private var ttsReady = false
 
     @Volatile private var llm: LlmInference? = null
+    private var llmKey = ""
+
+    /** Frees the model when Android is short of memory and nothing is using it. */
+    fun releaseModel() {
+        if (active) return
+        val old = llm ?: return
+        llm = null; llmKey = ""
+        CoroutineScope(Dispatchers.IO).launch { runCatching { old.close() } }
+    }
     @Volatile private var llmLoading = false
     private var llmInitJob: Job? = null
     private var turnJob: Job? = null
@@ -193,7 +202,6 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
         wantMic = false
         turnSeq++
         turnJob?.cancel(); turnJob = null
-        llmInitJob?.cancel(); llmInitJob = null
         mainHandler.removeCallbacksAndMessages(null)
         mainHandler.post {
             runCatching { recognizer?.stopListening(); recognizer?.destroy() }
@@ -204,10 +212,6 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
             ttsReady = false
             isSpeaking = false
             currentSpeakingText = ""
-        }
-        val oldLlm = llm; llm = null
-        if (oldLlm != null) {
-            CoroutineScope(Dispatchers.IO).launch { runCatching { oldLlm.close() } }
         }
         history.clear()
         localHistory.clear()
@@ -243,7 +247,7 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
     }
 
     private fun startLocalLlmInit(token: Int) {
-        if (llm != null || llmLoading) return
+        if (llmLoading) return
         llmLoading = true
         llmInitJob = live.scope.launch(Dispatchers.IO) {
             try {
@@ -252,17 +256,16 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
                     Log.w(TAG, "No local model.task found; fast-path + Gemini fallback active")
                     return@launch
                 }
+                val key = "${modelFile.absolutePath}:${modelFile.lastModified()}"
+                if (llm != null && key == llmKey) return@launch   // still loaded from last time
                 val opts = LlmInference.LlmInferenceOptions.builder()
                     .setModelPath(modelFile.absolutePath)
                     .setMaxTokens(768)
                     .build()
                 val created = LlmInference.createFromOptions(app, opts)
-                if (!active || token != sessionToken) {
-                    runCatching { created.close() }
-                    return@launch
-                }
                 llm?.let { runCatching { it.close() } }
                 llm = created
+                llmKey = key
                 Log.i(TAG, "Local LLM ready: ${modelFile.name} (${modelFile.absolutePath})")
             } catch (e: Throwable) {
                 Log.e(TAG, "Local LLM init failed: ${e.message}", e)
@@ -1335,19 +1338,11 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
             .trim()
         if (candidate.length < 3) return null
         if (com.tarx.app.executor.FileNames.isManager(norm) || com.tarx.app.executor.FileNames.isManager(candidate)) return null   // the file manager is Tarx's own sheet, never an app with a similar name
-        val pm = app.packageManager
-        val mainIntent = Intent(Intent.ACTION_MAIN, null).addCategory(Intent.CATEGORY_LAUNCHER)
-        val activities = runCatching { pm.queryIntentActivities(mainIntent, 0) }.getOrDefault(emptyList())
-        val exact = activities.firstOrNull { ri ->
-            val lbl = ri.loadLabel(pm).toString().lowercase(Locale.US).trim()
-            lbl == candidate || lbl.startsWith("$candidate ") || candidate == lbl.substringBefore(" ")
-        }
-        val match = exact ?: activities.firstOrNull { ri ->
-            val lbl = ri.loadLabel(pm).toString().lowercase(Locale.US).trim()
-            val first = lbl.substringBefore(" ")
-            candidate.length >= 4 && (isOneEditAway(candidate, lbl) || isOneEditAway(candidate, first))
-        } ?: return null
-        return match.activityInfo.packageName to match.loadLabel(pm).toString()
+        val apps = app.repo.installedApps().map { Triple(it.packageName, it.label, it.label.lowercase(Locale.US).trim()) }
+        val match = apps.firstOrNull { (_, _, l) -> l == candidate || l.startsWith("$candidate ") || candidate == l.substringBefore(" ") }
+            ?: apps.firstOrNull { (_, _, l) -> candidate.length >= 4 && (isOneEditAway(candidate, l) || isOneEditAway(candidate, l.substringBefore(" "))) }
+            ?: return null
+        return match.first to match.second
     }
 
     private suspend fun matchLocalIntent(norm: String): LocalIntent {

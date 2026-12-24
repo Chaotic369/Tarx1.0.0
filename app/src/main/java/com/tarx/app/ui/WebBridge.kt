@@ -376,7 +376,7 @@ class WebBridge(private val a: MainActivity) {
 
     private fun requestPerm(id: String) {
         fun sys(action: String, pkg: Boolean = false) = a.startActivity(Intent(action).apply { if (pkg) data = Uri.parse("package:${a.packageName}") })
-        fun rt(p: String) { if (has(p)) a.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${a.packageName}"))) else a.permLauncher.launch(p) }
+        fun rt(p: String) { if (has(p)) a.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${a.packageName}"))) else { a.askedPerm = p; a.permLauncher.launch(p) } }
         when (id) {
             "accessibility" -> sys(Settings.ACTION_ACCESSIBILITY_SETTINGS)
             "overlay" -> sys(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, true)

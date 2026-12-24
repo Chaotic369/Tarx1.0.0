@@ -213,6 +213,12 @@ object ScreenOcr {
             }
         }
 
+        /** For the hot cache: no overlay hiding and no retry. Null for a secure or blank screen. */
+        suspend fun quietShot(service: AccessibilityService): Bitmap? {
+            val shot = takeRaw(service).first ?: return null
+            return shot.takeUnless { SecureScreen.blocked(blank(service, it), it.getPixel(it.width / 2, it.height / 2)) }
+        }
+
         /** Null when no picture can be had, including a secure screen (F24), which is also noted in [VisionState]. */
         suspend fun screenshot(service: AccessibilityService): Bitmap? = com.tarx.app.assistant.Perf.span("shot.capture", "incl. overlay hide + settle") { screenshotRaw(service) }
 
@@ -223,8 +229,9 @@ object ScreenOcr {
             return try {
                 delay(45)
                 var (shot, code) = takeRaw(service)
-                if (shot == null && code == AccessibilityService.ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT) {
-                    delay(350)
+                var tries = 0   // the hot cache may have just taken one: wait out the system's minimum gap
+                while (shot == null && code == AccessibilityService.ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT && tries++ < 3) {
+                    delay(400)
                     val again = takeRaw(service); shot = again.first; code = again.second
                 }
                 val pkg = service.rootInActiveWindow?.packageName?.toString().orEmpty()

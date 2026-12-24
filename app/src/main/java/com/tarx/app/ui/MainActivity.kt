@@ -38,7 +38,14 @@ class MainActivity : ComponentActivity() {
     private var fetchPane: com.tarx.app.browser.AiPane? = null
     private var playerPane: com.tarx.app.browser.AiPane? = null
 
-    val permLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { bridge.emit("resume", JsonNull) }
+    var askedPerm: String? = null
+    val permLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        // Android shows no dialog once a permission is blocked, so open App info where it can be allowed.
+        val p = askedPerm
+        if (!ok && p != null && !shouldShowRequestPermissionRationale(p)) openAppInfo()
+        bridge.emit("resume", JsonNull)
+    }
+    private fun openAppInfo() = startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:$packageName")))
     val permsLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { bridge.emit("resume", JsonNull) }
     val ppnLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { u -> if (u != null) bridge.onPpn(u) }
     val exportLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { u -> if (u != null) bridge.onExport(u) }
@@ -179,6 +186,12 @@ class MainActivity : ComponentActivity() {
     override fun onResume() { super.onResume(); hideBars(); if (::bridge.isInitialized) bridge.emit("resume", JsonNull) }
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); handleIntent(intent) }
     private fun handleIntent(i: Intent?) { if (i?.getBooleanExtra("browser", false) == true) { i.removeExtra("browser"); window.decorView.post { workspace.set("full") } }; if (i?.getBooleanExtra("player", false) == true) { i.removeExtra("player"); window.decorView.post { workspace.openPlayer() } }; i?.getStringExtra("listen")?.let { src -> window.decorView.post { TarxApp.get(this).live.start(src) } } }
+    /** While Live is on, Tarx is left out of Recents, so swiping apps away cannot end it. */
+    override fun onStop() {
+        super.onStop()
+        val keep = TarxApp.get(this).live.active.value
+        runCatching { getSystemService(android.app.ActivityManager::class.java).appTasks.forEach { it.setExcludeFromRecents(keep) } }
+    }
     override fun onPause() { ai.flush(); secondPane?.flush(); fetchPane?.flush(); playerPane?.flush(); super.onPause() }
-    override fun onDestroy() { if (::web.isInitialized) { com.tarx.app.browser.TarxPlayer.stop(); ai.destroy(); secondPane?.destroy(); fetchPane?.destroy(); playerPane?.destroy(); if (com.tarx.app.browser.BrowserVoice.space === workspace) com.tarx.app.browser.BrowserVoice.space = null; web.removeJavascriptInterface("TarxNative"); web.destroy() }; super.onDestroy() }
+    override fun onDestroy() { if (::web.isInitialized) { com.tarx.app.browser.TarxPlayer.activityGone(); ai.destroy(); secondPane?.destroy(); fetchPane?.destroy(); playerPane?.destroy(); if (com.tarx.app.browser.BrowserVoice.space === workspace) com.tarx.app.browser.BrowserVoice.space = null; web.removeJavascriptInterface("TarxNative"); web.destroy() }; super.onDestroy() }
 }

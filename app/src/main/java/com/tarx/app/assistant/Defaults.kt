@@ -10,7 +10,12 @@ object Defaults {
 
     private fun prefs(c: Context) = c.getSharedPreferences("song_player", Context.MODE_PRIVATE)
     /** Also picks up the choice saved by older versions (same file and key). */
-    fun music(c: Context): String? = prefs(c).getString("p", null)?.takeIf { it in DefaultsTalk.NAMES }
+    fun music(c: Context): String? {
+        val p = prefs(c)
+        // Once: move everyone to "Tarx direct" (plays inside Tarx). Saying or choosing another player afterwards still sticks.
+        if (!p.getBoolean("direct_default", false)) p.edit().putString("p", "internal").putBoolean("direct_default", true).apply()
+        return p.getString("p", null)?.takeIf { it in DefaultsTalk.NAMES } ?: "internal"
+    }
 
     fun setMusic(c: Context, app: String) {
         if (app in DefaultsTalk.NAMES) prefs(c).edit().putString("p", app).apply()

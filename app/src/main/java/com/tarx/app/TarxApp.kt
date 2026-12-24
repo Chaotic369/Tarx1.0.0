@@ -80,6 +80,11 @@ class TarxApp : Application() {
             runCatching { com.tarx.app.executor.ScreenOcr.warm() }
         }   // everything the first command would otherwise build, built now, off the main thread
     }
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        @Suppress("DEPRECATION")
+        if (level == TRIM_MEMORY_RUNNING_CRITICAL || level >= TRIM_MEMORY_COMPLETE) runCatching { live.local.releaseModel() }
+    }
     private var lastNight = 0
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)

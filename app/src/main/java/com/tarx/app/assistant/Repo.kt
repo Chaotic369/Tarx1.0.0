@@ -25,7 +25,11 @@ class Repo(private val ctx: Context, private val dao: TarxDao) {
     /** Every launchable app from PackageManager. Play flavor sees these via <queries>; personal flavor via QUERY_ALL_PACKAGES. */
     @Volatile private var appCache: List<InstalledApp>? = null
     private val pkgReceiver = object : android.content.BroadcastReceiver() {
-        override fun onReceive(c: Context?, i: Intent?) { appCache = null }   // an app was installed, removed or changed: rebuild on next use
+        override fun onReceive(c: Context?, i: Intent?) {   // an app was installed, removed or changed: rebuild now, so the next command finds it warm
+            appCache = null
+            InstantControls.dropShortcuts()
+            Thread { runCatching { InstantControls.warmApps(ctx) } }.start()
+        }
     }
     init {
         runCatching {

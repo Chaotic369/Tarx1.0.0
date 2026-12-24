@@ -150,8 +150,12 @@ interface Lexicon {
     fun app(key: String, verb: Boolean): AppDef?
     /** Another app name or control word starts with [key] and is longer. */
     fun longer(key: String): Boolean
+    /** Never hold an app open back for more words. */
+    val noWait: Boolean get() = false
     fun screenTarget(query: String): InstantStep.Tap? = null
     fun longerScreen(query: String): Boolean = false
+    /** The whole utterance is the name of something on screen. */
+    fun bareScreenTarget(query: String): InstantStep.Tap? = null
 }
 
 
@@ -240,10 +244,15 @@ class InstantGrammar(private val lexicon: () -> Lexicon) : Grammar<InstantStep> 
                     val app = lex.app(key, false) ?: continue
                     var end = i + len
                     while (end < n && words[end] in OPEN_TAIL) end++
-                    return Look.Found(InstantStep.Open(app), i, end, open = end == n)
+                    return Look.Found(InstantStep.Open(app), i, end, open = end == n && !lex.noWait)
                 }
             }
             i++
+        }
+        // Nothing else matched and speech has ended: a bare on-screen name ("subscribe") taps it.
+        if (flushed) {
+            val rest = words.dropWhile { it in SKIP }
+            if (rest.size in 1..4) lex.bareScreenTarget(rest.joinToString(" "))?.let { return Look.Found(it, 0, n) }
         }
         return Look.Wait
     }

@@ -211,6 +211,9 @@ return d&&d.video_id===id&&P.getPlayerState()===1&&P.getCurrentTime()>0.05?'play
         return said
     }
 
+    /** The app window closed: the background player keeps going, only a song in the window's own pane ends. */
+    fun activityGone() { if (ghost == null) stop() }
+
     /** Ends playback and the notification. Safe from any thread. */
     fun stop() {
         if (!active) return

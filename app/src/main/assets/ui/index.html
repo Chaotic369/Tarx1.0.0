@@ -1932,7 +1932,7 @@ try{native('liveChat').then(v=>{S.lchat=v||[];renderChat()}).catch(()=>{})}catch
     +'<div class="npb" id="npb"><button data-a="mPrev" aria-label="Previous">'+ic('prev')+'</button><button data-a="mPlay" id="npp" aria-label="Play or pause"></button><button data-a="mNext" aria-label="Next">'+ic('next')+'</button></div></div><div class="np-prog"><i id="nppg"></i></div></div>'
     +'<div class="npxw"><div class="npx"><div class="npv-head" data-a="mOpen"><div class="npv-artbox" id="npva"></div><div class="npv-meta"><div class="npv-tit" id="npvn"></div><div class="npv-art" id="npvs"></div></div><span class="npv-chev" aria-hidden="true">'+ic('chev')+'</span></div><div class="nsk" id="nsk"><div class="nsk-tr"><div class="nsk-fl" id="nskf"></div><span class="nsk-kb" id="nskk"></span></div></div><div class="npts"><span id="ntc">0:00</span><span id="ntd">0:00</span></div><div class="npr"><button data-a="mLoop" id="npl" aria-label="Repeat">'+ic('loop')+'</button><button class="npk" data-a="mPrev" aria-label="Previous">'+ic('prev')+'</button><button data-a="mPlay" id="npp2" aria-label="Play or pause"></button><button class="npk" data-a="mNext" aria-label="Next">'+ic('next')+'</button><button class="npxb" data-a="mClose" aria-label="Remove music card">'+ic('x')+'</button></div></div></div>';
   $('hcap').after(np);
-  let sk=false,skf=0,loopOn=false,lastLoop=0,dis='',curKey='',wProg=0;
+  let sk=false,skf=0,loopOn=(()=>{try{return localStorage.getItem('tarx.loop')==='1'}catch(e){return false}})(),lastLoop=0,dis='',curKey='',wProg=0;
   const skb=$('nsk'),skfEl=$('nskf'),skkEl=$('nskk'),nppgEl=$('nppg');
   function buildWave(){paintSk(wProg)}
   function paintSk(f){
@@ -1956,7 +1956,8 @@ try{native('liveChat').then(v=>{S.lchat=v||[];renderChat()}).catch(()=>{})}catch
     }
   };
   ACT.mClose=()=>{dis=curKey;media=null;np.classList.remove('open');upd()};
-  ACT.mLoop=()=>{loopOn=!loopOn;$('npl').classList.toggle('on',loopOn)};
+  ACT.mLoop=()=>{loopOn=!loopOn;try{localStorage.setItem('tarx.loop',loopOn?'1':'0')}catch(e){}$('npl').classList.toggle('on',loopOn)};
+  if(loopOn&&$('npl'))$('npl').classList.add('on');
 
   const hueOf=h=>{const n=parseInt(String(h).slice(1),16),r=(n>>16)/255,g=(n>>8&255)/255,b=(n&255)/255,mx=Math.max(r,g,b),mn=Math.min(r,g,b),d=mx-mn;if(!d)return 280;let u=mx===r?((g-b)/d)%6:mx===g?(b-r)/d+2:(r-g)/d+4;u*=60;return u<0?u+360:u};
   const still=matchMedia('(prefers-reduced-motion:reduce)').matches||!!(HAS&&TarxNative.powerSave&&TarxNative.powerSave());

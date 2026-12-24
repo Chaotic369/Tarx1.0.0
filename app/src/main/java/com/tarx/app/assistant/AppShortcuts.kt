@@ -38,7 +38,7 @@ object AppShortcuts {
         }
     }
 
-    private fun staticShortcuts(ctx: Context, pkg: String): List<Pair<String, String>> {
+    internal fun staticShortcuts(ctx: Context, pkg: String): List<Pair<String, String>> {
         val pm = ctx.packageManager
         val out = LinkedHashMap<String, String>()
         runCatching {
@@ -77,8 +77,28 @@ object AppShortcuts {
         return out.map { it.key to it.value }
     }
 
+    private const val LIVE = "live:"
+
+    /** Android gives these only to the default launcher or the default assistant; otherwise the list is empty. */
+    internal fun liveShortcuts(ctx: Context): List<HotShortcut> = runCatching {
+        val apps = ctx.getSystemService(android.content.pm.LauncherApps::class.java)
+        if (!apps.hasShortcutHostPermission()) error("not the default assistant")
+        val q = android.content.pm.LauncherApps.ShortcutQuery().setQueryFlags(
+            android.content.pm.LauncherApps.ShortcutQuery.FLAG_MATCH_DYNAMIC or android.content.pm.LauncherApps.ShortcutQuery.FLAG_MATCH_PINNED)
+        apps.getShortcuts(q, android.os.Process.myUserHandle()).orEmpty()
+            .filter { it.isEnabled && it.`package` != ctx.packageName }
+            .map { HotShortcut(it.`package`, it.shortLabel?.toString().orEmpty(), LIVE + it.`package` + "/" + it.id) }
+    }.getOrDefault(emptyList())
+
     fun launch(ctx: Context, value: String): Boolean = runCatching {
-        val i = Intent.parseUri(value.removePrefix(PREFIX), Intent.URI_INTENT_SCHEME)
+        val raw = value.removePrefix(PREFIX)
+        if (raw.startsWith(LIVE)) {
+            val pkg = raw.removePrefix(LIVE).substringBefore('/')
+            ctx.getSystemService(android.content.pm.LauncherApps::class.java)
+                .startShortcut(pkg, raw.substringAfter('/'), null, null, android.os.Process.myUserHandle())
+        }
+        val i = if (raw.startsWith(LIVE)) null else Intent.parseUri(raw, Intent.URI_INTENT_SCHEME)
+        if (i == null) return@runCatching true   // already started above
         i.selector = null
         val grants = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
             Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION

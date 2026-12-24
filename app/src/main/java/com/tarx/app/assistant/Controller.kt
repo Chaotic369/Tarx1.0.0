@@ -257,7 +257,7 @@ class Controller(private val ctx: Context, private val repo: Repo, private val s
     }
     private fun mark(i: Int, c: Char) = set { s -> s.copy(log = s.log.mapIndexed { j, l -> if (j == i) l.copy(state = c) else l }) }
 
-    fun stop() { runJob?.cancel(); speech.stop(); set { it.copy(listening = false, thinking = false) }; onStatus?.invoke(null) }
+    fun stop() { com.tarx.app.StandbyService.start(ctx); runJob?.cancel(); speech.stop(); set { it.copy(listening = false, thinking = false) }; onStatus?.invoke(null) }
 
     private suspend fun call(a: ContactAlias) {
         val perm = ctx.checkSelfPermission(android.Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED

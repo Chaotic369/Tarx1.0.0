@@ -605,12 +605,8 @@ object WindowOps {
             return AppMatch(q, labelForPackage(ctx, q))
         }
 
-        val mainIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        val apps = pm.queryIntentActivities(mainIntent, 0).mapNotNull { ri ->
-            val pkg = ri.activityInfo?.packageName ?: return@mapNotNull null
-            val lbl = ri.loadLabel(pm)?.toString()?.trim().orEmpty()
-            if (lbl.isBlank()) null else AppMatch(pkg, lbl)
-        }.distinctBy { it.pkg }
+        val apps = com.tarx.app.TarxApp.get(ctx).repo.installedApps()
+            .mapNotNull { a -> a.label.trim().takeIf { it.isNotEmpty() }?.let { AppMatch(a.packageName, it) } }
 
         apps.firstOrNull { it.label.equals(q, true) }?.let { return it }
         apps.firstOrNull { it.label.lowercase().startsWith(q) }?.let { return it }

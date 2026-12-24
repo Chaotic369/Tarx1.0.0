@@ -21,7 +21,7 @@ class StandbyService : Service() {
             .createNotificationChannel(NotificationChannel("standby", "Standby", NotificationManager.IMPORTANCE_MIN))
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val n = Notification.Builder(this, "standby").setSmallIcon(R.drawable.ic_launcher)
-            .setContentTitle("Tarx is asleep").setContentText("Tap to open.").setContentIntent(open).setOngoing(true).build()
+            .setContentTitle("Tarx is ready").setContentText("Running in the background. Tap to open.").setContentIntent(open).setOngoing(true).build()
         runCatching {
             if (Build.VERSION.SDK_INT >= 34) startForeground(43, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
             else startForeground(43, n)

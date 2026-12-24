@@ -21,7 +21,7 @@ object SongPlay {
     @Volatile private var askedPlayer: String? = null
 
     /** "Tarx direct": audio from the background player only, no other app is opened. */
-    fun direct(ctx: Context) = Defaults.music(ctx) == "internal"
+    fun direct(ctx: Context) = android.provider.Settings.canDrawOverlays(ctx)
     fun player(ctx: Context) = Defaults.music(ctx) ?: "ask"
     fun setPlayer(ctx: Context, p: String) = Defaults.setMusic(ctx, p)
     /** The app named in the latest "play" sentence, if any. */

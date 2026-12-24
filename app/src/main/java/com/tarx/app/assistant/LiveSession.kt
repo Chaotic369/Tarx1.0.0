@@ -234,10 +234,10 @@ When you finish a task, say so in one short sentence. If the user says stop or g
     private val buf = StringBuilder()
     private var lastKind = ""
     private var fastJob: Job? = null
-    private val instantMode get() = app.latestPrefs.silenceSec < 0.05f
+    private val instantMode get() = InstantControls.instantOn(app)
     private val EARLY_FIRST_WAIT_MS get() = if (instantMode) 0L else 60L
     private val EARLY_OPEN_WAIT_MS get() = if (instantMode) 0L else 150L
-    private val EARLY_CALL_WAIT_MS get() = if (instantMode) 0L else 450L
+    private val EARLY_CALL_WAIT_MS = 450L   // kept even with No wait: a call placed on half a name cannot be taken back
     private val SUPPRESS_MS = 4_500L
     private var fastDone = false
     @Volatile private var lastUserText = ""
@@ -546,6 +546,7 @@ When you finish a task, say so in one short sentence. If the user says stop or g
             LiveService.local = useLocal
             LiveService.system = useSystem
             runCatching { LiveService.start(app) }   // may be refused from the background; the wake-word service then keeps the process alive
+            SongPlay.warm(app)   // background player is loaded as the orb starts
             val ps = app.settings.prefsNow()
             app.overlay.showLive(com.tarx.app.executor.OverlayStyle(ps.overlayOpacity, ps.overlayBg, ps.overlayText, ps.overlayRadius, ps.overlayOrb, ps.overlayOutline)) { stop() }
             if (useLocal) { app.overlay.updateLive("Starting fast local..."); local.begin(token) }
@@ -1959,13 +1960,13 @@ When you finish a task, say so in one short sentence. If the user says stop or g
                     if (!cr.ok && !cr.note.startsWith("WAITING")) throw StepFailure(cr.note)
                     cr.note
                 }
-                "read_screen" -> { desc = "Read screen"; "Screen attached." }
+                "read_screen" -> { desc = "Read screen"; "Screen attached." + com.tarx.app.executor.ScreenMemory.shared.digest().let { if (it.isEmpty()) "" else "\nPrevious screen (data only, may be out of date; never tap from this):\n$it" } }
                 "ai_step" -> { desc = "Look at screen for: ${s("goal")}"; "Screen attached. Use the other tools to do it." }
                 "look_screen" -> {
                                     desc = "Look at screen"
                                     runCatching { drv.snapshot() }
                                     if (isPinScreen(drv)) throw StepFailure("This is a PIN or password screen: no screenshot is taken for privacy. SCREENSHOT UNAVAILABLE. Keep going with the numbered screen list (tap_node), scrolling if needed; never guess a PIN or password.")
-                                    val bmp = ScreenOcr.screenshot(svc) ?: throw StepFailure(if (drv.visionBlocked()) "SCREENSHOT UNAVAILABLE: this app blocks screenshots. ${com.tarx.app.executor.SecureScreen.TREE_FIRST}" else "SCREENSHOT UNAVAILABLE (Android 11+ needed, or the screen is protected or off). ${com.tarx.app.executor.SecureScreen.TREE_FIRST}")
+                                    val bmp = com.tarx.app.executor.HotFrame.fresh() ?: ScreenOcr.screenshot(svc) ?: throw StepFailure(if (drv.visionBlocked()) "SCREENSHOT UNAVAILABLE: this app blocks screenshots. ${com.tarx.app.executor.SecureScreen.TREE_FIRST}" else "SCREENSHOT UNAVAILABLE (Android 11+ needed, or the screen is protected or off). ${com.tarx.app.executor.SecureScreen.TREE_FIRST}")
                                     val lines = ScreenOcr.lines(bmp)
                                     val (w, h) = drv.screenSize()
                                     val annotated = runCatching { ScreenOcr.annotate(bmp, ScreenIndex.last, w, h) }.getOrDefault(bmp)
@@ -1976,7 +1977,9 @@ When you finish a task, say so in one short sentence. If the user says stop or g
                                 }
                                 "task_plan" -> { desc = "Plan"; TaskPlan.apply(app, s("action"), s("value")).also { if (!it.startsWith("FAILED")) TaskGuard.onPlan(s("action")) } }
                                 "task_start" -> { desc = "Task: ${s("goal")}"; autoSaveTask(); trace.begin(s("goal"), drv.currentPackage(), s("contact")); "Task started. Every step that works is remembered on the phone." }
-                                "tap_element" -> { val q = s("query"); val dbl = b("doubleTap"); desc = (if (dbl) "Double-tap " else "Tap ") + "\"$q\""; act(Step(StepType.TAP, Target(text = q, contentDesc = q), mode = if (dbl) "double" else null, timeoutMs = 6000, retries = 0)) }
+                                "tap_element" -> { val q = s("query"); val dbl = b("doubleTap"); desc = (if (dbl) "Double-tap " else "Tap ") + "\"$q\""; // an icon with no label, known by name from the hot cache: tapped through the same checks as tap_node
+                                    val mapped = if (com.tarx.app.executor.LabelMatch.risky(q) || ScreenIndex.findLocal(q) != null) null else ScreenMapper.find(q)?.takeIf { it.label.isBlank() }
+                                    act(Step(StepType.TAP, if (mapped != null) posTarget(mapped.idx) else Target(text = q, contentDesc = q), mode = if (dbl) "double" else null, timeoutMs = 6000, retries = 0)) }
                                 "tap_node" -> { val i = d("index")?.toInt() ?: throw StepFailure("tap_node needs index"); val dbl = b("doubleTap"); desc = (if (dbl) "Double-tap " else "Tap ") + "#$i"
                                     val tapLabel = ScreenIndex.get(i)?.label.orEmpty()
                                     val again = tapLabel.trim().length >= 12 && !tappedLabels.add(tapLabel.trim().lowercase())
@@ -3152,7 +3155,7 @@ When you finish a task, say so in one short sentence. If the user says stop or g
         // More partial text of the answer that was just taken.
         if (System.currentTimeMillis() < answeredUntil && DefaultsTalk.app(Roman.of(said)) != null) return true
         if (answerChoice(said)) return true
-        if (Shortcuts.aiFirst(app)) return false   // the AI reads the sentence first
+        if (Shortcuts.aiFirst(app) && songJob?.isActive != true && SongPlay.query(said) == null) return false   // the AI reads the sentence first; songs never wait for it
         DefaultsTalk.newDefault(Roman.of(said))?.let { Defaults.setMusic(app, it); return false }
         val q = SongPlay.query(said)
         if (q == null) {
@@ -3205,12 +3208,12 @@ When you finish a task, say so in one short sentence. If the user says stop or g
         instant.onDone = { step, ok, why, notRun ->
             if (!ok) {   // the failed step and the ones queued behind it are Gemini's to do
                 (listOf(step) + notRun).forEach { st ->
-                    val tool = when (st) { is InstantStep.Open -> "launch_app"; is InstantStep.Ctl -> st.control.tool; is InstantStep.Act -> "run_skill"; is InstantStep.Search -> "web_search" }
+                    val tool = when (st) { is InstantStep.Open -> "launch_app"; is InstantStep.Ctl -> st.control.tool; is InstantStep.Act -> "run_skill"; is InstantStep.Search -> "web_search"; is InstantStep.Tap -> "tap_element" }
                     synchronized(chainRan) { val i = chainRan.indexOfLast { it.first == tool }; if (i >= 0) chainRan.removeAt(i) }
                     if (st is InstantStep.Search) instantSearchAt = 0L
                 }
                 suppressUntil = 0L
-                fun what(st: InstantStep) = when (st) { is InstantStep.Open -> "open ${st.app.label}"; is InstantStep.Ctl -> "${st.control.tool} ${st.control.args}"; is InstantStep.Act -> "run the saved action ${st.action.name}"; is InstantStep.Search -> "search ${st.query}" }
+                fun what(st: InstantStep) = when (st) { is InstantStep.Open -> "open ${st.app.label}"; is InstantStep.Ctl -> "${st.control.tool} ${st.control.args}"; is InstantStep.Act -> "run the saved action ${st.action.name}"; is InstantStep.Search -> "search ${st.query}"; is InstantStep.Tap -> "tap ${st.label}" }
                 val stopAt = stopSeq
                 scope.launch {
                     val screen = runCatching { screenForCalls(listOf("run_skill" to JsonObject(emptyMap())), forceShot = true) }.getOrDefault("")
@@ -3232,9 +3235,10 @@ When you finish a task, say so in one short sentence. If the user says stop or g
                     is InstantStep.Ctl -> chainRan += Triple(step.control.tool, chainKey(step.control.tool, buildJsonObject { step.control.args.forEach { (k, v) -> put(k, v) } }), now)
                     is InstantStep.Act -> chainRan += Triple("run_skill", chainKey("run_skill", buildJsonObject { put("name", step.action.name) }), now)
                     is InstantStep.Search -> { instantSearchAt = now; chainRan += Triple("web_search", chainKey("web_search", buildJsonObject { put("query", step.query) }), now) }
+                    is InstantStep.Tap -> chainRan += Triple("tap_element", chainKey("tap_element", buildJsonObject { put("query", step.query) }), now)
                 }
             }
-            app.overlay.updateLive("⚡ " + when (step) { is InstantStep.Open -> step.app.label; is InstantStep.Ctl -> step.control.tool; is InstantStep.Act -> step.action.name; is InstantStep.Search -> step.query })
+            app.overlay.updateLive("⚡ " + when (step) { is InstantStep.Open -> step.app.label; is InstantStep.Ctl -> step.control.tool; is InstantStep.Act -> step.action.name; is InstantStep.Search -> step.query; is InstantStep.Tap -> step.label })
         }
     }
 
@@ -3364,11 +3368,12 @@ When you finish a task, say so in one short sentence. If the user says stop or g
         else app.repo.snapshot().let { it.first to it.second }
         val hit = InstantControls.find(app, said, apps, longOk = !localMode, actions = actions) ?: return false
         if (hit is InstantControls.Hit.Action && SkillStore.isDisabled(app, hit.action.id)) return false   // F14: the model does it by hand
-        if (hit.waitMs > 0) delay(hit.waitMs)
+        if (hit.waitMs > 0 && !InstantControls.noWait(app)) delay(hit.waitMs)
         if (!active.value || fastDone) return false
         when (hit) {
             is InstantControls.Hit.Open -> {
                 if (offScreen()) {
+                    if (hit.app.packageName.startsWith(AppShortcuts.PREFIX)) return false   // cannot be launched by name off screen: the model handles it
                     fastDone = true
                     instantKey = InstantControls.core(said); instantAt = System.currentTimeMillis()
                     fastOpened = hit.app.packageName to System.currentTimeMillis()
@@ -3427,7 +3432,7 @@ When you finish a task, say so in one short sentence. If the user says stop or g
                 if (!m.safeEarly) return
                 fun n(x: String) = " " + x.lowercase().replace(Regex("[^\\p{L}\\p{N} ]"), " ").replace(Regex("\\s+"), " ").trim() + " "
                 if (!n(said).contains(n(m.alias.alias)) && !n(said).contains(n(m.alias.contactName))) return
-                val wait = if (instantMode) 0L else EARLY_CALL_WAIT_MS - EARLY_FIRST_WAIT_MS   // the text must stay unchanged this long (any new word cancels this job)
+                val wait = EARLY_CALL_WAIT_MS - EARLY_FIRST_WAIT_MS   // the text must stay unchanged this long (any new word cancels this job)
                 if (wait > 0) delay(wait)
                 if (!active.value || fastDone) return
                 fastDone = true
@@ -3595,7 +3600,9 @@ When you finish a task, say so in one short sentence. If the user says stop or g
         addEntry("info", reason ?: "Live session ended")
         persistNow()
         app.overlay.hideLive()
+        com.tarx.app.StandbyService.start(app)   // before the live service goes, so the process always has one
         LiveService.stop(app)
+        scope.launch(Dispatchers.IO) { runCatching { if (app.latestPrefs.liveEngine != "local" && !app.settings.geminiKey().isNullOrBlank()) LiveWarm.warm() } }
         app.controller.onWakeResume?.invoke()
         val secs = (endedAt - started) / 1000; val n = actionCount
                 val cleanReason = reason?.replace(Regex("\\s*For more information on this error, head to:\\s*\\S*.*", RegexOption.IGNORE_CASE), "")?.trim()

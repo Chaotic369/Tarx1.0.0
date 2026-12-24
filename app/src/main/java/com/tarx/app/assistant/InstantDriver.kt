@@ -1,6 +1,9 @@
 package com.tarx.app.assistant
 
 import com.tarx.app.TarxApp
+import com.tarx.app.executor.HotFrame
+import com.tarx.app.executor.LiveTap
+import com.tarx.app.executor.ScreenIndex
 import com.tarx.app.executor.TarxAccessibilityService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -91,17 +94,29 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
         is InstantStep.Act -> tool("run_skill", buildJsonObject { put("name", s.action.name) })
                 is InstantStep.Tap -> {
                     if (live.isOffScreen()) {
-                        tool("tap_node", buildJsonObject { put("index", s.nodeIdx) })
+                        if (s.nodeIdx < 0) tool("tap_element", buildJsonObject { put("query", s.query) })
+                        else tool("tap_node", buildJsonObject { put("index", s.nodeIdx) })
                     } else {
                         val svc = TarxAccessibilityService.instance
-                        if (svc != null && svc.tapHotPoint(s.cx, s.cy)) true
-                        else tool("tap_node", buildJsonObject { put("index", s.nodeIdx) })
+                        if (svc == null) tool("tap_element", buildJsonObject { put("query", s.query) })
+                        else {
+                            // The step may have waited in the queue: look the element up again, never reuse old coordinates or numbers.
+                            // Cache first, then a one-element lookup, then the slower full read and screenshot.
+                            var hit = ScreenIndex.findLocal(s.query) ?: ScreenMapper.find(s.query)
+                            var ok = hit == null && LiveTap.click(svc, s.query)
+                            if (!ok) {
+                                if (hit == null) { svc.refreshNow(); hit = ScreenIndex.findLocal(s.query) ?: ScreenMapper.find(s.query) }
+                                if (hit == null) { HotFrame.capture(svc); hit = ScreenIndex.findLocal(s.query) }
+                                ok = hit != null && svc.tapHotPoint(hit!!.cx, hit!!.cy)
+                            }
+                            ok.also { if (!it) why = "\"${s.label}\" is no longer clearly on screen." }
+                        }
                     }
                 }
                 is InstantStep.Search -> {
             val front = contextPkg()
             // "play X" goes to the app named, else the saved default (asked once). The open app does not decide.
-            val pd = Defaults.music(app) ?: "youtube"
+            val pd = Defaults.music(app)?.takeIf { it != "internal" } ?: "youtube"
             val named = s.target?.takeIf { it in DefaultsTalk.NAMES && it != "youtube" }
             val route = SearchRoute.resolve(s.query, s.target, front, s.play, pd)
             if (s.play && (s.target == null || s.target == "youtube" || s.target == "browser" || named != null) && !live.isOffScreen()) {

@@ -171,6 +171,19 @@ class GeminiClient(private val settings: SettingsRepo) {
         return o.getValue("embeddings").jsonArray.map { e -> e.jsonObject.getValue("values").jsonArray.map { it.jsonPrimitive.float }.toFloatArray() }
     }
 
+    /** One screen (element list, plus a picture when there is one) in, JSON text out. */
+    suspend fun mapScreen(model: String, system: String, screen: String, jpegB64: String?): String {
+        val body = buildJsonObject {
+            putJsonObject("systemInstruction") { putJsonArray("parts") { addJsonObject { put("text", system) } } }
+            putJsonArray("contents") { addJsonObject { put("role", "user"); putJsonArray("parts") {
+                if (jpegB64 != null) addJsonObject { putJsonObject("inlineData") { put("mimeType", "image/jpeg"); put("data", jpegB64) } }
+                addJsonObject { put("text", screen) }
+            } } }
+            putJsonObject("generationConfig") { put("responseMimeType", "application/json") }
+        }
+        return extractText(call(Request.Builder().url("$base/models/$model:generateContent").post(body.toString().toRequestBody(json)), key()))
+    }
+
     /** Answers [question] from one PDF only, with page numbers. */
     suspend fun askPdf(pdf: ByteArray, question: String): String {
         val body = buildJsonObject {

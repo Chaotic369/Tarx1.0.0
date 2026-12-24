@@ -557,6 +557,11 @@ object InstantControls {
     fun find(ctx: Context, said: String, apps: List<AppDef>, longOk: Boolean = false, actions: List<ActionDef> = emptyList()): Hit? {
         val (openApps, rules) = load(ctx)
         val c = core(Phonetics.fixWords(said))
+        if (c == "screen mapping on" || c == "screen mapping off") {
+            val v = c.endsWith(" on"); ScreenMapper.set(ctx, v)
+            val say = if (v) "Screen mapping on." else "Screen mapping off."
+            return Hit.Ctl(LocalIntent.Control("system_action", mapOf("key" to "say", "value" to say), say), 0L)
+        }
                 AppVoice.handle(ctx, said)?.let { v -> return Hit.Ctl(LocalIntent.Control("system_action", mapOf("key" to "say", "value" to v.say), v.say), v.delayMs) }
         if (c.isEmpty()) return null
         // "open file manager" is Tarx's own sheet. This runs before any app lookup, so an installed app called Files or File Manager can never be launched instead.
@@ -602,6 +607,7 @@ object InstantControls {
                     val longer = (apps + inst).any { val o = squash(norm(it.label)); o != k && o.startsWith(k) }
                     return Hit.Open(instHit, if (longer) LONGER_WAIT_MS else 0L)
                 }
+                shortcutApp(bare)?.let { return Hit.Open(it, 0L) }   // only after every app name has missed
             }
         }
         val disabledPhrases = rules.filter { !it.on }.flatMap { r -> (r.say.split(',') + r.name).map { core(it) } }.toSet()
@@ -619,7 +625,7 @@ object InstantControls {
     fun chain(ctx: Context): Boolean = prefs(ctx).getBoolean("chain", false)
 
     /** System speech only: remove every wait (silence windows, hold timers, loop pauses). Kept in its own file so "Reset controls" does not clear it. */
-    fun noWait(ctx: Context): Boolean = ctx.getSharedPreferences("tarx_speech", Context.MODE_PRIVATE).getBoolean("nowait", false)
+    fun noWait(ctx: Context): Boolean = ctx.getSharedPreferences("tarx_speech", Context.MODE_PRIVATE).getBoolean("nowait", true)
     fun setNoWait(ctx: Context, v: Boolean) { ctx.getSharedPreferences("tarx_speech", Context.MODE_PRIVATE).edit().putBoolean("nowait", v).apply() }
 
     private val APP_VERBS = setOf("open", "launch", "start")
@@ -633,8 +639,62 @@ object InstantControls {
 
     /** Fills the installed-app list ahead of the first command. */
     fun warmApps(ctx: Context) {
-        loadInstalled(ctx)?.let { installedCache = it; installedAt = System.currentTimeMillis() }
+        loadInstalled(ctx)?.let { installedCache = it; installedAt = System.currentTimeMillis(); warmShortcuts(ctx.applicationContext, it); warmLive(ctx.applicationContext) }
     }
+
+    @Volatile private var shortcuts: ShortcutIndex? = null
+    @Volatile private var shortcutApps: Set<String>? = null
+    private val indexer = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "tarx-shortcuts").apply { isDaemon = true } }
+
+    /** Parses every app's manifest shortcuts off the command path; redone when the app list changes or [dropShortcuts] is called. */
+    private fun warmShortcuts(ctx: Context, apps: List<AppDef>) {
+        val pkgs = apps.map { it.packageName }.toSet()
+        if (pkgs == shortcutApps) return
+        shortcutApps = pkgs
+        indexer.execute {
+            val all = pkgs.filter { it != ctx.packageName }.flatMap { p -> AppShortcuts.staticShortcuts(ctx, p).map { HotShortcut(p, it.first, it.second) } }
+            shortcuts = ShortcutIndex(all) { squash(norm(it)) }
+            // every app's openable screens, so "open <screen>" works from anywhere
+            everyScreen = ShortcutIndex(pkgs.filter { it != ctx.packageName }.flatMap { screensOf(ctx, it) }) { squash(norm(it)) }
+        }
+    }
+
+    @Volatile private var everyScreen: ShortcutIndex? = null
+    @Volatile private var made: ShortcutIndex? = null
+
+    /** Shortcuts apps create while running (chats, pinned items). Re-read with the app list. */
+    private fun warmLive(ctx: Context) {
+        indexer.execute { made = ShortcutIndex(AppShortcuts.liveShortcuts(ctx)) { squash(norm(it)) } }
+    }
+
+    private fun screensOf(c: Context, pkg: String): List<HotShortcut> = runCatching {
+        val appName = c.packageManager.getApplicationInfo(pkg, 0).loadLabel(c.packageManager).toString()
+        AppCatalog.intents(c, pkg).mapNotNull { e ->
+            val o = e.jsonObject
+            fun v(k: String) = o[k]?.jsonPrimitive?.content.orEmpty()
+            val label = v("label")
+            if (v("kind") != "screen" || label.equals(appName, true) || label.endsWith("Activity")) null
+            else HotShortcut(pkg, label, v("value").removePrefix(AppShortcuts.PREFIX))
+        }
+    }.getOrDefault(emptyList())
+
+    fun dropShortcuts() { shortcutApps = null; screensPkg = "" }
+
+    @Volatile private var screens: ShortcutIndex? = null
+    @Volatile private var screensPkg = ""
+
+    /** The front app's own named screens (exported activities), so "open <screen>" works while that app is up. */
+    fun warmScreens(ctx: Context, pkg: String) {
+        if (pkg == screensPkg || pkg.isBlank() || pkg == "?") return
+        screensPkg = pkg; screens = null
+        val c = ctx.applicationContext
+        indexer.execute {
+            val found = screensOf(c, pkg)
+            if (pkg == screensPkg) screens = ShortcutIndex(found) { squash(norm(it)) }
+        }
+    }
+
+    private fun shortcutApp(spoken: String): AppDef? = (shortcuts?.find(spoken) ?: made?.find(spoken) ?: screens?.find(spoken) ?: everyScreen?.find(spoken))?.let { reach[AppShortcuts.PREFIX + it.uri] = it; AppDef(AppShortcuts.PREFIX + it.uri, it.label) }
 
     private fun installed(ctx: Context): List<AppDef> {
         val c = installedCache
@@ -772,23 +832,39 @@ object InstantControls {
             if (!openApps) return null
             saved.firstOrNull { squash(norm(it.label)) == key }?.let { return it }
             if (!verb) return null
-            return inst.firstOrNull { squash(norm(it.label)) == key }
+            return inst.firstOrNull { squash(norm(it.label)) == key } ?: shortcutApp(key)
         }
-        override fun longer(key: String): Boolean =
-                    (saved + inst).any { val o = squash(norm(it.label)); o != key && o.startsWith(key) } ||
-                        phrases.any { val o = it.first.joinToString(""); o != key && o.startsWith(key) }
+        override val noWait: Boolean = InstantControls.noWait(ctx)
+        override fun longer(key: String): Boolean = !noWait &&
+                    ((saved + inst).any { val o = squash(norm(it.label)); o != key && o.startsWith(key) } ||
+                        phrases.any { val o = it.first.joinToString(""); o != key && o.startsWith(key) })
                 private val payGuardWords = setOf("pay", "payment", "upi", "transfer", "checkout", "buy")
                 override fun screenTarget(query: String): InstantStep.Tap? {
                     val q = norm(query)
                     if (q.length < 2) return null
                     val autoPin = (ctx.applicationContext as? TarxApp)?.let { it.settings.autoPinPayNow || it.latestPrefs.autoPinPay } == true
                     if (!autoPin && q.split(' ').any { it in payGuardWords }) return null
-                    val hit = com.tarx.app.executor.ScreenIndex.findLocal(q) ?: return null
+                    val hit = com.tarx.app.executor.ScreenIndex.findLocal(q) ?: ScreenMapper.find(q)
+                    if (hit == null) {
+                        // Just switched screens and the new one is not read yet: a name this app showed before is tried at once.
+                        val idx = com.tarx.app.executor.ScreenIndex
+                        val front = if (idx.stamp.moved(idx.snapshot.mark)) SearchRoute.frontPackage() else null
+                        return if (front != null && com.tarx.app.executor.ScreenMemory.shared.knows(front, q)) InstantStep.Tap(q, -1, 0, 0, q) else null
+                    }
                     return InstantStep.Tap(q, hit.idx, hit.cx, hit.cy, hit.label)
+                }
+                override fun bareScreenTarget(query: String): InstantStep.Tap? {
+                    var hit = screenTarget(query) ?: return null
+                    ScreenMapper.find(query)?.let { if (it.idx == hit.nodeIdx && !com.tarx.app.executor.LabelMatch.risky(it.label)) hit = hit.copy(label = query) }
+                    // the whole label, and never something that pays, sends or deletes: those need "tap"
+                    if (!com.tarx.app.executor.LabelMatch.same(hit.label, query)) return null
+                    return hit.takeUnless { com.tarx.app.executor.LabelMatch.risky(it.label) }
                 }
                 override fun longerScreen(query: String): Boolean {
                     val q = com.tarx.app.executor.ScreenIndex.normalizeKey(query)
-                    if (q.isEmpty()) return false
+                    if (q.isEmpty() || noWait) return false
+                    if (ScreenMapper.longer(q)) return true
+                    if (com.tarx.app.executor.ScreenIndex.ocrNow().any { com.tarx.app.executor.LabelMatch.key(it.text).startsWith("$q ") }) return true
                     return com.tarx.app.executor.ScreenIndex.snapshot.nodes.any { n ->
                         (n.clickable || n.editable) &&
                             com.tarx.app.executor.ScreenIndex.normalizeKey(n.label).startsWith("$q ")
@@ -801,7 +877,7 @@ object InstantControls {
 
     /** The words the instant stream knows, rebuilt only when the control words, saved apps, saved actions or installed apps changed. */
     fun lexicon(ctx: Context, apps: List<AppDef>, actions: List<ActionDef>): Lexicon {
-        val key = listOf<Any>(load(ctx).second, apps, actions, installedAt)
+        val key = listOf<Any>(load(ctx).second, apps, actions, installedAt to noWait(ctx))
         val k = lexKey
         if (k != null && k[0] === key[0] && k[1] === key[1] && k[2] === key[2] && k[3] == key[3]) lexVal?.let { return it }
         val l = AndroidLexicon(ctx, apps, actions)
@@ -821,8 +897,51 @@ object InstantControls {
     }
 
     /** Straight to startActivity: no tool lock, no screen read, no verification. */
+    private val reach = java.util.concurrent.ConcurrentHashMap<String, HotShortcut>()
+    private val fallbackScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main)
+    @Volatile private var fallback: kotlinx.coroutines.Job? = null
+
+    /** A screen or shortcut that failed or came up blank: open the app and tap its name (tree first, then OCR). */
+    private suspend fun reachByTapping(c: Context, want: HotShortcut, launched: Boolean) {
+        val svc = TarxAccessibilityService.instance ?: return
+        val index = com.tarx.app.executor.ScreenIndex
+        fun front() = svc.rootInActiveWindow?.packageName?.toString()
+        if (launched) {
+            kotlinx.coroutines.delay(1_500L)
+            svc.refreshNow()
+            com.tarx.app.executor.HotFrame.capture(svc)
+            val shown = front() == want.pkg
+            if (shown && (index.snapshot.nodes.isNotEmpty() || index.ocr.lines.isNotEmpty())) return   // it opened
+            if (shown) { svc.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK); kotlinx.coroutines.delay(300L) }
+        }
+        // never tap a name that sends, pays or deletes on its own
+        if (!com.tarx.app.executor.LabelMatch.risky(want.label)) {
+            val main = c.packageManager.getLaunchIntentForPackage(want.pkg)
+            if (main != null && runCatching { c.startActivity(main.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess) {
+                repeat(20) {
+                    kotlinx.coroutines.delay(150L)
+                    if (front() == want.pkg) {
+                        svc.refreshNow()
+                        var hit = index.findLocal(want.label) ?: ScreenMapper.find(want.label)
+                        if (hit == null) { com.tarx.app.executor.HotFrame.capture(svc); hit = index.findLocal(want.label) }
+                        val found = hit
+                        if (found != null && svc.tapHotPoint(found.cx, found.cy)) return
+                    }
+                }
+            }
+        }
+        com.tarx.app.TarxApp.get(c).overlay.showPill("Could not reach ${want.label}")
+    }
+
     fun launch(ctx: Context, pkg: String): Boolean {
         val c: Context = TarxAccessibilityService.instance ?: ctx
+        if (pkg.startsWith(AppShortcuts.PREFIX)) {
+            val ok = AppShortcuts.launch(c, pkg)
+            val want = reach[pkg] ?: return ok
+            fallback?.cancel()
+            fallback = fallbackScope.launch { reachByTapping(c, want, ok) }
+            return true
+        }
         val i = c.packageManager.getLaunchIntentForPackage(pkg) ?: return false
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
         return runCatching { c.startActivity(i); true }.getOrDefault(false)

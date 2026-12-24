@@ -16,6 +16,7 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.tarx.app.TarxApp
 import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 
@@ -146,24 +147,77 @@ class TarxAccessibilityService : AccessibilityService() {
 
     private val hotScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val hotDriver: ScreenDriver by lazy { driver() }
-    @Volatile private var hotJob: Job? = null
-    private val hotBusy = AtomicBoolean(false)
+    private var hotJob: Job? = null
+    private var eyeJob: Job? = null
+    private val hotRequests = Channel<Long>(Channel.UNLIMITED)
+    private val hotLearn = AtomicBoolean(false)
 
-    /** Debounced background refresh to keep ScreenIndex.snapshot warm in RAM for both Local and Gemini Live paths. */
-    fun scheduleHotRefresh(delayMs: Long = 110L) {
-        hotJob?.cancel()
+    /**
+     * Asks for a background refresh of ScreenIndex.snapshot within [delayMs]. Requests are merged and the earliest deadline wins,
+     * so a screen that never stops changing (video, animation) cannot keep pushing the refresh back.
+     * [learn] = false: keep the read in RAM only, do not add it to the per-app element catalogue on disk.
+     */
+    fun scheduleHotRefresh(delayMs: Long = 110L, learn: Boolean = true) {
+        if (learn) hotLearn.set(true)
+        hotRequests.trySend(if (com.tarx.app.assistant.InstantControls.noWait(this) && learn) 0L else delayMs)
+    }
+
+    private fun startHotWorker() {
+        if (hotJob?.isActive == true) return
         hotJob = hotScope.launch {
-            if (delayMs > 0L) delay(delayMs)
-            val pm = getSystemService(android.os.PowerManager::class.java)
-            if (pm?.isInteractive != true) return@launch
-            if (!hotBusy.compareAndSet(false, true)) return@launch
-            try {
-                ScreenReader.refreshHot(hotDriver)
-            } catch (_: Throwable) {
-            } finally {
-                hotBusy.set(false)
+            while (isActive) {
+                // With a session listening, re-read every 2 s even if the screen sends no events (games, canvas).
+                val first = withTimeoutOrNull(1_000L) { hotRequests.receive() } ?: if (listening()) 0L else continue
+                var due = SystemClock.uptimeMillis() + first
+                while (true) {
+                    val left = due - SystemClock.uptimeMillis()
+                    if (left <= 0L) break
+                    val next = withTimeoutOrNull(left) { hotRequests.receive() } ?: break
+                    due = minOf(due, SystemClock.uptimeMillis() + next)
+                }
+                while (hotRequests.tryReceive().isSuccess) { }   // one read answers everything queued so far
+                look()   // screenshot, OCR and AI start now, alongside the tree read
+                refreshNow(hotLearn.getAndSet(false))
+                // labelled screens can be mapped from the tree alone, without waiting for the picture
+                runCatching { com.tarx.app.assistant.ScreenMapper.offer(TarxApp.get(this@TarxAccessibilityService), hotScope) }
             }
         }
+    }
+
+    private val eyeAgain = AtomicBoolean(false)
+
+    /** One screenshot pass at a time; a change that arrives during a pass gets another pass right after it. */
+    private fun look() {
+        if (getSystemService(android.os.PowerManager::class.java)?.isInteractive != true) return
+        eyeAgain.set(true)
+        if (eyeJob?.isActive == true) return
+        eyeJob = hotScope.launch {
+            while (isActive && eyeAgain.getAndSet(false)) {
+                runCatching { HotFrame.capture(this@TarxAccessibilityService) }.onFailure { if (it is CancellationException) throw it }
+                runCatching { com.tarx.app.assistant.ScreenMapper.offer(TarxApp.get(this@TarxAccessibilityService), hotScope) }
+                delay(if (listening()) 1_100L else 3_000L)   // Android limits screenshots; slower with Live off
+            }
+        }
+    }
+
+    private fun remember() {
+        val s = ScreenIndex.snapshot
+        if (com.tarx.app.assistant.ScreenMapper.isPrivate(s.pkg) || "[password]" in s.description) return
+        ScreenMemory.shared.remember(s.pkg, s.nodes.filter { it.clickable || it.editable }.map { it.label })
+    }
+
+    private fun listening(): Boolean = runCatching { TarxApp.get(this).let { it.live.active.value || it.controller.state.value.listening } }.getOrDefault(false)
+
+    /** Reads the screen into the hot cache right away. */
+    suspend fun refreshNow(learn: Boolean = false) {
+        if (getSystemService(android.os.PowerManager::class.java)?.isInteractive != true) return
+        try {
+            ScreenReader.refreshHot(hotDriver, learn = learn)
+            remember()
+            com.tarx.app.assistant.InstantControls.warmScreens(this, ScreenIndex.snapshot.pkg)
+        }
+        catch (e: CancellationException) { throw e }
+        catch (_: Throwable) { }
     }
 
     /** Direct gesture tap using coordinates already indexed in RAM Hot Cache, followed by cache invalidation + warm-up. */
@@ -181,11 +235,16 @@ class TarxAccessibilityService : AccessibilityService() {
         TarxHealth.connected(this)
         TarxApp.get(this).overlay.attach(this)
         runCatching { CoachMode.attach(this) }
+        startHotWorker()
+        hotScope.launch { com.tarx.app.assistant.ScreenMapper.load(this@TarxAccessibilityService) }
+        com.tarx.app.StandbyService.start(this)   // also after a reboot or a restart without the app being opened
         scheduleHotRefresh(250L)
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
         hotJob?.cancel()
+        HotFrame.clear()
+        ScreenMemory.shared.clear()
         ScreenIndex.invalidate()
         instance = null
         CoachMode.detach()
@@ -220,7 +279,11 @@ class TarxAccessibilityService : AccessibilityService() {
                 AccessibilityEvent.TYPE_WINDOWS_CHANGED
             )) != 0) {
             lastUiEventMs = System.currentTimeMillis()
-            ScreenIndex.invalidate()
+            ScreenIndex.invalidate(moved = (e.eventType and (
+                AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or
+                AccessibilityEvent.TYPE_WINDOWS_CHANGED or
+                AccessibilityEvent.TYPE_VIEW_SCROLLED
+            )) != 0)
             val windowSwitch = (e.eventType and (
                 AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or
                 AccessibilityEvent.TYPE_WINDOWS_CHANGED
@@ -228,9 +291,11 @@ class TarxAccessibilityService : AccessibilityService() {
             val app = runCatching { TarxApp.get(this) }.getOrNull()
             val listeningNow = app != null && (app.live.active.value || app.controller.state.value.listening)
             if (windowSwitch) {
-                scheduleHotRefresh(90L)
+                scheduleHotRefresh(30L)
             } else if (listeningNow) {
-                scheduleHotRefresh(140L)
+                scheduleHotRefresh(50L)
+            } else {
+                scheduleHotRefresh(300L, learn = false)   // idle: stay warm at a battery-friendly pace
             }
         }
         if (e.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED && e.packageName?.toString() != packageName) runCatching {

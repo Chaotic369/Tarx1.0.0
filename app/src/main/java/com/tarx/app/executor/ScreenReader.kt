@@ -25,9 +25,38 @@ data class HotSnapshot(
     val description: String = "",
     val hasWebView: Boolean = false,
     val hasLoader: Boolean = false,
+    val mark: ScreenStamp.Mark = ScreenStamp.Mark(),
 )
 
+/** A line of text read from a screenshot, centre in screen pixels. */
+data class OcrHit(val text: String, val cx: Int, val cy: Int)
+data class OcrLayer(val lines: List<OcrHit> = emptyList(), val mark: ScreenStamp.Mark = ScreenStamp.Mark(), val at: Long = 0L)
+
 object ScreenIndex {
+    @Volatile var ocr: OcrLayer = OcrLayer()
+    private const val OCR_MAX_AGE_MS = 5_000L
+
+    /** OCR lines that still describe the screen: nothing changed since the screenshot was taken. */
+    fun ocrNow(): List<OcrHit> = ocr.let { if (!stamp.moved(it.mark) && !stamp.dirty(it.mark) && System.currentTimeMillis() - it.at <= OCR_MAX_AGE_MS) it.lines else emptyList() }
+
+    /** The accessibility tree first; the screenshot text only when the tree has nothing by that name. */
+    fun findLocal(rawQuery: String): IndexedNode? {
+        findInTree(rawQuery)?.let { return it }
+        val key = normalizeKey(rawQuery)
+        if (snapshot.nodes.any { " $key " in " ${normalizeKey(it.label)} " }) return null   // the tree has it but cannot tell which
+        val lines = ocrNow()
+        val exact = LabelMatch.pick(lines.map { it.text }, rawQuery)
+        if (exact == null) {
+            // the word was said a little differently from what is written
+            val snap = snapshot
+            if (!stamp.moved(snap.mark)) {
+                val tappable = snap.nodes.filter { it.clickable || it.editable }
+                LabelMatch.loose(tappable.map { it.label }, rawQuery)?.let { return tappable[it] }
+            }
+        }
+        val hit = lines[exact ?: LabelMatch.loose(lines.map { it.text }, rawQuery) ?: return null]
+        return IndexedNode(-1, Target(text = hit.text), hit.cx, hit.cy, hit.text, false, clickable = true)
+    }
     private val NON_WORD = Regex("[^\\p{L}\\p{N} ]")
     private val SPACES = Regex("\\s+")
 
@@ -35,8 +64,9 @@ object ScreenIndex {
     @Volatile var hasWebView: Boolean = false
     @Volatile var hasLoader: Boolean = false
     @Volatile var snapshot: HotSnapshot = HotSnapshot()
-    /** Marked true whenever accessibility reports a UI change or an action fires. */
-    @Volatile var dirty: Boolean = true
+    val stamp = ScreenStamp()
+    /** True when the UI changed (or an action fired) after the snapshot's tree walk began. */
+    val dirty: Boolean get() = stamp.dirty(snapshot.mark)
 
     /** Told about every screen read (app package + its numbered elements). Tarx uses it to learn each app's nodes for the task editor search. */
     @Volatile var onRead: ((String, List<IndexedNode>) -> Unit)? = null
@@ -44,7 +74,7 @@ object ScreenIndex {
     fun normalizeKey(s: String?): String =
         (s ?: "").lowercase().replace(NON_WORD, " ").replace(SPACES, " ").trim()
 
-    fun invalidate() { dirty = true }
+    fun invalidate(moved: Boolean = false) { stamp.touch(moved) }
 
     /** O(1) lookup by #index for tap_node / drag_node. */
     fun get(i: Int): IndexedNode? = snapshot.byIdx[i] ?: last.firstOrNull { it.idx == i }
@@ -53,9 +83,10 @@ object ScreenIndex {
      * Sub-millisecond RAM lookup for Local Instant taps ("tap send", "click allow").
      * Returns null when stale or ambiguous (2+ clickable matches), so Gemini Live can handle it safely.
      */
-    fun findLocal(rawQuery: String, maxAgeMs: Long = 2_500L): IndexedNode? {
+    private fun findInTree(rawQuery: String, maxAgeMs: Long = 2_500L): IndexedNode? {
         val snap = snapshot
-        if (snap.nodes.isEmpty() || System.currentTimeMillis() - snap.updatedAt > maxAgeMs) return null
+        if (snap.nodes.isEmpty() || (stamp.dirty(snap.mark) && System.currentTimeMillis() - snap.updatedAt > maxAgeMs)) return null
+        if (stamp.moved(snap.mark)) return null   // switched window or scrolled since: those coordinates are wrong
         val key = normalizeKey(rawQuery)
         if (key.length < 2) return null
 
@@ -89,6 +120,7 @@ object ScreenIndex {
         description: String,
         webFound: Boolean,
         loaderFound: Boolean,
+        mark: ScreenStamp.Mark,
     ) {
         val byIdx = HashMap<Int, IndexedNode>(nodes.size * 2)
         val byLabel = HashMap<String, MutableList<IndexedNode>>(nodes.size * 2)
@@ -115,11 +147,11 @@ object ScreenIndex {
             description = description,
             hasWebView = webFound,
             hasLoader = loaderFound,
+            mark = mark,
         )
         last = nodes
         hasWebView = webFound
         hasLoader = loaderFound
-        dirty = false
     }
 }
 
@@ -207,8 +239,8 @@ object ScreenReader {
     }
 
     /** Fast background refresh for Hot Cache (skips heavy Fingerprint computation). */
-    suspend fun refreshHot(d: ScreenDriver, maxOut: Int = MAX_OUT) {
-        describe(d, maxOut = maxOut, allowCache = false, withFingerprints = false)
+    suspend fun refreshHot(d: ScreenDriver, maxOut: Int = MAX_OUT, learn: Boolean = true) {
+        describe(d, maxOut = maxOut, allowCache = false, withFingerprints = false, learn = learn)
     }
 
     suspend fun describe(
@@ -216,6 +248,7 @@ object ScreenReader {
         maxOut: Int = MAX_OUT,
         allowCache: Boolean = true,
         withFingerprints: Boolean = true,
+        learn: Boolean = true,
     ): String {
         val pkg = d.currentPackage() ?: "?"
         if (allowCache && !ScreenIndex.dirty) {
@@ -228,12 +261,13 @@ object ScreenReader {
             }
         }
 
+        val mark = ScreenIndex.stamp.mark()
         val root = d.root()
         val (w, h) = d.screenSize()
         val info = d.deviceInfo()
         val head = "app=$pkg screen=${w}x$h $info".trim()
         if (root == null) {
-            ScreenIndex.publish(pkg, emptyList(), "", false, false)
+            ScreenIndex.publish(pkg, emptyList(), "", false, false, mark)
             return "$head\n(no readable window content: the app blocks accessibility, is a game/canvas, Tarx itself is in front, or the screen is off/locked. Use look_screen.)"
         }
 
@@ -329,8 +363,8 @@ object ScreenReader {
         val rawText = head + extraHead + "\n" + sb + foot
         val finalText = if (rawText.length <= MAX_CHARS) rawText else rawText.take(MAX_CHARS) + "\n(truncated)"
 
-        ScreenIndex.publish(pkg, out, finalText, webFound, loaderFound)
-        ScreenIndex.onRead?.let { cb -> val snap = out.toList(); runCatching { cb(pkg, snap) } }
+        ScreenIndex.publish(pkg, out, finalText, webFound, loaderFound, mark)
+        if (learn) ScreenIndex.onRead?.let { cb -> val snap = out.toList(); runCatching { cb(pkg, snap) } }
         return finalText
     }
 }
