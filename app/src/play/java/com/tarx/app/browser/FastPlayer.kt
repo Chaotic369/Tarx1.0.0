@@ -1,0 +1,14 @@
+package com.tarx.app.browser
+
+import android.content.Context
+
+/** The Play build has no native stream player: every song uses the web player. */
+object FastPlayer {
+    val active = false
+    fun usable() = false
+    fun warm(ctx: Context) {}
+    fun prepare(ctx: Context, id: String) {}
+    suspend fun play(ctx: Context, id: String, wanted: () -> Boolean) = false
+    fun control(action: String) {}
+    fun stop() {}
+}

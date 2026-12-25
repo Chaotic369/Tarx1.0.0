@@ -74,12 +74,18 @@ object SongPlay {
         }
     }
 
-    /** Call with partial speech: searches in the background but never plays. */
+    @Volatile private var latest = ""
+
+    /** Call with partial speech: searches and buffers in the background, silently. */
     @Synchronized
     fun prefetch(ctx: Context, said: String) {
         val q = query(said) ?: return
-        if (q.length < 3 || cached(ctx, q) != null) return
-        lookup(ctx, q)
+        if (q.length < 3) return
+        latest = q
+        val hit = cached(ctx, q)
+        if (hit != null) { com.tarx.app.browser.TarxPlayer.prepare(ctx, hit); return }
+        val search = lookup(ctx, q)
+        scope.launch { val id = search.await(); if (id != null && latest == q) com.tarx.app.browser.TarxPlayer.prepare(ctx, id) }
     }
 
     /** Call with the final speech result. Songs always play in Tarx's own player, whatever app was named or saved. */

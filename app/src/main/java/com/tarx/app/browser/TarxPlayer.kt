@@ -57,10 +57,12 @@ object TarxPlayer {
 
     /** One embedded player that stays loaded: a new song is only loadVideoById, no page reload. */
     private const val SHELL = """<!doctype html><html><body style="margin:0"><div id="p"></div><script>
-var P,ready=false,want=null,err=0,dead=0;
+var P,ready=false,want=null,held=null,err=0,dead=0;
 function onYouTubeIframeAPIReady(){P=new YT.Player('p',{width:320,height:180,playerVars:{autoplay:1,playsinline:1},events:{
-onReady:function(){ready=true;if(want)tarxLoad(want)},onError:function(e){err=e.data}}})}
-function tarxLoad(id){want=id;err=0;if(ready){P.unMute();P.loadVideoById(id)}}
+onReady:function(){ready=true;if(want)tarxLoad(want)},onStateChange:function(e){if(held&&e.data===1){P.pauseVideo();P.seekTo(0,true)}},onError:function(e){err=e.data}}})}
+function tarxLoad(id){var pre=held===id&&!err;held=null;want=id;err=0;if(ready){P.unMute();if(pre)P.playVideo();else P.loadVideoById(id)}}
+function tarxPrep(id){if(!ready||held===id||(want&&!held&&P.getPlayerState()!==0))return;want=id;held=id;err=0;P.mute();P.loadVideoById(id)}
+function tarxStop(){want=null;held=null;if(ready)P.stopVideo()}
 function tarxState(id){if(dead)return 'error';if(err)return 'error'+err;if(!ready)return 'wait';var d=P.getVideoData();
 return d&&d.video_id===id&&P.getPlayerState()===1&&P.getCurrentTime()>0.05?'playing':'wait'}
 </script><script src="https://www.youtube.com/iframe_api" onerror="dead=1"></script></body></html>"""
@@ -71,6 +73,17 @@ return d&&d.video_id===id&&P.getPlayerState()===1&&P.getCurrentTime()>0.05?'play
     private fun loadShell(w: android.webkit.WebView) {
         embedded = true
         w.loadDataWithBaseURL("https://com.tarx.app/", SHELL, "text/html", "utf-8", null)
+    }
+
+    /** Buffers [id] muted and paused while the command is still being said. Never interrupts a loaded song. */
+    fun prepare(ctx: Context, id: String) {
+        main.post {
+            if (!com.tarx.app.assistant.SongPlay.direct(ctx)) return@post
+            if (FastPlayer.usable()) { FastPlayer.prepare(ctx, id); return@post }
+            if (ctx.getSharedPreferences("song_noembed", Context.MODE_PRIVATE).getBoolean(id, false)) return@post
+            val w = ghost(ctx) ?: return@post
+            if (embedded) w.evaluateJavascript("window.tarxPrep&&tarxPrep('$id')", null)
+        }
     }
 
     fun playAsync(ctx: Context, id: String?, query: String) {
@@ -117,6 +130,11 @@ return d&&d.video_id===id&&P.getPlayerState()===1&&P.getCurrentTime()>0.05?'play
         return false
     }
 
+    private fun quietWeb() {
+        ghost?.let { if (embedded) it.evaluateJavascript("window.tarxStop&&tarxStop()", null) else loadShell(it) }
+        BrowserVoice.space?.player?.js("var v=document.querySelector('video');if(v)v.pause()") {}
+    }
+
     private const val START = """(function(){
         var v=document.querySelector('video');
         if(!v){var a=document.querySelector('a[href^="/watch?v="]');if(a&&location.pathname==='/results')a.click();return 'wait'}
@@ -150,7 +168,7 @@ return d&&d.video_id===id&&P.getPlayerState()===1&&P.getCurrentTime()>0.05?'play
     /** Loads YouTube in the hidden pane ahead of time, so the first song reuses its cached scripts. */
     fun warm(ctx: Context? = null) {
         main.post {
-            if (ctx != null && com.tarx.app.assistant.SongPlay.direct(ctx)) { ghost(ctx); return@post }
+            if (ctx != null && com.tarx.app.assistant.SongPlay.direct(ctx)) { FastPlayer.warm(ctx); ghost(ctx); return@post }
             val pane = BrowserVoice.space?.player ?: return@post
             if (active || (pane.url.isNotEmpty() && pane.url != "about:blank")) return@post
             pane.show("Web")
@@ -161,6 +179,16 @@ return d&&d.video_id===id&&P.getPlayerState()===1&&P.getCurrentTime()>0.05?'play
     /** Plays the video [id], or the first result for [query]. True once sound is really running. */
     suspend fun play(ctx: Context, id: String?, query: String): Boolean = withContext(Dispatchers.Main) {
         val direct = com.tarx.app.assistant.SongPlay.direct(ctx)
+        if (direct && id != null && FastPlayer.usable()) {
+            val mine = ++turn
+            appContext = ctx.applicationContext
+            quietWeb()
+            active = true
+            PlayerService.send(ctx, PlayerService.PLAYING, query)
+            if (FastPlayer.play(ctx, id) { mine == turn }) { if (mine == turn) current = id; return@withContext true }
+            if (mine != turn) return@withContext true
+        }
+        FastPlayer.stop()   // the web player takes this one
         if (direct) ghost(ctx)?.let { return@withContext playGhost(ctx, it, id, query) }
         // Leaving direct mode: drop the background view so two songs never overlap.
         ghost?.let { g -> runCatching { g.context.getSystemService(android.view.WindowManager::class.java).removeView(g); g.destroy() }; ghost = null }
@@ -201,6 +229,15 @@ return d&&d.video_id===id&&P.getPlayerState()===1&&P.getCurrentTime()>0.05?'play
         }
         main.post {
             if (act == "stop") { stop(); return@post }
+            if (FastPlayer.active) {
+                if (act != "next" && act != "previous" && act != "prev") {
+                    FastPlayer.control(act)
+                    appContext?.let { PlayerService.send(it, if (act == "pause") PlayerService.PAUSED else PlayerService.PLAYING, null) }
+                    return@post
+                }
+                FastPlayer.stop()   // next / previous need the watch page's list
+                appContext?.let { ghost(it) }
+            }
             val g = ghost
             val pane = BrowserVoice.space?.player
             if (g == null && pane == null) return@post
@@ -229,15 +266,16 @@ return d&&d.video_id===id&&P.getPlayerState()===1&&P.getCurrentTime()>0.05?'play
     }
 
     /** The app window closed: the background player keeps going, only a song in the window's own pane ends. */
-    fun activityGone() { if (ghost == null) stop() }
+    fun activityGone() { if (ghost == null && !FastPlayer.active) stop() }
 
     /** Ends playback and the notification. Safe from any thread. */
     fun stop() {
         if (!active) return
         turn++
         active = false
+        FastPlayer.stop()
         main.post {
-            ghost?.let { loadShell(it) }
+            ghost?.let { if (embedded) it.evaluateJavascript("window.tarxStop&&tarxStop()", null) else loadShell(it) }
             BrowserVoice.space?.let { it.closeShownPlayer(); it.player.js("location.replace('about:blank')") {} }
             appContext?.let { it.stopService(Intent(it, PlayerService::class.java)) }
         }

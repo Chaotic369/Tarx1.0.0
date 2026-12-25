@@ -40,7 +40,7 @@ android {
         create("personal") { dimension = "dist"; buildConfigField("boolean", "ALL_PACKAGES", "true") }
     }
     buildFeatures { buildConfig = true }
-    compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
+    compileOptions { isCoreLibraryDesugaringEnabled = true; sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
     buildTypes {
         release {
@@ -66,4 +66,8 @@ dependencies {
     implementation(libs.mlkit.text)
     implementation(libs.mediapipe.genai)
     implementation(libs.jgit)
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
+    // native song player: personal build only (NewPipeExtractor is GPL-3.0)
+    "personalImplementation"("androidx.media3:media3-exoplayer:1.8.0")
+    "personalImplementation"("com.github.teamnewpipe:NewPipeExtractor:v0.27.1")
 }
