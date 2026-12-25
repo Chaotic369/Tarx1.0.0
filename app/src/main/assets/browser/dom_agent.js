@@ -87,7 +87,11 @@
   const find = q => q === 'composer' ? composer() : null;
 
   function pick(t) {
-    if (typeof t === 'number' || /^\d+$/.test(t)) return els[t - 1];
+    if (typeof t === 'number' || /^\d+$/.test(t)) {
+      const e = els[t - 1];
+      if (e && !e.isConnected) throw new Error('the page changed, show numbers again');
+      return e;
+    }
     if (find(t)) return find(t);
     const q = String(t).toLowerCase();
     const all = walk(document, []).filter(visible);
@@ -409,9 +413,50 @@
     return JSON.stringify({ url: location.href, title: tidy(document.title), images, answer, results, text: text.slice(0, 6000), needsUser, done: document.readyState === 'complete' });
   }
 
+  const hideNumbers = () => { document.getElementById('tarx-num')?.remove(); removeEventListener('scroll', hideNumbers, true); };
+  function showNumbers() {
+    hideNumbers(); snapshot();
+    const layer = document.createElement('div');
+    layer.id = 'tarx-num';
+    layer.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:2147483647';
+    els.forEach((e, i) => {
+      if (!inView(e)) return;
+      const r = e.getBoundingClientRect(), b = document.createElement('b');
+      b.textContent = i + 1;
+      b.style.cssText = `position:absolute;left:${Math.max(0, r.left)}px;top:${Math.max(0, r.top)}px;background:#111;color:#fff;border:1px solid #fff;border-radius:6px;font:700 11px sans-serif;padding:1px 4px`;
+      layer.appendChild(b);
+    });
+    document.documentElement.appendChild(layer);
+    addEventListener('scroll', hideNumbers, true);
+    return 'ok';
+  }
+  function media(op) {
+    const all = [...document.querySelectorAll('video, audio')];
+    const m = all.find(x => !x.paused) || all[0];
+    if (!m) return 'error: no video or audio on this page';
+    if (op === 'play') m.play().catch(() => {});
+    else if (op === 'pause') m.pause();
+    else if (op === 'mute' || op === 'unmute') m.muted = op === 'mute';
+    else if (op === 'forward' || op === 'rewind') m.currentTime = Math.max(0, m.currentTime + (op === 'forward' ? 10 : -10));
+    else if (op === 'faster' || op === 'slower') m.playbackRate = Math.min(3, Math.max(0.25, m.playbackRate + (op === 'faster' ? 0.25 : -0.25)));
+    return 'ok';
+  }
+  function choose(e, text) {
+    if (e.tagName !== 'SELECT') return 'error: not a dropdown, click it and then click the option';
+    const q = String(text || '').trim().toLowerCase(), list = [...e.options].filter(o => !o.disabled);
+    const o = list.find(x => x.text.trim().toLowerCase() === q) || (q && list.find(x => x.text.toLowerCase().includes(q)));
+    if (!o) return 'error: options are ' + list.slice(0, 15).map(x => x.text.trim()).join('; ');
+    e.value = o.value;
+    for (const t of ['input', 'change']) e.dispatchEvent(new Event(t, { bubbles: true }));
+    return 'ok';
+  }
+
   function run(cmd, a) {
     try {
       if (cmd === 'extract') return extract();
+      if (cmd === 'numbers') return showNumbers();
+      if (cmd === 'hideNumbers') { hideNumbers(); return 'ok'; }
+      if (cmd === 'media') return media(a.op);
       if (cmd === 'snapshot') return snapshot();
       if (cmd === 'lastReply') return lastReply();
       if (cmd === 'probe') return probe();
@@ -437,6 +482,10 @@
       e.scrollIntoView({ block: 'center', behavior: 'instant' });
       if (cmd === 'click' && /\b(pay|buy|purchase|place order|checkout|delete|remove|log ?out|sign ?out|uninstall|send money)\b/i.test(label(e))) return 'error: tap that one yourself';
       if (cmd === 'show') return 'ok';
+      if (e.disabled) return 'error: that control is disabled';
+      if (cmd === 'select') return choose(e, a.text);
+      if (cmd === 'clear') { if (!e.isContentEditable && !('value' in e)) return 'error: not a text box'; setText(e, '', false, false); return 'ok'; }
+      if (cmd === 'click') hideNumbers();
       if (cmd === 'click') { e.focus(); e.click(); return 'ok'; }
       if (cmd === 'type') { setText(e, a.text, a.append, a.submit); return 'ok'; }
       if (cmd === 'where') { const r = e.getBoundingClientRect(); return JSON.stringify({ x: r.x + r.width / 2, y: r.y + r.height / 2, w: innerWidth }); }

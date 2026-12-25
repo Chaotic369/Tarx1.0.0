@@ -34,6 +34,7 @@ class RepoOps(private val github: GitHubToken) {
     }
 
     private fun call(method: String, path: String, body: JSONObject? = null): String {
+        if (github.token.isBlank()) throw RuntimeException("No GitHub token is set. Add one first.")
         val conn = (URL("https://api.github.com$path").openConnection() as HttpURLConnection).apply {
             // HttpURLConnection on Android accepts PATCH and DELETE directly.
             requestMethod = method
@@ -55,7 +56,14 @@ class RepoOps(private val github: GitHubToken) {
             val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
             if (code !in 200..299) {
                 val msg = try { JSONObject(text).optString("message") } catch (e: Exception) { text.take(160) }
-                throw RuntimeException("HTTP $code: $msg")
+                val hint = when {
+                    code == 401 -> " The token is invalid or expired."
+                    code == 429 || (code == 403 && conn.getHeaderField("X-RateLimit-Remaining") == "0") -> " Rate limit reached, wait and retry."
+                    code == 403 -> " The token may lack permission for this."
+                    code == 409 || code == 422 -> " It may already exist or have changed; refresh and retry."
+                    else -> ""
+                }
+                throw RuntimeException("HTTP $code: $msg$hint")
             }
             return text
         } finally {

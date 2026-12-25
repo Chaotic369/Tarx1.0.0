@@ -390,6 +390,15 @@ object FileManagerOverlay {
             }
         }
 
+        /** One bad item no longer stops the rest; "n" is how many really changed, so Undo reverses only those. */
+        private fun each(verb: String, l: List<File>, op: (File) -> Unit): String {
+            var n = 0
+            val bad = mutableListOf<String>()
+            l.forEach { x -> try { op(x); n++ } catch (e: Exception) { bad.add("${x.name}: ${msgOf(e)}") } }
+            if (n == 0) throw FileFailure(bad.first())
+            return ok(if (bad.isEmpty()) "$verb $n" else "$verb $n, ${bad.size} failed. ${bad.first()}", "n" to n)
+        }
+
         private fun doAct(f: FileOps, json: String): String {
             val o = JSONObject(json)
             fun paths() = (0 until (o.optJSONArray("paths")?.length() ?: 0)).map { o.getJSONArray("paths").getString(it) }
@@ -419,9 +428,9 @@ object FileManagerOverlay {
                     ok("Created ${parts.joinToString("/")}", "p" to norm(f.displayPath(made)), "file" to isFile)
                 }
                 "rename" -> ok(f.rename(f.at(o.getString("path")), o.getString("name")))
-                "delete" -> { val l = items(); l.forEach { f.delete(it) }; ok("Deleted ${l.size}") }
-                "copy" -> { val to = destDir(); items().forEach { f.copy(it, to) }; ok("Copied") }
-                "move" -> { val to = destDir(); items().forEach { f.move(it, to) }; ok("Moved") }
+                "delete" -> each("Deleted", items()) { f.delete(it) }
+                "copy" -> { val to = destDir(); each("Copied", items()) { f.copy(it, to) } }
+                "move" -> { val to = destDir(); each("Moved", items()) { f.move(it, to) } }
                 "undo" -> { repeat(o.optInt("n", 1)) { f.undoLast() }; ok("Undone") }
                 "zip" -> {
                     val l = items()

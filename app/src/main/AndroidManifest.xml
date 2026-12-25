@@ -64,8 +64,6 @@
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
             <intent-filter><action android:name="android.intent.action.ASSIST"/><category android:name="android.intent.category.DEFAULT"/></intent-filter>
         </activity>
-        <service android:name=".assistant.WakeWordService" android:exported="false" android:foregroundServiceType="microphone"/>
-        <service android:name=".assistant.OpenWakeWordService" android:exported="false" android:foregroundServiceType="microphone"/>
                 <service android:name=".assistant.LiveService" android:exported="false" android:foregroundServiceType="microphone"/>
         <service android:name=".assistant.ScreenStreamService" android:exported="false" android:foregroundServiceType="mediaProjection"/>
         <service android:name=".executor.TarxAccessibilityService" android:exported="true"
@@ -86,6 +84,9 @@
             android:permission="android.permission.BIND_VOICE_INTERACTION">
             <meta-data android:name="android.voice_interaction" android:resource="@xml/voice_interaction"/>
             <intent-filter><action android:name="android.service.voice.VoiceInteractionService"/></intent-filter>
+        </service>
+        <service android:name=".assistant.TarxRecognitionService" android:exported="true">
+            <intent-filter><action android:name="android.speech.RecognitionService"/></intent-filter>
         </service>
         <service android:name=".assistant.TarxSessionService" android:exported="true"
                     android:permission="android.permission.BIND_VOICE_INTERACTION"/>

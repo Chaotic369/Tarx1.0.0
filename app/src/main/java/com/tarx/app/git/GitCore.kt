@@ -83,8 +83,10 @@ class GitCore(private val root: File, private val exportDir: File, private val t
             ref: String = "", limit: Int = 0): GitResult = try {
         val d = dir(repo)
         when {
-            action == "clone" -> if (d.exists()) no("$repo is already on the phone.") else {
-                Git.cloneRepository().setURI(url).setDirectory(d).setCredentialsProvider(creds()).call().close()
+            action == "clone" -> if (url.isBlank()) no("Which repository should I clone?")
+            else if (d.exists() && !(d.isDirectory && d.list()?.isEmpty() == true)) no("A folder called $repo is already on the phone.") else {
+                try { Git.cloneRepository().setURI(url).setDirectory(d).setCredentialsProvider(creds()).call().close() }
+                catch (e: Exception) { d.deleteRecursively(); throw e }   // a half clone would block every retry
                 ok("Cloned $repo.")
             }
             action == "init" -> { Git.init().setDirectory(d).setInitialBranch("main").call().close(); ok("Created local repository $repo.") }
@@ -96,7 +98,22 @@ class GitCore(private val root: File, private val exportDir: File, private val t
             else -> Git.open(d).use { open(it, d, action, repo, branch, message, path, url, confirmed, ref, limit) }
         }
     } catch (e: Exception) {
-        no("Git failed: ${(e.message ?: e.javaClass.simpleName).take(160)}")
+        no(friendly(e))
+    } catch (e: OutOfMemoryError) {
+        no("That is too large for the phone to handle at once. Try a single file.")
+    }
+
+    private fun friendly(e: Exception): String {
+        val all = generateSequence(e as Throwable?) { it.cause }.take(6).joinToString(" ") { "${it.javaClass.simpleName} ${it.message.orEmpty()}" }
+        fun has(vararg k: String) = k.any { all.contains(it, true) }
+        return when {
+            has("not authorized", "authentication", "401", "403") -> "GitHub refused access. Check that the token is valid and can use this repository."
+            has("UnknownHost", "SocketTimeout", "ConnectException", "timed out") -> "Can't reach GitHub. Check the internet connection and try again."
+            has("LockFailed", "index.lock") -> "The repository is locked. Another git job may be running; try again shortly."
+            has("ENOSPC", "No space left") -> "The phone is out of storage."
+            has("CheckoutConflict") -> "Your uncommitted changes would be overwritten. Commit or stash them first."
+            else -> "Git failed: ${(e.message ?: e.javaClass.simpleName).take(160)}"
+        }
     }
 
     private fun open(git: Git, d: File, action: String, repo: String, branch: String, message: String, path: String, url: String, confirmed: Boolean,
@@ -104,6 +121,14 @@ class GitCore(private val root: File, private val exportDir: File, private val t
         val r = git.repository
         val current = r.branch
         val target = branch.ifBlank { current }
+        if (branch.isBlank() && action in setOf("create_branch", "switch_branch", "delete_branch", "merge")) return no("Which branch?")
+        if (action == "set_remote" && url.isBlank()) return no("What is the GitHub address?")
+        if (action == "delete_branch" && branch == current) return no("You are on $branch. Switch to another branch first.")
+        if (action in setOf("push", "force_push")) {
+            if (r.resolve("HEAD") == null) return no("There is nothing to push yet. Commit first.")
+            if (r.resolve("refs/heads/$target") == null) return no("There is no local branch to push. Switch to a branch first.")
+            if (r.config.getString("remote", "origin", "url") == null) return no("$repo is not linked to GitHub yet.")
+        }
         return when (action) {
             "set_remote" -> { git.remoteAdd().setName("origin").setUri(URIish(url)).call(); ok("Linked $repo to GitHub.") }
             "status" -> git.status().call().let { s ->
@@ -134,7 +159,9 @@ class GitCore(private val root: File, private val exportDir: File, private val t
                 ok("Tagged $ref. Say push tags to send it to GitHub.")
             }
             "push_tags" -> if (!confirmed) ask("this pushes all tags of $repo to GitHub.") else {
-                git.push().setCredentialsProvider(creds()).setPushTags().call(); ok("Pushed tags of $repo.")
+                val bad = git.push().setCredentialsProvider(creds()).setPushTags().call().flatMap { it.remoteUpdates }
+                    .filter { it.status != RemoteRefUpdate.Status.OK && it.status != RemoteRefUpdate.Status.UP_TO_DATE }
+                if (bad.isEmpty()) ok("Pushed tags of $repo.") else no("GitHub rejected ${bad.size} tags.", bad.joinToString("\n") { "${it.remoteName}: ${it.status}" })
             }
             "stash" -> if (git.stashCreate().setIncludeUntracked(true).setWorkingDirectoryMessage(message.ifBlank { "Tarx stash" }).call() == null) ok("Nothing to stash.")
                 else ok("Stashed your changes. Say stash pop to bring them back.")
@@ -166,12 +193,12 @@ class GitCore(private val root: File, private val exportDir: File, private val t
             "merge" -> r.resolve(branch)?.let { id ->
                 val m = git.merge().include(id).call()
                 if (m.mergeStatus.isSuccessful) ok("Merged $branch into $current.")
-                else no("Merge stopped. Nothing was auto-resolved.", m.conflicts?.keys?.joinToString("\n") ?: m.mergeStatus.toString())
+                else no("Merge stopped on conflicts. Fix them and commit, or say reset hard to cancel.", m.conflicts?.keys?.joinToString("\n") ?: m.mergeStatus.toString())
             } ?: no("I can't find branch $branch.")
             "fetch" -> { git.fetch().setCredentialsProvider(creds()).call(); ok("Fetched $repo.") }
             "pull" -> git.pull().setCredentialsProvider(creds()).call().let { p ->
                 if (p.isSuccessful) ok("Pulled $repo.")
-                else no("Pull stopped with conflicts.", p.mergeResult?.conflicts?.keys?.joinToString("\n").orEmpty())
+                else no("Pull stopped with conflicts. Fix them and commit, or say reset hard to cancel.", p.mergeResult?.conflicts?.keys?.joinToString("\n").orEmpty())
             }
             "push", "force_push" -> push(git, repo, target, action == "force_push", confirmed)
             "reset_hard" -> if (!confirmed) ask("this throws away all uncommitted changes in $repo.") else {
@@ -258,13 +285,17 @@ class GitCore(private val root: File, private val exportDir: File, private val t
 
     private fun exportZip(d: File, out: File): GitResult {
         out.parentFile?.mkdirs()
-        ZipOutputStream(out.outputStream()).use { z ->
+        val tmp = File(out.path + ".part")   // never destroy the old zip with a half-written one
+        try {
+        ZipOutputStream(tmp.outputStream()).use { z ->
             d.walkTopDown().onEnter { it.name != ".git" }.filter { it.isFile }.forEach { f ->
                 z.putNextEntry(ZipEntry(f.relativeTo(d).invariantSeparatorsPath))
                 f.inputStream().use { it.copyTo(z) }
                 z.closeEntry()
             }
         }
+        if (!tmp.renameTo(out)) throw java.io.IOException("could not save the zip")
+        } finally { tmp.delete() }
         return ok("Exported the zip.", out.absolutePath)
     }
 }

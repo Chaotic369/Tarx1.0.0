@@ -43,7 +43,7 @@ class Speech(private val ctx: Context) {
         stop()
         if (!available) { cb.onError("Speech recognition is not available on this device."); return }
         this.cb = cb; noWait = InstantControls.noWait(ctx); instant = noWait || silenceSec < 0.05f; silenceMs = if (instant) 0L else (silenceSec * 1000).toLong(); lastText = ""; heardSpeech = false; delivered = false
-        rec = SpeechRecognizer.createSpeechRecognizer(ctx).apply {
+        rec = Recognizers.create(ctx).apply {
             setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(p: Bundle?) { h.postDelayed(expire, silenceMs + 4000) }   // no speech at all
                 override fun onBeginningOfSpeech() {}

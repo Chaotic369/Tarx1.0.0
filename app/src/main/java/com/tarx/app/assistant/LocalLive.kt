@@ -413,7 +413,7 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
             return SpeechRecognizer.createOnDeviceSpeechRecognizer(app)
         }
         onDevice = false
-        return SpeechRecognizer.createSpeechRecognizer(app)
+        return Recognizers.create(app)
     }
     private var segment = false
     private val continuous: ContinuousMic? by lazy {

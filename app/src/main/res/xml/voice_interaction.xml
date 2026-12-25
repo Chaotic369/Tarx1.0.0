@@ -1,4 +1,5 @@
 <voice-interaction-service xmlns:android="http://schemas.android.com/apk/res/android"
     android:sessionService="com.tarx.app.assistant.TarxSessionService"
 
+    android:recognitionService="com.tarx.app.assistant.TarxRecognitionService"
     android:supportsAssist="true"/>

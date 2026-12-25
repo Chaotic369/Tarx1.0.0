@@ -47,6 +47,12 @@ class StandbyService : Service() {
             else startForeground(43, n)
         }
         com.tarx.app.assistant.SongPlay.warm(applicationContext)
+        // If the phone kills Tarx, this brings the service back within about 15 minutes.
+        runCatching {
+            val again = PendingIntent.getForegroundService(this, 9, Intent(this, StandbyService::class.java), PendingIntent.FLAG_IMMUTABLE)
+            getSystemService(android.app.AlarmManager::class.java).setInexactRepeating(android.app.AlarmManager.ELAPSED_REALTIME,
+                android.os.SystemClock.elapsedRealtime() + 15 * 60_000L, 15 * 60_000L, again)
+        }
         // Idle connections close after 5 minutes: refresh a little sooner while the screen is on.
         if (warmJob == null) warmJob = scope.launch {
             while (isActive) {

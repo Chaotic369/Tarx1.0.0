@@ -65,6 +65,11 @@ object BrowserVoice {
             "top", "bottom" -> dom("edge", JSONObject().put("up", action == "top"))
             "scroll_to" -> dom("show", JSONObject().put("target", target))
             "snapshot" -> dom("snapshot")
+            "show_numbers" -> dom("numbers")
+            "hide_numbers" -> dom("hideNumbers")
+            "media" -> dom("media", JSONObject().put("op", text.lowercase()))
+            "select" -> dom("select", JSONObject().put("target", target).put("text", text))
+            "clear" -> dom("clear", JSONObject().put("target", target))
             "read_reply" -> dom("lastReply")
             "copy_code" -> dom("code", JSONObject().put("index", (text.toIntOrNull() ?: 1) - 1))
             "scroll_up", "scroll_down" -> dom("scroll", JSONObject().put("up", action == "scroll_up"))
@@ -82,7 +87,7 @@ object BrowserVoice {
         }
     }
 
-    private val USES_PAGE = setOf("click", "type", "type_send", "send", "scroll_up", "scroll_down", "top", "bottom", "scroll_to", "find", "find_next", "fix_login")
+    private val USES_PAGE = setOf("click", "type", "type_send", "send", "scroll_up", "scroll_down", "top", "bottom", "scroll_to", "find", "find_next", "fix_login", "show_numbers", "hide_numbers", "media", "select", "clear")
     private val APP_HOSTS = Regex("(?i)(^|\\.)(music\\.youtube\\.com|spotify\\.com|wa\\.me|t\\.me|play\\.google\\.com)$")
     private val BROWSERS = listOf("chrome", "browser", "firefox", "brave", "emmx", "opera")
 
@@ -136,6 +141,7 @@ object BrowserVoice {
         match("(?:search|google)(?: for)? (.+?) (?:in|on) (?:the )?(?:browser|chrome)")?.let { return go("open", WebData.searchUrl(it[1])) }
         match("(?:open|show)(?: me)?(?: the| my)? (?:player|video)")?.let { if (TarxPlayer.active) return go("show_player") }
         if (!s.isOpen) return false
+        match("(show|hide) numbers")?.let { return go("${it[1].lowercase()}_numbers") }
         match("(?:hide|close) (?:the )?browser")?.let { return go("hide") }
         match("(?:exit|close|leave) full ?screen")?.let { return go("exit_full") }
         match("(?:make (?:it|the browser) |browser )?full ?screen(?: the browser)?")?.let { return go("full") }

@@ -74,6 +74,11 @@ class GitHubRemote(private val ops: RepoOps) {
         no(e.message ?: "Invalid input.")
     } catch (e: RuntimeException) {
         no("GitHub failed: ${(e.message ?: e.javaClass.simpleName).take(200)}")
+    } catch (e: java.io.IOException) {
+        // A write may have reached GitHub before the connection dropped.
+        no("The connection to GitHub failed. Check the internet, and check GitHub before repeating a change.")
+    } catch (e: Exception) {
+        no("GitHub sent an answer I couldn't read.")
     }
 
     private fun num(n: String): Int = n.filter { it.isDigit() }.toIntOrNull() ?: throw IllegalArgumentException("That is not an issue or pull request number.")

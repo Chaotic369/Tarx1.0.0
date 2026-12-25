@@ -118,7 +118,8 @@ class OpenWakeWordService : Service() {
 
 /** Starts and stops whichever wake engine is selected in Settings; only one runs at a time. */
 object WakeControl {
-    fun start(c: Context, engine: String) { stop(c); if (engine == "oww") OpenWakeWordService.start(c) else WakeWordService.start(c) }
+    /** Wake word is removed: any old setting or caller only stops it. */
+    fun start(c: Context, engine: String) = stop(c)
     fun stop(c: Context) { WakeWordService.stop(c); OpenWakeWordService.stop(c) }
     /** True when the three openWakeWord files are present (bundled or imported). */
     fun owwReady(c: Context): Boolean {

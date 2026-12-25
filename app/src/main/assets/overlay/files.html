@@ -622,7 +622,7 @@ const isDir=p=>{const x=shown.find(r=>r[0]===p);if(x)return!!x[1].d;const k=kids
 const endSel=()=>{edit=false;sel.clear();render()};
 function setClip(mode,paths){if(!paths.length)return;clip={mode,paths};endSel();toast('Open a folder, then tap Paste here')}
 async function pasteClip(){if(!clip||pinned||searchText())return;const c=clip,to=cwd;clip=null;render();await act({op:c.mode,paths:c.paths,to})}
-function del(n){if(!n.length)return;endSel();act({op:'delete',paths:n}).then(r=>r.ok&&toast('Deleted '+(n.length>1?n.length+' items':bn(n[0])),'Undo',()=>act({op:'undo',n:n.length})))}
+function del(n){if(!n.length)return;endSel();act({op:'delete',paths:n}).then(r=>r.ok&&toast(r.n<n.length?r.msg:'Deleted '+(n.length>1?n.length+' items':bn(n[0])),'Undo',()=>act({op:'undo',n:r.n||n.length})))}
 function share(n){if(!n.length)return;const dirs=n.some(isDir);
  if(n.length===1&&!dirs)return act({op:'share',paths:n});
  menu(`<h2>Share ${n.length>1?plural(n.length,'item'):esc(bn(n[0]))}</h2><p></p>`,[{items:[!dirs&&{t:'Share files',ic:'share',on:()=>act({op:'share',paths:n})},{t:'Share as one ZIP',ic:'arc',on:()=>act({op:'sharezip',paths:n})}]}])}
@@ -661,6 +661,7 @@ function mainMenu(){const lab={name:'Name',date:'Date',size:'Size',type:'Type'};
   {items:[
    {t:gridView?'List view':'Grid view',ic:gridView?'list':'grid',on:()=>{gridView=!gridView;nat('setp','grid',gridView?'1':'0');render()}},
    {t:'Show hidden files',ic:'eye',v:showHidden?'On':'Off',on:()=>setHidden(!showHidden)},
+   {t:'Copy folder path',ic:'disk',on:()=>{nat('copyText','/'+cwd);toast('Path copied')}},
    {t:'Storage',ic:'disk',on:storageDlg},
    {t:'Go to path…',ic:'pin',on:()=>addrMode(true)},
    {t:'Refresh',ic:'refresh',on:()=>{nat('forget');cache.clear();refreshSpace();render()}}]}])}

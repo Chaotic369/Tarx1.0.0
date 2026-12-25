@@ -82,7 +82,13 @@ class LiveService : Service() {
 
 
 /** Registers Tarx as a selectable default digital assistant (Settings > Apps > Default apps > Digital assistant). */
-class TarxVoiceInteractionService : VoiceInteractionService()
+class TarxVoiceInteractionService : VoiceInteractionService() {
+    /** The system binds this after a reboot or a killed process, so bring everything back. */
+    override fun onReady() {
+        super.onReady()
+        com.tarx.app.StandbyService.start(this)
+    }
+}
 
 class TarxSessionService : VoiceInteractionSessionService() {
     override fun onNewSession(args: Bundle?): VoiceInteractionSession = object : VoiceInteractionSession(this) {
