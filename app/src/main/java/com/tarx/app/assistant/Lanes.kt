@@ -84,6 +84,18 @@ class FileLaneStore(private val file: File) : LaneStore {
  * detects app version updates (`longVersionCode`), guards single-run concurrency, catches mid-run service restarts,
  * marks actions needing attention when Slow fails, and logs compact per-step lines.
  */
+/** Looks at what the steps touch, not only the task's name. */
+private fun safeToQueue(a: ActionDef) = a.steps.none { step ->
+    listOfNotNull(step.target?.text, step.target?.contentDesc, step.target?.viewId).any { com.tarx.app.executor.LabelMatch.risky(it) }
+}
+
+/** "stop" drops every task still waiting its turn. */
+object RunQueue {
+    @Volatile var stops = 0
+        private set
+    fun clear() { stops++ }
+}
+
 class LaneEngine(
     private val store: LaneStore,
     private val clock: () -> Long = { System.currentTimeMillis() },
@@ -101,8 +113,19 @@ class LaneEngine(
     fun isRunning(): Boolean = activeRun.get()
 
     /** Guards non-lane runs (such as F14 test replays) so only one action can run at a time. */
-    suspend fun <T> withSingleRunGuard(actionId: Long, actionName: String, onBusy: (String) -> T, block: suspend () -> T): T {
-        if (!activeRun.compareAndSet(false, true)) {
+    suspend fun <T> withSingleRunGuard(actionId: Long, actionName: String, onBusy: (String) -> T, queueable: Boolean = true, block: suspend () -> T): T {
+        // A second task waits its turn (up to 60 s). One that pays, sends or deletes never starts later by itself.
+        val seen = RunQueue.stops
+        var free = activeRun.compareAndSet(false, true)
+        if (!free && queueable && !com.tarx.app.executor.LabelMatch.risky(actionName)) {
+            var waited = 0L
+            while (!free && waited < 60_000L && RunQueue.stops == seen) {
+                kotlinx.coroutines.delay(50); waited += 50
+                free = activeRun.compareAndSet(false, true)
+            }
+            if (free && RunQueue.stops != seen) { activeRun.set(false); free = false }
+        }
+        if (!free) {
             val other = activeRunName ?: "another action"
             return onBusy("Another action (\"$other\") is already running. Wait for it to finish before starting \"$actionName\".")
         }
@@ -110,6 +133,9 @@ class LaneEngine(
         activeRunName = actionName
         return try {
             block()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            RunQueue.clear()   // a stopped task takes the waiting ones with it
+            throw e
         } finally {
             activeRunId = 0L
             activeRunName = null
@@ -262,7 +288,7 @@ class LaneEngine(
         make: (ScreenDriver, LaneProfile, () -> Unit) -> StepExecutor,
         onEvent: (StepEvent) -> Unit,
         onLane: (String) -> Unit = {},
-    ): String? = withSingleRunGuard(a.id, a.name, onBusy = { it }) {
+    ): String? = withSingleRunGuard(a.id, a.name, onBusy = { it }, queueable = safeToQueue(a)) {
         val d = resolve(a)
         val restartBefore = serviceRestartMs()
         put(a.id) { it.copy(inFlight = true) }
@@ -441,7 +467,7 @@ object Lanes {
     fun isRunning(app: TarxApp): Boolean = engine(app).isRunning()
 
     suspend fun <T> withSingleRunGuard(app: TarxApp, a: ActionDef, onBusy: (String) -> T, block: suspend () -> T): T =
-        engine(app).withSingleRunGuard(a.id, a.name, onBusy, block)
+        engine(app).withSingleRunGuard(a.id, a.name, onBusy, safeToQueue(a), block)
 
     private val VOICE_SET = Regex("^(?:make|set|put) (.+?) (?:to |in |on )?(?:the )?(fast|slow) ?lane$")
     private val VOICE_AUTO = Regex("^let (?:tarx|tars|tarz) (?:choose|decide) for (.+)$")

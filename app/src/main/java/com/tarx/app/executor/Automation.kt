@@ -156,6 +156,21 @@ object ScreenOcr {
     private val executor = Executors.newSingleThreadExecutor()
     /** One warm recogniser for the whole process: creating and closing one per call reloads the model every time. */
     private val sharedRecognizer by lazy { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
+    private val hindiRecognizer by lazy {
+        TextRecognition.getClient(com.google.mlkit.vision.text.devanagari.DevanagariTextRecognizerOptions.Builder().build())
+    }
+
+    /** Only the items written in Devanagari; English stays with the faster Latin reader. */
+    suspend fun hindiItems(bmp: Bitmap): List<OcrLine> = suspendCancellableCoroutine { c ->
+        hindiRecognizer.process(InputImage.fromBitmap(bmp, 0))
+            .addOnSuccessListener { text ->
+                val out = text.textBlocks.flatMap { it.lines }.flatMap { l ->
+                    OcrSplit.items(l.elements.mapNotNull { e -> e.boundingBox?.let { OcrSplit.Word(e.text, it.left, it.top, it.right, it.bottom) } })
+                }.filter { line -> line.text.any { it in '\u0900'..'\u097F' } }
+                if (c.isActive) c.resume(out)
+            }
+            .addOnFailureListener { if (c.isActive) c.resume(emptyList()) }
+    }
     /** Runs one tiny recognition in the background at start, so the first real OCR (first sparse / web screen) does not load the model. */
     suspend fun warm() { runCatching { lines(Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)) } }
 

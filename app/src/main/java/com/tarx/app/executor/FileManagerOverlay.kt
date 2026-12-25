@@ -131,9 +131,12 @@ object FileManagerOverlay {
         val m = wm
         web = null; ready = false; queue.clear(); busy = 0; cwd = ""
         stopWatching()
-        runCatching { v.evaluateJavascript("fm.bye()", null) }
-        main.postDelayed({ runCatching { m?.removeView(v) }; runCatching { v.destroy() } }, 190L)
+        val pop = card ?: return
+        card = null
+        pop.fold(m) { runCatching { v.destroy() } }
     }
+
+    private var card: PopCard? = null
 
     private fun show(c: Context, rel: String): Boolean = onMain {
         if (web != null) return@onMain true
@@ -158,12 +161,15 @@ object FileManagerOverlay {
         v.setOnKeyListener { _, code, e ->
             if (code == KeyEvent.KEYCODE_BACK && e.action == KeyEvent.ACTION_UP) { if (ready) v.evaluateJavascript("fm.back()", null) else hide(); true } else false
         }
-        val p = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT, type,
-            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED, PixelFormat.TRANSLUCENT
-        ).apply { softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN }
         v.loadUrl("file:///android_asset/overlay/files.html")
-        if (runCatching { manager.addView(v, p) }.isFailure) { v.destroy(); return@onMain false }
+        // The page is laid out wider than the card and scaled to fit, so everything in it is smaller.
+        v.settings.useWideViewPort = true
+        v.settings.loadWithOverviewMode = true
+        val pop = runCatching {
+            com.tarx.app.browser.FloatingBrowser.hide()
+            PopCard(host, type, v, "Files") { hide() }.also { it.show(manager) }
+        }.getOrNull() ?: run { v.destroy(); return@onMain false }
+        card = pop
         web = v; wm = manager; ready = false; startPath = rel; cwd = rel; queue.clear()
         v.requestFocus()
         true

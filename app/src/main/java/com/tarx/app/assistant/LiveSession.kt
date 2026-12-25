@@ -346,6 +346,18 @@ When you finish a task, say so in one short sentence. If the user says stop or g
     /** Asleep in the background: no 40 s window, nothing is done or said until the name is heard. */
     @Volatile internal var standby = false
         private set
+    @Volatile private var cardClosed = false
+
+    /** The card's close button. Local mode keeps listening for the name; a Gemini session ends, so no audio keeps going out. */
+    private fun closeCard() {
+        if (!localMode) { stop(); return }
+        enterStandby(); cardClosed = true; app.overlay.hideLive()
+    }
+
+    private fun showCard(ps: com.tarx.app.data.Prefs) {
+        app.overlay.showLive(com.tarx.app.executor.OverlayStyle(ps.overlayOpacity, ps.overlayBg, ps.overlayText, ps.overlayRadius, ps.overlayOrb, ps.overlayOutline)) { closeCard() }
+    }
+
     internal fun enterStandby() {
         standby = true; askedAt = 0L
         lastUserText = ""; recentUserText = ""; typedRequest = ""; buf.setLength(0); lastKind = ""   // "Tars, go to sleep" must not wake it again
@@ -356,6 +368,7 @@ When you finish a task, say so in one short sentence. If the user says stop or g
     internal fun wake() {
         if (!standby) return
         standby = false; strictName = false; muteTurn = false; askedAt = System.currentTimeMillis()
+        if (cardClosed) { cardClosed = false; showCard(app.settings.prefsNow()) }
         app.overlay.updateLive("Listening…")
     }
     /** Last transcript piece of the sentence that put Tarx to sleep. */
@@ -551,7 +564,8 @@ When you finish a task, say so in one short sentence. If the user says stop or g
             runCatching { LiveService.start(app) }   // may be refused from the background; the wake-word service then keeps the process alive
             SongPlay.warm(app)   // background player is loaded as the orb starts
             val ps = app.settings.prefsNow()
-            app.overlay.showLive(com.tarx.app.executor.OverlayStyle(ps.overlayOpacity, ps.overlayBg, ps.overlayText, ps.overlayRadius, ps.overlayOrb, ps.overlayOutline)) { stop() }
+            cardClosed = false
+            showCard(ps)
             if (useLocal) { app.overlay.updateLive("Starting fast local..."); local.begin(token) }
             else { app.overlay.updateLive("Connecting…"); connect(key!!, token) }
         }
@@ -1974,7 +1988,7 @@ When you finish a task, say so in one short sentence. If the user says stop or g
                                     val bmp = com.tarx.app.executor.HotFrame.fresh() ?: ScreenOcr.screenshot(svc) ?: throw StepFailure(if (drv.visionBlocked()) "SCREENSHOT UNAVAILABLE: this app blocks screenshots. ${com.tarx.app.executor.SecureScreen.TREE_FIRST}" else "SCREENSHOT UNAVAILABLE (Android 11+ needed, or the screen is protected or off). ${com.tarx.app.executor.SecureScreen.TREE_FIRST}")
                                     val lines = ScreenOcr.lines(bmp)
                                     val (w, h) = drv.screenSize()
-                                    val annotated = runCatching { ScreenOcr.annotate(bmp, ScreenIndex.last, w, h) }.getOrDefault(bmp)
+                                    val annotated = runCatching { ScreenOcr.annotate(bmp, ScreenIndex.last.filter { it.idx <= 220 }, w, h) }.getOrDefault(bmp)
                                     val b64 = ScreenOcr.jpegBase64(annotated)
                                     if (localMode) localShot = b64
                                     else pendingVideoShot = b64
@@ -1983,12 +1997,16 @@ When you finish a task, say so in one short sentence. If the user says stop or g
                                 "task_plan" -> { desc = "Plan"; TaskPlan.apply(app, s("action"), s("value")).also { if (!it.startsWith("FAILED")) TaskGuard.onPlan(s("action")) } }
                                 "task_start" -> { desc = "Task: ${s("goal")}"; autoSaveTask(); trace.begin(s("goal"), drv.currentPackage(), s("contact")); "Task started. Every step that works is remembered on the phone." }
                                 "tap_element" -> { val q = s("query"); val dbl = b("doubleTap"); desc = (if (dbl) "Double-tap " else "Tap ") + "\"$q\""; // an icon with no label, known by name from the hot cache: tapped through the same checks as tap_node
-                                    val cached = ScreenIndex.findLocal(q)
+                                    val ref = com.tarx.app.executor.TapRecall.isReference(q) && com.tarx.app.executor.TapRecall.has()
+                                    val cached = if (ref) com.tarx.app.executor.TapRecall.find(q) ?: throw StepFailure("I can't tell which one you mean on this screen.") else ScreenIndex.findLocal(q)
                                     // found by one of its other names ("search bar"): the tree search below would not know it
                                     val byAlias = cached?.takeIf { n -> n.idx >= 0 && (n.aliases.any { ScreenIndex.normalizeKey(it) == ScreenIndex.normalizeKey(q) } || ScreenIndex.normalizeKey(q) !in ScreenIndex.normalizeKey(n.label)) }
                                     val mapped = if (com.tarx.app.executor.LabelMatch.risky(q)) null
                                         else (byAlias ?: if (cached != null) null else ScreenMapper.find(q))?.takeIf { it.label.isBlank() || !com.tarx.app.executor.LabelMatch.risky(it.label) }
-                                    act(Step(StepType.TAP, if (mapped != null) posTarget(mapped.idx) else Target(text = q, contentDesc = q), mode = if (dbl) "double" else null, timeoutMs = 6000, retries = 0)) }
+                                    val chosen = if (ref) cached else mapped
+                                    val pkgBefore = ScreenIndex.snapshot.pkg
+                                    act(Step(StepType.TAP, if (chosen != null) posTarget(chosen.idx) else Target(text = q, contentDesc = q), mode = if (dbl) "double" else null, timeoutMs = 6000, retries = 0))
+                                        .also { com.tarx.app.executor.TapRecall.note(pkgBefore, chosen ?: cached) } }
                                 "tap_node" -> { val i = d("index")?.toInt() ?: throw StepFailure("tap_node needs index"); val dbl = b("doubleTap"); desc = (if (dbl) "Double-tap " else "Tap ") + "#$i"
                                     val tapLabel = ScreenIndex.get(i)?.label.orEmpty()
                                     val again = tapLabel.trim().length >= 12 && !tappedLabels.add(tapLabel.trim().lowercase())

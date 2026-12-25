@@ -114,6 +114,13 @@ object BrowserVoice {
 
     /** True if the phrase was a browser command. "say" gets the result. */
     fun handle(phrase: String, say: (String) -> Unit): Boolean {
+        // "keep it" / "keep it for 30 seconds" holds the fetch card
+        Regex("(?:keep|hold) (?:it|this|the card)(?: open| up)?(?: for (\\d{1,3}) ?(seconds?|minutes?))?[.!]?", RegexOption.IGNORE_CASE)
+            .matchEntire(phrase.trim())?.takeIf { FloatingBrowser.showing }?.let {
+                val n = it.groupValues[1].toIntOrNull() ?: 60
+                FloatingBrowser.hold(if (it.groupValues[2].startsWith("m", true)) n * 60 else n)
+                return true
+            }
         val s = space?.takeIf { it.isOnScreen() } ?: return false
         var t = phrase.trim().trimEnd('.', '!', '?')
         var pane = ""

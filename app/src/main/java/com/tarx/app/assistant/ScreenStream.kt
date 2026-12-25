@@ -155,6 +155,11 @@ object ScreenStream {
         return e.b64
     }
 
+    /** A private copy of the newest frame and when it arrived; no encoding and no rate limit. */
+    fun latest(): Pair<android.graphics.Bitmap, Long>? = synchronized(frameLock) {
+        frame?.takeIf { active }?.let { android.graphics.Bitmap.createBitmap(it, 0, 0, frameW, frameH) to frameAt }
+    }
+
     // ---------- internals ----------
 
     private fun teardown() {
@@ -226,6 +231,7 @@ object ScreenStream {
             img.close()
         }
         Perf.logUs("stream.copy", (System.nanoTime() - t0) / 1000)
+        com.tarx.app.executor.HotFrame.onStreamFrame?.invoke()
         scheduleSend()
     }
 

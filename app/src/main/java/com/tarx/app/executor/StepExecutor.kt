@@ -1561,11 +1561,28 @@ class StepExecutor(
     /** F24: the "#number" element the caller has just re-checked on the current tree (label and bounds). */
     var checkedElement: com.tarx.app.data.Target? = null
 
+    /**
+     * A taught tap whose element is already cached, unchanged and exactly as learned: no new screen read.
+     * Anything less certain (changed screen, repeats, risky words, strict mode) takes the careful path.
+     */
+    private suspend fun fromHotCache(step: Step, t: com.tarx.app.data.Target): Match? {
+        if (strict || t.nth != null || step.mode != null || (step.type != StepType.TAP && step.type != StepType.LONG_PRESS && step.type != StepType.HOLD)) return null
+        val snap = ScreenIndex.snapshot
+        if (!snap.complete || ScreenIndex.dirty || snap.pkg != driver.currentPackage()) return null
+        val n = snap.nodes.singleOrNull {
+            it.clickable && it.target.viewId == t.viewId && it.target.text == t.text && it.target.contentDesc == t.contentDesc
+        } ?: return null
+        if (LabelMatch.risky(n.label)) return null
+        val node = n.handle?.fresh()?.takeIf { it.visible && it.enabled } ?: return null
+        return Match(node, node.bounds.cx, node.bounds.cy, "hot cache")
+    }
+
     private suspend fun locate(step: Step): Match {
         val t = step.target ?: throw StepFailure("This step has no target")
         val hasSemantic = !t.viewId.isNullOrBlank() || !t.text.isNullOrBlank() || !t.contentDesc.isNullOrBlank()
         val ocrAllowed = laneProfile?.allowOcr != false
         if (hasSemantic) {
+            fromHotCache(step, t)?.let { return it }
             val readLabel = t.text?.takeIf { it.isNotBlank() } ?: t.contentDesc?.takeIf { it.isNotBlank() }
             val began = clock()
             var popupChecked = false

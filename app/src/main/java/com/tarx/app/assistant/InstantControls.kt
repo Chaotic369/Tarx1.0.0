@@ -846,6 +846,7 @@ object InstantControls {
                 override fun screenTarget(query: String): InstantStep.Tap? {
                     val q = norm(query)
                     if (q.length < 2) return null
+                    if (com.tarx.app.executor.TapRecall.isReference(q) && com.tarx.app.executor.TapRecall.has()) return InstantStep.Tap(q, -1, 0, 0, q)
                     val autoPin = (ctx.applicationContext as? TarxApp)?.let { it.settings.autoPinPayNow || it.latestPrefs.autoPinPay } == true
                     if (!autoPin && q.split(' ').any { it in payGuardWords }) return null
                     val hit = com.tarx.app.executor.ScreenIndex.findLocal(q) ?: ScreenMapper.find(q)

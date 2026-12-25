@@ -34,7 +34,7 @@ object NameKey {
 }
 
 /** One element, as far as naming it goes. [names] are everything it may be called; [label] is what it shows. */
-class Named(val label: String, val names: List<String>, val tappable: Boolean, val bounds: Bounds)
+class Named(val label: String, val names: List<String>, val tappable: Boolean, val bounds: Bounds, val numbered: String? = null)
 
 /**
  * Name lookup over one screen read, built once when the read is published, so a lookup does no text cleaning.
@@ -56,6 +56,22 @@ class ElementIndex(private val items: List<Named>) {
         }
     }
 
+    private val numbered: Map<String, Int> = items.indices.mapNotNull { i ->
+        items[i].numbered?.let { NameKey.squash(it) to i }
+    }.toMap()
+
+    private fun numberedAt(query: String): Int? {
+        val key = NameKey.of(query)
+        numbered[NameKey.squash(key)]?.let { return it }
+        if (exact.containsKey(key)) return null   // a real element is called exactly this
+        val (name, n) = ElementHandles.parse(key) ?: return null
+        if (n > 0) return numbered[NameKey.squash("$name $n")]
+        return items.indices.filter { items[it].numbered?.substringBeforeLast(' ') == name }
+            .maxByOrNull { items[it].numbered!!.substringAfterLast(' ').toInt() }
+    }
+
+    fun isNumbered(query: String): Boolean = numberedAt(query) != null
+
     private fun add(map: HashMap<String, MutableList<Int>>, key: String, i: Int) {
         val list = map.getOrPut(key) { ArrayList(2) }
         if (list.isEmpty() || list.last() != i) list.add(i)
@@ -68,6 +84,7 @@ class ElementIndex(private val items: List<Named>) {
     fun find(query: String, sameNameOnly: Boolean = false): Int {
         val key = NameKey.of(query)
         if (key.length < 2) return NONE
+        numberedAt(query)?.let { return if (sameNameOnly) NONE else it }
         pick(exact[key]).let { if (it != NONE) return it }
         pick(squashed[NameKey.squash(key)]).let { if (it != NONE) return it }
         if (!sameNameOnly) {

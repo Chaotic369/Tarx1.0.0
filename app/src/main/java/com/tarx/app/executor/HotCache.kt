@@ -9,7 +9,7 @@ object HotCache {
     private class Patch(val node: UiNode, val label: String, val at: Long)
     private val patches = java.util.concurrent.ConcurrentHashMap<String, Patch>()
     private const val PATCH_MAX_AGE_MS = 3_000L
-    private const val PATCH_MAX_NODES = 60
+    private const val PATCH_MAX_NODES = 200
 
     /** Indexes only the changed subtree [root]. Returns true when a tappable name was added. */
     fun patch(root: UiNode): Boolean {
@@ -47,6 +47,7 @@ object HotCache {
         val snap = ScreenIndex.snapshot
         // Unchanged screen: the read answers alone. Changed: only the element's own name counts, and the app is asked about twins.
         val current = current(snap)
+        if (!current && snap.names.isNumbered(name)) return null
         val sameApp = current || svc.rootInActiveWindow?.packageName?.toString() == snap.pkg
         val at = if (sameApp) snap.names.find(name, sameNameOnly = !current) else ElementIndex.NONE
         if (current && at == ElementIndex.AMBIGUOUS) return null

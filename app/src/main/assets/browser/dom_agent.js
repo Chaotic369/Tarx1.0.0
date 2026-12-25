@@ -405,7 +405,8 @@
     let text = tidy(main && main.innerText);
     if (text.length < 200) text = tidy(document.body.innerText);
     const needsUser = location.pathname.startsWith('/sorry') || [...document.querySelectorAll('input[type=password], iframe[src*="captcha"], iframe[src*="challenges.cloudflare"]')].some(visible);
-    return JSON.stringify({ url: location.href, title: tidy(document.title), answer, results, text: text.slice(0, 6000), needsUser, done: document.readyState === 'complete' });
+    const images = [...new Set([...document.images].filter(i => i.naturalWidth >= 100 && i.naturalHeight >= 80 && /^(https?:|data:image\/(jpe?g|png|webp))/.test(i.currentSrc || i.src) && visible(i)).map(i => i.currentSrc || i.src).filter(u => u.length < 120000))].slice(0, 6);
+    return JSON.stringify({ url: location.href, title: tidy(document.title), images, answer, results, text: text.slice(0, 6000), needsUser, done: document.readyState === 'complete' });
   }
 
   function run(cmd, a) {

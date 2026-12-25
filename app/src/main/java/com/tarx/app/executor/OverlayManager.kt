@@ -252,6 +252,27 @@ class OverlayManager(private val ctx: Context) {
     }
     private fun closePillIn(ms: Long) { main.removeCallbacks(collapsePill); main.postDelayed(collapsePill, ms) }
 
+    @Volatile var extraWindow: View? = null
+
+    val orbAccent: Int? get() = card?.orb?.accent
+
+    /** Centre and width of the overlay orb on screen, or null when no overlay is up. */
+    fun orbSpot(): IntArray? {
+        val o = card?.takeIf { it.isAttachedToWindow && it.visibility == View.VISIBLE }?.orb ?: return null
+        val at = IntArray(2); o.getLocationOnScreen(at)
+        val w = (o.width * o.scaleX).toInt()
+        return intArrayOf(at[0] + w / 2, at[1] + (o.height * o.scaleY).toInt() / 2, w)
+    }
+
+    /** Fades the normal overlay out while the fetch card stands in for it, and back. It is never moved. */
+    fun standAside(on: Boolean) {
+        val v = card ?: return
+        v.animate().cancel()
+        if (on) v.animate().alpha(0f).setStartDelay(0L).setDuration(200L).withEndAction { v.visibility = View.INVISIBLE }.start()
+        else { v.visibility = View.VISIBLE; v.animate().alpha(1f).setStartDelay(260L).setDuration(220L).withEndAction { v.animate().startDelay = 0L }.start() }
+    }
+    fun floatingHost(): Pair<Context, Int>? = if (canDraw()) (svc ?: ctx) to overlayType() else null
+
     fun attach(s: TarxAccessibilityService) { svc = s }
     fun detach() { BlackoutOverlay.close(); main.post { hideAll(); svc = null } }
 
@@ -372,7 +393,7 @@ class OverlayManager(private val ctx: Context) {
             setPadding(dp(8), dp(1), dp(1), dp(1))
             addView(orb, LinearLayout.LayoutParams(dp(18), dp(18)))
             addView(labels, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(7); marginEnd = dp(2) })
-            addView(stop, LinearLayout.LayoutParams(dp(30), dp(30)))
+            addView(stop, LinearLayout.LayoutParams(dp(40), dp(40)))
         }
         if (!dark) applyShadow(row, 9)
         pillTitle = titleView; pillState = stateView; pillOrb = orb
@@ -567,9 +588,19 @@ class OverlayManager(private val ctx: Context) {
         private var expanded: Boolean? = null
         private var smallOrbPx = dp(32)
         private var lift = 0f
-        private var centerX = ctx.resources.displayMetrics.widthPixels / 2
+        
 
-        fun setReply(on: Boolean) { reply = on; relayout() }
+        private val collapseReply = Runnable { reply = false; relayout() }
+        fun setReply(on: Boolean) {
+            removeCallbacks(collapseReply)
+            if (!on) { if (reply) postDelayed(collapseReply, 2500L) }
+            else if (!reply) { reply = true; relayout() }
+        }
+        /** Allowed window x: an offset from the centre for the caption card, from the left for the timer. */
+        private fun xRange(): IntRange {
+            val free = (ctx.resources.displayMetrics.widthPixels - width.coerceAtLeast(dp(60))).coerceAtLeast(0)
+            return if (timerOnly) 0..free else -(free / 2)..(free / 2)
+        }
 
         private fun relayout() {
             val timer = want[tBox] == true
@@ -595,11 +626,13 @@ class OverlayManager(private val ctx: Context) {
             cap.visibility = if (open && captionsOn) VISIBLE else GONE
             if (changed && open) { cap.alpha = 0f; cap.animate().alpha(1f).setDuration(dur(360L)).start() } else cap.alpha = 1f
         }
-        val params: WindowManager.LayoutParams = lp(Gravity.TOP or Gravity.START, 0).apply {
+        val params: WindowManager.LayoutParams = lp(Gravity.TOP or if (timerOnly) Gravity.START else Gravity.CENTER_HORIZONTAL, 0).apply {
             // the island starts centred under the status bar; the timer keeps its corner
-            x = if (timerOnly) dp(10) - shH else (ctx.resources.displayMetrics.widthPixels - dp(272)) / 2 - shH
+            x = if (timerOnly) dp(10) - shH else 0
             y = dp(44) - shTop
         }
+
+        private var homeX = params.x   // where the person left it
 
         // touch state
         private var downX = 0f; private var downY = 0f; private var startX = 0; private var startY = 0
@@ -610,9 +643,9 @@ class OverlayManager(private val ctx: Context) {
             clipChildren = false; clipToPadding = false
             setPadding(shH, shTop, shH, shBot)
 
-            if (!timerOnly) addOnLayoutChangeListener { _, l, _, r, _, ol, _, or, _ ->
+            addOnLayoutChangeListener { _, l, _, r, _, ol, _, or, _ ->
                 if (r - l != or - ol && !dragging) post {
-                    val x = (centerX - width / 2).coerceIn(0, (ctx.resources.displayMetrics.widthPixels - width).coerceAtLeast(0))
+                    val x = homeX.coerceIn(xRange())
                     if (x != params.x && isAttachedToWindow) { params.x = x; runCatching { wm()?.updateViewLayout(this, params) } }
                 }
             }
@@ -647,7 +680,7 @@ class OverlayManager(private val ctx: Context) {
             tPauseIcon = SvgIconView(c, SVG_PAUSE, filled = true)
             tPauseWrap = FrameLayout(c).apply {
                 contentDescription = "Pause"
-                layoutParams = LinearLayout.LayoutParams(dp(26), dp(26)).apply { marginStart = dp(2); marginEnd = dp(2) }
+                layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginStart = dp(2); marginEnd = dp(2) }
                 addView(tPauseIcon, FrameLayout.LayoutParams(dp(13), dp(13), Gravity.CENTER))
                 setOnClickListener { BlackoutOverlay.togglePause() }
             }
@@ -656,8 +689,8 @@ class OverlayManager(private val ctx: Context) {
                 if (trackColor) tIcons.add(iv)
                 val wrap = FrameLayout(c).apply {
                     contentDescription = desc
-                    layoutParams = LinearLayout.LayoutParams(dp(24), dp(24)).apply { marginStart = dp(2); marginEnd = dp(2) }
-                    addView(iv, FrameLayout.LayoutParams(dp(11), dp(11), Gravity.CENTER))
+                    layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginStart = dp(2); marginEnd = dp(2) }
+                    addView(iv, FrameLayout.LayoutParams(dp(15), dp(15), Gravity.CENTER))
                     setOnClickListener { onClick() }
                 }
                 return wrap to iv
@@ -670,6 +703,7 @@ class OverlayManager(private val ctx: Context) {
             tBtns.orientation = LinearLayout.HORIZONTAL; tBtns.gravity = Gravity.CENTER_VERTICAL; tBtns.visibility = GONE
             tBtns.addView(tPauseWrap)
             tBtns.addView(resetBtn)
+            tBtns.addView(blkBtn)
             
             tBtns.addView(stopBtn)
             want[tBtns] = false
@@ -723,7 +757,7 @@ class OverlayManager(private val ctx: Context) {
         /** The open tray is much bigger than the pill, so pull the card back inside the screen. */
         fun keepOnScreen() {
             val dm = ctx.resources.displayMetrics
-            val x = params.x.coerceIn(0, (dm.widthPixels - width).coerceAtLeast(0))
+            val x = params.x.coerceIn(xRange())
             val y = params.y.coerceIn(0, (dm.heightPixels - height).coerceAtLeast(0))
             if (x != params.x || y != params.y) {
                 params.x = x; params.y = y
@@ -861,7 +895,7 @@ class OverlayManager(private val ctx: Context) {
         private fun begin(e: MotionEvent) {
             downX = e.rawX; downY = e.rawY; startX = params.x; startY = params.y; dragging = false
         }
-        private fun beyondSlop(e: MotionEvent) = kotlin.math.abs(e.rawX - downX) + kotlin.math.abs(e.rawY - downY) > dp(6)
+        private fun beyondSlop(e: MotionEvent) = kotlin.math.abs(e.rawX - downX) + kotlin.math.abs(e.rawY - downY) > dp(14)
 
         override fun onInterceptTouchEvent(e: MotionEvent): Boolean {
             // Scrolls and taps inside the panel belong to the panel, not to card dragging.
@@ -899,7 +933,7 @@ class OverlayManager(private val ctx: Context) {
             val dm = ctx.resources.displayMetrics
             val maxX = (dm.widthPixels - width.coerceAtLeast(dp(60))).coerceAtLeast(0)
             val maxY = (dm.heightPixels - height.coerceAtLeast(dp(70))).coerceAtLeast(0)
-            val nx = (startX + (e.rawX - downX).toInt()).coerceIn(0, maxX)
+            val nx = (startX + (e.rawX - downX).toInt()).coerceIn(xRange())
             val ny = (startY + (e.rawY - downY).toInt()).coerceIn(0, maxY)
             if (nx != params.x || ny != params.y) {
                 params.x = nx; params.y = ny
@@ -911,7 +945,8 @@ class OverlayManager(private val ctx: Context) {
         }
 
         private fun shrinkToTarget(on: Boolean) {
-            pivotX = (downX - startX).coerceIn(0f, width.coerceAtLeast(1).toFloat())
+            val left = if (timerOnly) startX else (ctx.resources.displayMetrics.widthPixels - width) / 2 + startX
+            pivotX = (downX - left).coerceIn(0f, width.coerceAtLeast(1).toFloat())
             pivotY = (downY - startY).coerceIn(0f, height.coerceAtLeast(1).toFloat())
             val sc = if (on) (dp(48).toFloat() / maxOf(width, height).coerceAtLeast(dp(48))).coerceIn(0.24f, 0.55f) else 1f
             val al = if (on) 0.88f else 1f
@@ -922,8 +957,9 @@ class OverlayManager(private val ctx: Context) {
         }
 
         private fun endTouch(action: Int) {
-            if (dragging) centerX = params.x + width / 2
+            
             val wasDragging = dragging; val close = wasDragging && targetHot && action == MotionEvent.ACTION_UP
+            if (wasDragging) homeX = params.x
             dragging = false; targetHot = false
             removeDragTarget()
             if (close) { onEnd(); return }
@@ -950,7 +986,7 @@ class OverlayManager(private val ctx: Context) {
                 orbOnly = true; tray.animate().cancel(); tray.visibility = GONE; relayout()
             } else {
                 orbOnly = false
-                toggleTray()
+                relayout()   // no button panel: a tap only opens or folds the caption
             }
         }
     }
@@ -1218,6 +1254,7 @@ class OverlayManager(private val ctx: Context) {
     }
 
     private fun drawLive(text: String) = main.post {
+        com.tarx.app.browser.FloatingBrowser.transcript(text)
         val c = card ?: return@post
         c.refreshTray()
         val tv = c.tv
@@ -1312,7 +1349,7 @@ class OverlayManager(private val ctx: Context) {
 
     private fun applyPassThrough(active: Boolean): Boolean {
         var changed = false
-        listOfNotNull<View>(card, pill, bubble, floatBtn, floating, typeBox, BlackoutOverlay.view).forEach { v ->
+        listOfNotNull<View>(card, pill, bubble, floatBtn, floating, typeBox, extraWindow, BlackoutOverlay.view).forEach { v ->
             val p = v.layoutParams as? WindowManager.LayoutParams ?: return@forEach
             val had = (p.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) != 0
             if (had == active) return@forEach
@@ -1348,7 +1385,7 @@ class OverlayManager(private val ctx: Context) {
     fun setHiddenForCaptureRaw(hide: Boolean) {
         val active = if (hide) hideCount.incrementAndGet() > 0 else hideCount.updateAndGet { maxOf(0, it - 1) } > 0
         runOnMainSync {
-            val views = listOfNotNull<View>(card, edgeGlow, pill, bubble, floatBtn, BlackoutOverlay.view)
+            val views = listOfNotNull<View>(card, edgeGlow, pill, bubble, floatBtn, extraWindow, BlackoutOverlay.view)
             if (active) {
                 views.forEach { v -> if (v !in savedVis) savedVis[v] = v.visibility; v.visibility = View.INVISIBLE }
             } else {

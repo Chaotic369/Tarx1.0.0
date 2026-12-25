@@ -394,6 +394,7 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
 
     // ---------------------------------------------------------------- Direct-mic Google Soda (AMBIENT_ONESHOT)
     /** Instant mode: the recogniser is re-armed with no delay of our own, so the gap between phrases is only what Android itself needs. */
+    private val STOP_ALL = Regex("(?:(?:tarx|tars|tarz) )?(?:stop|cancel|ruko|ruk jao|bas)(?: it| all| everything| karo| sab)?")
     private fun instantOn() = live.instant.on()
     private val chime by lazy { ChimeMute(app) }
 
@@ -533,6 +534,7 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
     private fun earEnd(text: String) {
         if (!active || !ready) return
         val cleaned = earClean(text) ?: run { TorchReflex.end("local"); live.instant.engine.reset(); return }
+        if (STOP_ALL.matches(cleaned.lowercase().trim().trimEnd('.', '!'))) RunQueue.clear()
         if (!live.standby) com.tarx.app.executor.SystemControl.torchHeard(app, "local", text)
         TorchReflex.end("local")
         if (live.standby && Standby.wakeRest(cleaned) == null && Standby.command(cleaned) != Standby.Cmd.END) { live.instant.engine.reset(); return }

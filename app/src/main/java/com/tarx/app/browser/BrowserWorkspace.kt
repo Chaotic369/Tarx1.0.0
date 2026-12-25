@@ -63,20 +63,19 @@ class BrowserWorkspace(val activity: ComponentActivity, val top: AiPane, private
         player.onHide = { player.view.visibility = View.VISIBLE; closeWeb() }
         player.onFull = { closeWeb() }
         paintHandle()
-        var lastTap = 0L
-        handle.setOnTouchListener { _, e ->
-            when (e.action) {
-                MotionEvent.ACTION_DOWN -> {
-                    if (e.eventTime - lastTap < 300) split(50)
-                    lastTap = e.eventTime
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    val at = IntArray(2).also { panes.getLocationOnScreen(it) }
-                    split(((e.rawY - at[1]) * 100 / panes.height).toInt())
-                }
+        // drag to resize, tap to step through sizes, double tap to swap sides, hold for full screen
+        val taps = android.view.GestureDetector(activity, object : android.view.GestureDetector.SimpleOnGestureListener() {
+            override fun onSingleTapConfirmed(e: MotionEvent): Boolean { split(if (pct < 45) 55 else if (pct < 70) 75 else 35); return true }
+            override fun onDoubleTap(e: MotionEvent): Boolean { swapSides(); return true }
+            override fun onLongPress(e: MotionEvent) { set("full") }
+            override fun onScroll(a: MotionEvent?, b: MotionEvent, dx: Float, dy: Float): Boolean {
+                val at = IntArray(2).also { panes.getLocationOnScreen(it) }
+                val p = ((b.rawY - at[1]) * 100 / panes.height).toInt()
+                split(if (panes.indexOfChild(tarx) == 0) 100 - p else p)
+                return true
             }
-            true
-        }
+        })
+        handle.setOnTouchListener { _, e -> taps.onTouchEvent(e); true }
         top.onHide = { set("hidden") }
         top.onFull = { set(if (mode == "full") beforeFull else "full") }
         bottom.onHide = { set("half") }
@@ -86,6 +85,13 @@ class BrowserWorkspace(val activity: ComponentActivity, val top: AiPane, private
     private fun weight(v: View, w: Int) {
         (v.layoutParams as LinearLayout.LayoutParams).weight = w.toFloat()
         v.requestLayout()
+    }
+
+    /** Page above Tarx, or Tarx above the page. */
+    private fun swapSides() {
+        val tarxFirst = panes.indexOfChild(tarx) == 0
+        panes.removeView(tarx)
+        panes.addView(tarx, if (tarxFirst) panes.childCount else 0)
     }
 
     fun split(p: Int) {
@@ -102,7 +108,7 @@ class BrowserWorkspace(val activity: ComponentActivity, val top: AiPane, private
 
     fun showData(heading: String, data: org.json.JSONObject): Unit = card.show(heading, data)
 
-    fun closePeek(): Unit = card.hide()
+    fun closePeek() { card.hide(); FloatingBrowser.hide() }
 
     /** The fetch pane full screen, on [url] or on the page it already holds. */
     fun openWeb(url: String = "") {

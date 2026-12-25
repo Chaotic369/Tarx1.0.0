@@ -16,6 +16,8 @@ data class IndexedNode(
     val aliases: List<String> = emptyList(),
     /** The element itself, so it can be re-checked and clicked after the screen has moved. */
     val handle: UiNode? = null,
+    /** Unique spoken name when the label is shared or missing. Holds only until the screen changes. */
+    val numbered: String? = null,
 )
 
 /** Atomic RAM snapshot shared by both Local Instant path and Gemini Live path. */
@@ -53,6 +55,8 @@ object ScreenIndex {
     fun findLocal(rawQuery: String): IndexedNode? {
         val snap = snapshot
         val key = normalizeKey(rawQuery)
+        // a number like "like 2" points somewhere else once anything changes: never guess it from an old read
+        if (snap.names.isNumbered(rawQuery) && stamp.dirty(snap.mark)) return null
         // coordinates are only usable while nothing has scrolled or switched
         val usable = snap.nodes.isNotEmpty() && !stamp.moved(snap.mark) &&
             (!stamp.dirty(snap.mark) || System.currentTimeMillis() - snap.updatedAt <= TREE_MAX_AGE_MS)
@@ -99,7 +103,9 @@ object ScreenIndex {
 
     fun normalizeKey(s: String?): String = NameKey.of(s)
 
-    fun invalidate(moved: Boolean = false) { stamp.touch(moved) }
+    /** When the screen last scrolled or switched; a stream frame older than this is not used. */
+    @Volatile var movedAt = 0L
+    fun invalidate(moved: Boolean = false) { if (moved) movedAt = android.os.SystemClock.elapsedRealtime(); stamp.touch(moved) }
 
     /** O(1) lookup by #index for tap_node / drag_node. */
     fun get(i: Int): IndexedNode? = snapshot.byIdx[i] ?: last.firstOrNull { it.idx == i }
@@ -118,14 +124,22 @@ object ScreenIndex {
         val named = nodes.map { n ->
             byIdx[n.idx] = n
             val id = n.target.viewId?.substringAfter(":id/")?.replace('_', ' ')
-            Named(n.label, listOfNotNull(n.label, n.target.text, n.target.contentDesc, id) + n.aliases, n.clickable || n.editable, n.bounds)
+            Named(n.label, listOfNotNull(n.label, n.target.text, n.target.contentDesc, id) + n.aliases, n.clickable || n.editable, n.bounds, n.numbered)
+        }
+        // same elements as last time (animations, video): keep the index that is already built
+        val old = snapshot
+        val same = old.nodes.size == nodes.size && nodes.indices.all { i ->
+            val a = nodes[i]; val b = old.nodes[i]
+            a.label == b.label && a.aliases == b.aliases && a.bounds == b.bounds && a.clickable == b.clickable &&
+                a.editable == b.editable && a.numbered == b.numbered && a.target.viewId == b.target.viewId &&
+                a.target.text == b.target.text && a.target.contentDesc == b.target.contentDesc
         }
         snapshot = HotSnapshot(
             pkg = pkg,
             updatedAt = System.currentTimeMillis(),
             nodes = nodes,
             byIdx = byIdx,
-            names = ElementIndex(named),
+            names = if (same) old.names else ElementIndex(named),
             complete = complete,
             description = description,
             hasWebView = webFound,
@@ -146,7 +160,9 @@ object ScreenIndex {
  * password fields never show their content.
  */
 object ScreenReader {
-    private const val MAX_VISIT = 3000
+    private const val MAX_VISIT = 6000
+    /** The hot cache holds this many; the AI's text still lists only maxOut, to stay short and quick. */
+    private const val MAX_CACHE = 1000
     private const val MAX_OUT = 220
     private const val MAX_CHARS = 12000
     private const val CACHE_FRESH_MS = 450L
@@ -295,7 +311,7 @@ object ScreenReader {
             val dupKey = if (!n.editable && label.isNotEmpty()) "${b.l / 4},${b.t / 4},${b.r / 4},${b.b / 4}|${label.lowercase()}" else null
             val skipDup = dupKey != null && !seen.add(dupKey)
             if (!skipDup && (label.isNotEmpty() || interactive || (isImg && b.area >= 3600)) && onScreen) {
-                if (out.size >= maxOut) omitted++ else {
+                if (out.size >= MAX_CACHE) omitted++ else {
                     val idx = out.size + 1
                     val nx = frac(b.cx.toFloat() / w); val ny = frac(b.cy.toFloat() / h)
                     val id = n.viewId?.substringAfter(":id/")
@@ -338,7 +354,7 @@ object ScreenReader {
                         editable = n.editable,
                         bounds = b,
                         clickable = n.clickable || n.longClickable || n.checked != null || isImg,
-                        print = if (withFingerprints) Fingerprint.of(n, flat, h) else null,
+                        print = if (withFingerprints && idx <= maxOut) Fingerprint.of(n, flat, h) else null,
                         aliases = if (n.password) emptyList() else ElementNames.of(n.viewId, n.hint, n.editable, shown),
                         handle = n,
                     )
@@ -349,6 +365,7 @@ object ScreenReader {
 
         visit(root)
         val foot = buildString {
+            if (out.size > maxOut) append("(+${out.size - maxOut} more elements known to the phone: tap them by name with tap_element)\n")
             if (omitted > 0) append("(+$omitted more elements not listed; scroll or ask for a narrower look)\n")
             if (out.size < 5) append("(few elements readable: this screen may be a canvas, video, game or image. Call look_screen.)\n")
         }
@@ -357,10 +374,19 @@ object ScreenReader {
             if (webFound) append(" webview=true")
             if (loaderFound) append(" loading=true")
         }
-        val rawText = head + extraHead + "\n" + sb + foot
+        val handled = ElementHandles.assign(out)
+        // the AI is shown the same names the phone answers to
+        val handleByIdx = handled.mapNotNull { n -> n.numbered?.let { n.idx to it } }.toMap()
+        val body = sb.toString().lineSequence().filter { line ->
+            (line.removePrefix("#").substringBefore(' ').toIntOrNull() ?: 0) <= maxOut
+        }.joinToString("\n") { line ->
+            val name = line.removePrefix("#").substringBefore(' ').toIntOrNull()?.let { handleByIdx[it] }
+            if (name == null) line else "$line name=\"$name\""
+        }
+        val rawText = head + extraHead + "\n" + body + foot
         val finalText = if (rawText.length <= MAX_CHARS) rawText else rawText.take(MAX_CHARS) + "\n(truncated)"
 
-        ScreenIndex.publish(pkg, out, finalText, webFound, loaderFound, mark,
+        ScreenIndex.publish(pkg, handled, finalText, webFound, loaderFound, mark,
             complete = omitted == 0 && visited <= MAX_VISIT && rawVisited <= MAX_VISIT * 2)
         if (learn) ScreenIndex.onRead?.let { cb -> val snap = out.toList(); runCatching { cb(pkg, snap) } }
         return finalText

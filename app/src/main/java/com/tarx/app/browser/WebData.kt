@@ -47,9 +47,9 @@ object WebData {
         return null
     }
 
-    private suspend fun dom(pane: AiPane, cmd: String): String = withTimeoutOrNull(3_000L) {
+    private suspend fun dom(pane: AiPane?, cmd: String): String = withTimeoutOrNull(3_000L) {
         suspendCancellableCoroutine<String> { c ->
-            val agent = pane.agent()
+            val agent = if (pane == null) FloatingBrowser.agent else pane.agent()
             if (agent == null) c.resume("") else agent.run(cmd) { if (c.isActive) c.resume(it) }
         }
     }.orEmpty()
@@ -58,18 +58,20 @@ object WebData {
     suspend fun fetch(ctx: Context, input: String): Out = lock.withLock {
         withContext(Dispatchers.Main) {
             val q = input.trim()
-            val s = space(ctx) ?: return@withContext Out(false, "FAILED: Tarx could not come to the screen to fetch this.")
-            val pane = s.fetch
-            if (q.isEmpty() && pane.url.isEmpty()) return@withContext Out(false, "FAILED: no page has been fetched yet. Pass a query or an address.")
             val heading = q.ifEmpty { "Current page" }
-            s.peek(heading)
+            val float = FloatingBrowser.open(ctx, heading)
+            val s = if (float) null else space(ctx) ?: return@withContext Out(false, "FAILED: allow Display over other apps for Tarx, then try again.")
+            val pane = s?.fetch
+            fun address() = pane?.url ?: FloatingBrowser.url
+            if (q.isEmpty() && address().isEmpty()) return@withContext Out(false, "FAILED: no page has been fetched yet. Pass a query or an address.")
+            s?.peek(heading)
             if (q.isNotEmpty()) {
-                val before = pane.url
-                pane.show("Web")
-                pane.go(toUrl(q))
+                val before = address()
+                pane?.show("Web")
+                pane?.go(toUrl(q)) ?: FloatingBrowser.go(toUrl(q))
                 // wait until the address changes, so the previous page is never read as the answer
                 var waited = 0
-                while (pane.url == before && waited < 2_000) { delay(100); waited += 100 }
+                while (address() == before && waited < 2_000) { delay(100); waited += 100 }
                 delay(200)
             }
             val end = SystemClock.elapsedRealtime() + 14_000L
@@ -91,14 +93,14 @@ object WebData {
             if (data == null) {
                 // an older hot-pushed page script, or a page Tarx does not read
                 val text = dom(pane, "page")
-                if (text.isNotBlank() && !text.startsWith("error")) data = JSONObject().put("url", pane.url).put("text", text)
+                if (text.isNotBlank() && !text.startsWith("error")) data = JSONObject().put("url", address()).put("text", text)
             }
             val d = data
             if (d == null || d.optBoolean("needsUser")) {
-                s.openWeb()
-                return@withContext Out(false, "NEEDS THE USER: the page wants a sign-in or a human check, or cannot be read. It is now open full screen. Say that in one short sentence.")
+                s?.openWeb() ?: FloatingBrowser.showPage()
+                return@withContext Out(false, "NEEDS THE USER: the page wants a sign-in or a human check, or cannot be read. It is now open in the browser on screen. Say that in one short sentence.")
             }
-            s.showData(heading, d)
+            s?.showData(heading, d) ?: FloatingBrowser.show(d)
             lastQuery = q.lowercase()
             lastAt = SystemClock.elapsedRealtime()
             val answer = d.optString("answer")

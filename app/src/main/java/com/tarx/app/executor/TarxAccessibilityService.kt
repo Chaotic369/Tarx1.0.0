@@ -211,11 +211,15 @@ class TarxAccessibilityService : AccessibilityService() {
     private fun look() {
         if (getSystemService(android.os.PowerManager::class.java)?.isInteractive != true) return
         eyeAgain.set(true)
+        if (HotFrame.onStreamFrame == null) {
+            val main = android.os.Handler(android.os.Looper.getMainLooper())
+            HotFrame.onStreamFrame = { main.post { look() } }
+        }
         if (eyeJob?.isActive == true) return
         eyeJob = hotScope.launch {
             while (isActive && eyeAgain.get()) {
                 // 15 ms after a change on a quiet screen. Only back-to-back changes wait: Android refuses faster shots.
-                delay(maxOf(SHOT_SETTLE_MS, HotFrame.waitMs(if (listening()) HotFrame.MIN_GAP_MS else maxOf(IDLE_SHOT_GAP_MS, HotFrame.MIN_GAP_MS))))
+                delay(if (com.tarx.app.assistant.ScreenStream.active) SHOT_SETTLE_MS else maxOf(SHOT_SETTLE_MS, HotFrame.waitMs(if (listening()) HotFrame.MIN_GAP_MS else maxOf(IDLE_SHOT_GAP_MS, HotFrame.MIN_GAP_MS))))
                 eyeAgain.set(false)
                 runCatching { HotFrame.capture(this@TarxAccessibilityService) }.onFailure { if (it is CancellationException) throw it }
                 runCatching { com.tarx.app.assistant.ScreenMapper.offer(TarxApp.get(this@TarxAccessibilityService), hotScope) }

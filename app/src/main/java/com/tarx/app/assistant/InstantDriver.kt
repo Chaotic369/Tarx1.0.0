@@ -221,7 +221,7 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
                 // Gemini Live: the next steps would act on the wrong screen, so they go to the model together with the failed one.
                 if (!ok && !live.localMode) { leftToAi = true; while (true) notRun += queue.tryReceive().getOrNull() ?: break }
                 onDone?.invoke(s, ok, why, notRun)
-                if (ok) Beep.ack(live.scope)
+                if (ok) { stepDoneAt = System.currentTimeMillis(); Beep.ack(live.scope) }
             }
         }
     }
@@ -246,11 +246,32 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
     private suspend fun tool(name: String, args: JsonObject): Boolean = live.runLocalTool(name, args).also { if (!it.first) why = it.second }.first
 
     /** A hold on a named element goes straight to that element, without the full tool run. */
-    private fun holdNow(s: InstantStep.Ctl): Boolean {
+    @Volatile private var stepDoneAt = 0L
+
+    /** The next step of a chain: its button may still be loading. Looks again until it shows, up to 3 s. */
+    private suspend fun awaitTap(svc: TarxAccessibilityService, name: String): Boolean {
+        if (System.currentTimeMillis() - stepDoneAt > 4_000L || com.tarx.app.executor.LabelMatch.risky(name)) return false
+        val until = android.os.SystemClock.uptimeMillis() + 3_000L
+        while (android.os.SystemClock.uptimeMillis() < until) {
+            kotlinx.coroutines.delay(20)
+            if (com.tarx.app.executor.HotCache.tap(svc, name)) return true
+        }
+        return false
+    }
+
+    private suspend fun holdNow(s: InstantStep.Ctl): Boolean {
         if (s.control.tool != "hold_element" || live.isOffScreen()) return false
         val q = s.control.args["query"] ?: return false
         if (com.tarx.app.executor.LabelMatch.risky(q) || RuleGuard.blocked(app.settings.userRulesCache, "hold_element $q") != null) return false
         val svc = TarxAccessibilityService.instance ?: return false
+        // "hold it", "hold next one": the same references that tap understands
+        if (com.tarx.app.executor.TapRecall.isReference(q) && com.tarx.app.executor.TapRecall.has()) {
+            if (ScreenIndex.dirty) svc.refreshNow()
+            val node = com.tarx.app.executor.TapRecall.find(q) ?: return false
+            val held = node.handle?.fresh()?.longClick() == true
+            if (held) com.tarx.app.executor.TapRecall.note(ScreenIndex.snapshot.pkg, node)
+            return held
+        }
         return LiveTap.longClick(svc, q) || com.tarx.app.executor.HotCache.longClick(svc, q)
     }
 
@@ -269,6 +290,13 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
                     } else {
                         val svc = TarxAccessibilityService.instance
                         if (svc == null) tool("tap_element", buildJsonObject { put("query", s.query) })
+                        else if (com.tarx.app.executor.TapRecall.isReference(s.query)) {
+                            if (ScreenIndex.dirty) svc.refreshNow()
+                            val node = com.tarx.app.executor.TapRecall.find(s.query)
+                            val ok = node?.handle?.fresh()?.click() == true
+                            if (ok) com.tarx.app.executor.TapRecall.note(ScreenIndex.snapshot.pkg, node)
+                            ok.also { if (!it) why = "I can't tell which one you mean on this screen." }
+                        }
                         else {
                             // The step may have waited in the queue: look the element up again, never reuse old coordinates or numbers.
                             // Cache first, then a one-element lookup, then the slower full read and screenshot.
@@ -276,11 +304,13 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
                             var hit = ScreenIndex.findLocal(s.query) ?: ScreenMapper.find(s.query)
                             val cached = hit != null
                             var ok = com.tarx.app.executor.HotCache.tap(svc, s.query)   // a node click lands at once; a gesture has to press and lift
+                            if (!ok && hit == null) ok = awaitTap(svc, s.query)
                             if (!ok) {
                                 if (hit == null) { svc.refreshNow(); hit = ScreenIndex.findLocal(s.query) ?: ScreenMapper.find(s.query) }
                                 if (hit == null) { HotFrame.capture(svc); hit = ScreenIndex.findLocal(s.query) }
                                 ok = hit != null && svc.tapHotPoint(hit!!.cx, hit!!.cy)
                             }
+                            if (ok) com.tarx.app.executor.TapRecall.note(ScreenIndex.snapshot.pkg, hit)
                             Perf.log("instant.tap", detail = (if (cached) "from hot cache" else "NOT in hot cache") + ", ${System.currentTimeMillis() - t0} ms")
                             ok.also { if (!it) why = "\"${s.label}\" is no longer clearly on screen." }
                         }

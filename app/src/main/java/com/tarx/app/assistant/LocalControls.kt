@@ -217,7 +217,70 @@ object LocalControls {
         return EARLY_FAST_MS
     }
 
-    fun match(c0: String): LocalIntent.Control? {
+    /** Everyday Hinglish for basic controls. Whole phrase only, so it cannot swallow a longer command. */
+    private val HINGLISH = mapOf(
+        "neeche scroll karo" to "scroll down",
+        "niche scroll karo" to "scroll down",
+        "neeche jao" to "scroll down",
+        "niche jao" to "scroll down",
+        "neeche karo" to "scroll down",
+        "thoda neeche" to "scroll down",
+        "aur neeche" to "scroll down",
+        "upar scroll karo" to "scroll up",
+        "upar jao" to "scroll up",
+        "upar karo" to "scroll up",
+        "thoda upar" to "scroll up",
+        "aur upar" to "scroll up",
+        "sabse upar" to "scroll to top",
+        "sabse upar jao" to "scroll to top",
+        "top pe jao" to "scroll to top",
+        "sabse neeche" to "scroll to bottom",
+        "sabse niche" to "scroll to bottom",
+        "sabse neeche jao" to "scroll to bottom",
+        "end tak jao" to "scroll to bottom",
+        "left jao" to "scroll left",
+        "baaye scroll karo" to "scroll left",
+        "right jao" to "scroll right",
+        "daaye scroll karo" to "scroll right",
+        "wapas jao" to "go back",
+        "piche jao" to "go back",
+        "back jao" to "go back",
+        "back karo" to "go back",
+        "ek step peeche" to "go back",
+        "home jao" to "go home",
+        "home pe jao" to "go home",
+        "home screen pe jao" to "go home",
+        "ghar jao" to "go home",
+        "recent kholo" to "recent apps",
+        "recent apps kholo" to "recent apps",
+        "recents dikhao" to "recent apps",
+        "notification kholo" to "open notifications",
+        "notifications kholo" to "open notifications",
+        "notification dikhao" to "open notifications",
+        "notification band karo" to "close notifications",
+        "notifications band karo" to "close notifications",
+        "awaaz tez karo" to "volume up",
+        "thoda tez" to "volume up",
+        "volume badha do" to "volume up",
+        "awaaz badha do" to "volume up",
+        "awaaz dheere karo" to "volume down",
+        "thoda dheere" to "volume down",
+        "volume kam karo" to "volume down",
+        "volume kam kar do" to "volume down",
+        "phone mute karo" to "mute",
+        "mute karo" to "mute",
+        "mute kar do" to "mute",
+        "unmute karo" to "unmute",
+        "mute hatao" to "unmute",
+        "zoom karo" to "zoom in",
+        "bada karo" to "zoom in",
+        "zoom in karo" to "zoom in",
+        "chota karo" to "zoom out",
+        "zoom out karo" to "zoom out",
+    )
+
+    fun match(said: String): LocalIntent.Control? {
+        val c0 = HINGLISH[said.trim().removePrefix("zara ").removeSuffix(" please")] ?: said
         if (c0.isBlank() || c0.length > 80) return null
         val c = digitize(c0)   // "volume to fifty" -> "volume to 50", "alarm seven thirty" -> "alarm 7 30"
 

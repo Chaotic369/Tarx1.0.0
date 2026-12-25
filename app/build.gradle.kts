@@ -64,6 +64,7 @@ dependencies {
     implementation(libs.porcupine)
     implementation(libs.tflite)
     implementation(libs.mlkit.text)
+    implementation("com.google.mlkit:text-recognition-devanagari:16.0.1")
     implementation(libs.mediapipe.genai)
     implementation(libs.jgit)
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
