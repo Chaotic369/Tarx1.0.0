@@ -49,6 +49,8 @@ interface UiNode {
     fun copy(): Boolean = false
     fun cut(): Boolean = false
     fun paste(): Boolean = false
+    /** This element as the app has it right now; null when it is gone. */
+    fun fresh(): UiNode? = this
     fun click(): Boolean
         fun longClick(): Boolean
         fun setText(value: String): Boolean

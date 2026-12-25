@@ -510,6 +510,7 @@ When you finish a task, say so in one short sentence. If the user says stop or g
         if (TarxAccessibilityService.instance == null) {
             fail("Live mode needs the accessibility service. Enable it in Settings > Permissions."); return
         }
+        TarxAccessibilityService.instance?.scheduleHotRefresh(0L, learn = false)   // read the screen while mic and model start
         scope.launch {
             val p = app.settings.prefsNow()
             val engine = p.liveEngine

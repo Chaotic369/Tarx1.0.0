@@ -30,6 +30,11 @@ class StandbyService : Service() {
         return START_STICKY
     }
 
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        start(applicationContext)   // swiped from recents: stay up
+        super.onTaskRemoved(rootIntent)
+    }
+
     companion object {
         fun start(c: Context) { runCatching { c.startForegroundService(Intent(c, StandbyService::class.java)) } }
     }

@@ -54,6 +54,7 @@ class RealNode(private val n: AccessibilityNodeInfo, private val ctx: Context? =
             putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, start); putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, end)
         })
     }
+    override fun fresh(): UiNode? = if (n.refresh()) RealNode(n, ctx) else null
     override fun copy() = n.performAction(AccessibilityNodeInfo.ACTION_COPY)
     override fun cut() = n.performAction(AccessibilityNodeInfo.ACTION_CUT).also { if (it) ScreenIndex.invalidate() }
     override fun paste() = n.performAction(AccessibilityNodeInfo.ACTION_PASTE).also { if (it) ScreenIndex.invalidate() }
@@ -140,6 +141,7 @@ class TarxAccessibilityService : AccessibilityService() {
     companion object {
         @Volatile var instance: TarxAccessibilityService? = null
         val connected get() = instance != null
+        private const val IDLE_MAX_AGE_MS = 5_000L
     }
     private var lastDown = 0L
     private var lastUpDownCombo = 0L
@@ -169,7 +171,10 @@ class TarxAccessibilityService : AccessibilityService() {
         hotJob = hotScope.launch {
             while (isActive) {
                 // With a session listening, re-read every 2 s even if the screen sends no events (games, canvas).
-                val first = withTimeoutOrNull(1_000L) { hotRequests.receive() } ?: if (listening()) 0L else continue
+                // Idle too: a changed or old read is redone, so the cache is ready before the mic is pressed.
+                val asked = withTimeoutOrNull(1_000L) { hotRequests.receive() }
+                val first = asked ?: if (listening() || ScreenIndex.dirty ||
+                    System.currentTimeMillis() - ScreenIndex.snapshot.updatedAt > IDLE_MAX_AGE_MS) 0L else continue
                 var due = SystemClock.uptimeMillis() + first
                 while (true) {
                     val left = due - SystemClock.uptimeMillis()
@@ -178,7 +183,7 @@ class TarxAccessibilityService : AccessibilityService() {
                     due = minOf(due, SystemClock.uptimeMillis() + next)
                 }
                 while (hotRequests.tryReceive().isSuccess) { }   // one read answers everything queued so far
-                look()   // screenshot, OCR and AI start now, alongside the tree read
+                if (asked != null || listening()) look()   // screenshot, OCR and AI start now, alongside the tree read
                 refreshNow(hotLearn.getAndSet(false))
                 // labelled screens can be mapped from the tree alone, without waiting for the picture
                 runCatching { com.tarx.app.assistant.ScreenMapper.offer(TarxApp.get(this@TarxAccessibilityService), hotScope) }

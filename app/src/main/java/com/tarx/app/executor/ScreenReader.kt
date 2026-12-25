@@ -14,6 +14,8 @@ data class IndexedNode(
     val clickable: Boolean = false,
     val print: Fingerprint? = null,
     val aliases: List<String> = emptyList(),
+    /** The element itself, so it can be re-checked and clicked after the screen has moved. */
+    val handle: UiNode? = null,
 )
 
 /** Atomic RAM snapshot shared by both Local Instant path and Gemini Live path. */
@@ -133,6 +135,7 @@ object ScreenIndex {
         loaderFound: Boolean,
         mark: ScreenStamp.Mark,
     ) {
+        if (mark.content < snapshot.mark.content) return   // a slower, older read must not replace a newer one
         val byIdx = HashMap<Int, IndexedNode>(nodes.size * 2)
         val byLabel = HashMap<String, MutableList<IndexedNode>>(nodes.size * 2)
         fun indexKey(raw: String?, node: IndexedNode) {
@@ -252,6 +255,14 @@ object ScreenReader {
         go(n); return out.distinct()
     }
 
+    /** An element's name, and whether it was taken from its children. */
+    internal fun labelOf(n: UiNode): Pair<String, Boolean> {
+        val label = own(n)
+        if (label.isNotEmpty() || !(n.clickable || n.longClickable) || n.editable || hasDistinctChild(n)) return label to false
+        val parts = descendantLabels(n, 3)
+        return if (parts.isEmpty()) "" to false else parts.joinToString(" · ").take(80) to true
+    }
+
     /** Fast background refresh for Hot Cache (skips heavy Fingerprint computation). */
     suspend fun refreshHot(d: ScreenDriver, maxOut: Int = MAX_OUT, learn: Boolean = true) {
         describe(d, maxOut = maxOut, allowCache = false, withFingerprints = false, learn = learn)
@@ -299,14 +310,9 @@ object ScreenReader {
             if (visited++ > MAX_VISIT) return
             val cls = n.className?.substringAfterLast('.') ?: ""
             if (cls.contains("WebView", true)) webFound = true
-            var label = own(n)
+            val (label, mergedKids) = labelOf(n)
             val isImg = cls.contains("Image")
             val interactive = n.clickable || n.longClickable || n.editable || n.scrollable || n.checked != null
-            var mergedKids = false
-            if (label.isEmpty() && (n.clickable || n.longClickable) && !n.editable && !hasDistinctChild(n)) {
-                val parts = descendantLabels(n, 3)
-                if (parts.isNotEmpty()) { label = parts.joinToString(" · ").take(80); mergedKids = true }
-            }
             val rawB = n.bounds
             val onScreen = rawB.r > rawB.l && rawB.b > rawB.t && rawB.r > 0 && rawB.l < w && rawB.b > 0 && rawB.t < h
             if (onScreen && isLoaderNode(n, cls)) loaderFound = true
@@ -359,6 +365,7 @@ object ScreenReader {
                         clickable = n.clickable || n.longClickable || n.checked != null || isImg,
                         print = if (withFingerprints) Fingerprint.of(n, flat, h) else null,
                         aliases = if (n.password) emptyList() else ElementNames.of(n.viewId, n.hint, n.editable, shown),
+                        handle = n,
                     )
                 }
             }

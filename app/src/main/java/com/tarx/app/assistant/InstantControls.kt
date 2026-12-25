@@ -852,7 +852,7 @@ object InstantControls {
                     if (hit == null) {
                         // The cache is behind the screen: ask the app for this one name.
                         val svc = TarxAccessibilityService.instance
-                        if (svc != null && com.tarx.app.executor.LiveTap.has(svc, q)) return InstantStep.Tap(q, -1, 0, 0, q)
+                        if (svc != null && (com.tarx.app.executor.LiveTap.has(svc, q) || com.tarx.app.executor.HotCache.has(svc, q))) return InstantStep.Tap(q, -1, 0, 0, q)
                         // Just switched screens and the new one is not read yet: a name this app showed before is tried at once.
                         val idx = com.tarx.app.executor.ScreenIndex
                         val front = if (idx.stamp.moved(idx.snapshot.mark)) SearchRoute.frontPackage() else null

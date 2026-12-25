@@ -235,7 +235,7 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
                             val t0 = System.currentTimeMillis()
                             var hit = ScreenIndex.findLocal(s.query) ?: ScreenMapper.find(s.query)
                             val cached = hit != null
-                            var ok = LiveTap.click(svc, s.query)   // a node click lands at once; a gesture has to press and lift
+                            var ok = LiveTap.click(svc, s.query) || com.tarx.app.executor.HotCache.click(svc, s.query)   // a node click lands at once; a gesture has to press and lift
                             if (!ok) {
                                 if (hit == null) { svc.refreshNow(); hit = ScreenIndex.findLocal(s.query) ?: ScreenMapper.find(s.query) }
                                 if (hit == null) { HotFrame.capture(svc); hit = ScreenIndex.findLocal(s.query) }

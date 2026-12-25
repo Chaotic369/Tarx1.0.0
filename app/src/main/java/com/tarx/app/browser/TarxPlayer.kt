@@ -23,6 +23,8 @@ object TarxPlayer {
 
     /** "Tarx direct": a 1 px web view of its own, so no activity or other app is needed. */
     private var ghost: android.webkit.WebView? = null
+    /** Raised by every new song and by stop: an older load that is still waiting must give up. */
+    @Volatile private var turn = 0
 
     private fun ghost(ctx: Context): android.webkit.WebView? {
         ghost?.let { return it }
@@ -33,7 +35,14 @@ object TarxPlayer {
             w.settings.javaScriptEnabled = true
             w.settings.domStorageEnabled = true
             w.settings.mediaPlaybackRequiresUserGesture = false
-            w.webViewClient = android.webkit.WebViewClient()
+            w.webViewClient = object : android.webkit.WebViewClient() {
+                // Without this, Android kills the whole app when the web view's process dies.
+                override fun onRenderProcessGone(view: android.webkit.WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
+                    if (ghost === view) { ghost = null; turn++; stop() }
+                    runCatching { app.getSystemService(android.view.WindowManager::class.java).removeView(view); view.destroy() }
+                    return true
+                }
+            }
             AdBlock.install(w)
             val lp = android.view.WindowManager.LayoutParams(1, 1,
                 android.view.WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
@@ -48,13 +57,13 @@ object TarxPlayer {
 
     /** One embedded player that stays loaded: a new song is only loadVideoById, no page reload. */
     private const val SHELL = """<!doctype html><html><body style="margin:0"><div id="p"></div><script>
-var P,ready=false,want=null,err=0;
+var P,ready=false,want=null,err=0,dead=0;
 function onYouTubeIframeAPIReady(){P=new YT.Player('p',{width:320,height:180,playerVars:{autoplay:1,playsinline:1},events:{
 onReady:function(){ready=true;if(want)tarxLoad(want)},onError:function(e){err=e.data}}})}
 function tarxLoad(id){want=id;err=0;if(ready){P.unMute();P.loadVideoById(id)}}
-function tarxState(id){if(err)return 'error';if(!ready)return 'wait';var d=P.getVideoData();
+function tarxState(id){if(dead)return 'error';if(err)return 'error'+err;if(!ready)return 'wait';var d=P.getVideoData();
 return d&&d.video_id===id&&P.getPlayerState()===1&&P.getCurrentTime()>0.05?'playing':'wait'}
-</script><script src="https://www.youtube.com/iframe_api"></script></body></html>"""
+</script><script src="https://www.youtube.com/iframe_api" onerror="dead=1"></script></body></html>"""
 
     private var embedded = false
     private var current: String? = null
@@ -70,6 +79,8 @@ return d&&d.video_id===id&&P.getPlayerState()===1&&P.getCurrentTime()>0.05?'play
 
     private suspend fun playGhost(ctx: Context, w: android.webkit.WebView, id: String?, query: String): Boolean {
         appContext = ctx.applicationContext
+        val mine = ++turn
+        val noEmbed = ctx.getSharedPreferences("song_noembed", Context.MODE_PRIVATE)
         BrowserVoice.space?.player?.js("var v=document.querySelector('video');if(v)v.pause()") {}
         active = true
         PlayerService.send(ctx, PlayerService.PLAYING, query)
@@ -77,21 +88,27 @@ return d&&d.video_id===id&&P.getPlayerState()===1&&P.getCurrentTime()>0.05?'play
             suspendCancellableCoroutine<String> { c -> w.evaluateJavascript(code) { if (c.isActive) c.resume(it.orEmpty()) } }
         }.orEmpty()
         current = id
-        if (id != null) {
+        if (id != null && !noEmbed.getBoolean(id, false)) {
             if (!embedded) loadShell(w)
             run("window.tarxLoad?tarxLoad('$id'):0")
             for (i in 0 until 80) {
+                if (mine != turn) return true   // a newer song (or stop) took over
                 // the shell may still be loading: keep handing it the id until it has taken it
                 val state = run("window.tarxState?(want==='$id'?tarxState('$id'):(tarxLoad('$id'),'wait')):'wait'")
                 if (state.contains("playing")) return true
-                if (state.contains("error")) break   // embedding blocked: use the full watch page
+                if (state.contains("error")) {   // use the full watch page; 101/150 = this video never embeds
+                    if (state.contains("101") || state.contains("150")) noEmbed.edit().putBoolean(id, true).apply()
+                    break
+                }
                 delay(50)
             }
         }
+        if (mine != turn) return true
         embedded = false
         run("window.__tarxOld=1")
         w.loadUrl(if (id != null) "https://m.youtube.com/watch?v=$id" else "https://m.youtube.com/results?search_query=" + Uri.encode(query))
         repeat(150) {
+            if (mine != turn) return true
             // the old page still carries the marker, so its song is never taken for the new one
             if (run("window.__tarxOld?'old':location.href").let { u -> !u.contains("old") && (id == null || u.contains(id)) } &&
                 run(START).contains("playing")) return true
@@ -217,6 +234,7 @@ return d&&d.video_id===id&&P.getPlayerState()===1&&P.getCurrentTime()>0.05?'play
     /** Ends playback and the notification. Safe from any thread. */
     fun stop() {
         if (!active) return
+        turn++
         active = false
         main.post {
             ghost?.let { loadShell(it) }

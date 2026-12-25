@@ -89,6 +89,7 @@ object SongPlay {
         val id = hit ?: lookup(ctx, q).await()
         Perf.log("song.id", android.os.SystemClock.elapsedRealtime() - t0, if (hit != null) "cached" else "searched")
         val ok = com.tarx.app.browser.TarxPlayer.play(ctx, id, q)
+        if (!ok) prefs(ctx).edit().remove(q).apply()   // never keep an id that did not play: search afresh next time
         Perf.log("song.sound", android.os.SystemClock.elapsedRealtime() - t0, if (ok) "playing" else "failed")
         return ok
     }
@@ -103,7 +104,7 @@ object SongPlay {
         return race(ctx, q).also { pending = it }
     }
 
-    /** The search API first; the results page joins after 1.2 s if there is still no id. First answer wins. */
+    /** The search API first; the results page joins after 0.5 s if there is still no id. First answer wins. */
     private fun race(ctx: Context, q: String): Deferred<String?> {
         val out = CompletableDeferred<String?>()
         val left = java.util.concurrent.atomic.AtomicInteger(2)
@@ -116,7 +117,7 @@ object SongPlay {
             if (left.decrementAndGet() == 0) out.complete(null)
         }
         source(0L) { search(q, slow) }
-        source(1_200L) { searchHtml(q) }
+        source(500L) { searchHtml(q) }
         return out
     }
 

@@ -77,6 +77,14 @@ class MainActivity : ComponentActivity() {
     val customUi: File get() = File(getExternalFilesDir("ui"), "index.html")
     val isDark: Boolean get() = com.tarx.app.data.ThemeMode.isDark(this)
 
+    /** Asked once: without this exemption many phones stop background apps. */
+    private fun askToStayAlive() = runCatching {
+        val prefs = getSharedPreferences("tarx_alive", MODE_PRIVATE)
+        if (prefs.getBoolean("asked", false) || getSystemService(android.os.PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)) return@runCatching
+        prefs.edit().putBoolean("asked", true).apply()
+        startActivity(android.content.Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, android.net.Uri.parse("package:$packageName")))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         setTheme(if (isDark) com.tarx.app.R.style.Theme_Tarx else com.tarx.app.R.style.Theme_Tarx_Light)
         enableEdgeToEdge()
@@ -129,6 +137,7 @@ class MainActivity : ComponentActivity() {
         }
         com.tarx.app.dev.HotSync.onAppStart(this)
         com.tarx.app.StandbyService.start(this)
+        askToStayAlive()
         loadUi()
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
