@@ -94,16 +94,16 @@ object FloatingBrowser {
             override fun onPageFinished(view: WebView, u: String) { url = u; a.onPageFinished() }
             override fun doUpdateVisitedHistory(view: WebView, u: String, reload: Boolean) { url = u }
         }
-        title = text(c, "", 11.5f).apply { maxLines = 1; setPadding(c.dp(10), 0, 0, 0) }
+        title = text(c, "", 13f).apply { maxLines = 1; setPadding(c.dp(10), 0, 0, 0) }
         fun button(path: String, label: String, tap: () -> Unit) = FrameLayout(c).apply {
             addView(SvgIconView(c, path, filled = false).apply { setColor(Color.parseColor(Skin(c).mute)) },
-                FrameLayout.LayoutParams(c.dp(13), c.dp(13), Gravity.CENTER))
+                FrameLayout.LayoutParams(c.dp(12), c.dp(12), Gravity.CENTER))
             contentDescription = label; setOnClickListener { tap() }
         }
         val buttons = LinearLayout(c).apply {
-            addView(button("M5,12 H19", "Minimise") { body.visibility = if (body.visibility == View.VISIBLE) View.GONE else View.VISIBLE }, c.dp(30), c.dp(32))
-            addView(button("M14,5 H19 V10 M19,5 L13,11 M10,19 H5 V14 M5,19 L11,13", "Resize") { if (cover.visibility == View.VISIBLE) resize(!big) else { cover.visibility = View.VISIBLE; resize(false) } }, c.dp(30), c.dp(32))
-            addView(button("M6,6 L18,18 M18,6 L6,18", "Close") { hide() }, c.dp(30), c.dp(32))
+            addView(button("M6,12 H18", "Minimise") { body.visibility = if (body.visibility == View.VISIBLE) View.GONE else View.VISIBLE }, c.dp(28), c.dp(26))
+            addView(button("M14,5 H19 V10 M19,5 L13,11 M10,19 H5 V14 M5,19 L11,13", "Resize") { if (cover.visibility == View.VISIBLE) resize(!big) else { cover.visibility = View.VISIBLE; resize(false) } }, c.dp(28), c.dp(26))
+            addView(button("M7,7 L17,17 M17,7 L7,17", "Close") { hide() }, c.dp(28), c.dp(26))
         }
         val head = FrameLayout(c)
         info = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; setPadding(c.dp(8), 0, c.dp(8), c.dp(8)) }
@@ -125,7 +125,7 @@ object FloatingBrowser {
             val look = Skin(c)
             background = box(look.panel, c.dp(look.radius).toFloat()).apply { if (look.style.outline) setStroke(c.dp(1), accent(c)) }
             clipToOutline = true; elevation = c.dp(8).toFloat()
-            addView(head, -1, c.dp(32))
+            addView(head, -1, c.dp(44))
             addView(body, -1, -2)
         }
         // Lay the card out around the overlay orb, so the orb itself never moves.
@@ -137,20 +137,22 @@ object FloatingBrowser {
         val margin = c.dp(8)
         fun inside(v: Int) = v.coerceIn(margin, maxOf(margin, dm.widthPixels - width - margin))
         // orb top left when the card fits there, otherwise the card is centred on the orb
-        val wanted = spot[0] - c.dp(21)
+        val wanted = spot[0] - c.dp(26)
         val left = if (inside(wanted) == wanted) wanted else inside(spot[0] - width / 2)
-        val orbX = (spot[0] - left - c.dp(9)).coerceIn(c.dp(12), width - c.dp(30))
-        val top = (spot[1] - c.dp(16)).coerceIn(margin, maxOf(margin, dm.heightPixels - width43(c) - c.dp(80)))
+        val orbX = (spot[0] - left - c.dp(11)).coerceIn(c.dp(15), width - c.dp(37))
+        val top = (spot[1] - c.dp(22)).coerceIn(margin, maxOf(margin, dm.heightPixels - width43(c) - c.dp(80)))
         // title and buttons go wherever the orb is not
-        fun slot(x: Int, w: Int) = FrameLayout.LayoutParams(maxOf(0, w), c.dp(32)).apply { leftMargin = x }
-        val buttonsLeft = orbX > width - c.dp(114)
+        fun slot(x: Int, w: Int) = FrameLayout.LayoutParams(maxOf(0, w), c.dp(44)).apply { leftMargin = x }
+        val buttonsLeft = orbX > width - c.dp(124)
         title.setPadding(0, 0, 0, 0); title.gravity = Gravity.CENTER_VERTICAL
         head.addView(title, when {
-            buttonsLeft -> slot(c.dp(98), orbX - c.dp(104))
-            orbX < c.dp(60) -> slot(orbX + c.dp(26), width - orbX - c.dp(120))
-            else -> slot(c.dp(12), orbX - c.dp(18))
+            buttonsLeft -> slot(c.dp(104), orbX - c.dp(112))
+            orbX < c.dp(60) -> slot(orbX + c.dp(32), width - orbX - c.dp(130))
+            else -> slot(c.dp(16), orbX - c.dp(24))
         })
-        head.addView(buttons, slot(if (buttonsLeft) c.dp(4) else width - c.dp(92), c.dp(90)))
+        head.addView(buttons, FrameLayout.LayoutParams(c.dp(84), c.dp(26)).apply {
+            leftMargin = if (buttonsLeft) c.dp(12) else width - c.dp(94); topMargin = c.dp(9)
+        })
         val mark = OrbView(c).apply { accent = overlay.orbAccent ?: this@FloatingBrowser.accent(c); liveActive = true; onLight = Skin(c).light }
         val frame = object : FrameLayout(c) {
             // touching the card keeps it up for longer
@@ -162,7 +164,7 @@ object FloatingBrowser {
         }.apply {
             setPadding(pad, pad, pad, pad); clipChildren = false; clipToPadding = false
             addView(card, -1, -2)
-            addView(mark, FrameLayout.LayoutParams(c.dp(18), c.dp(18)).apply { leftMargin = orbX; topMargin = c.dp(7) })
+            addView(mark, FrameLayout.LayoutParams(c.dp(22), c.dp(22)).apply { leftMargin = orbX; topMargin = c.dp(11) })
         }
         @Suppress("DEPRECATION")
         val p = WindowManager.LayoutParams(width + pad * 2, -2, type,
@@ -184,9 +186,9 @@ object FloatingBrowser {
         val manager = c.getSystemService(Context.WINDOW_SERVICE) as WindowManager
         manager.addView(frame, p)
         // the card grows out of the orb while the orb shrinks in place: only scale and fade, no relayout
-        startScale = spot[2].toFloat() / c.dp(18)
+        startScale = spot[2].toFloat() / c.dp(22)
         moved = false
-        card.pivotX = (orbX + c.dp(9)).toFloat(); card.pivotY = c.dp(16).toFloat()
+        card.pivotX = (orbX + c.dp(11)).toFloat(); card.pivotY = c.dp(22).toFloat()
         card.alpha = 0f; card.scaleX = 0.2f; card.scaleY = 0.2f
         mark.scaleX = startScale; mark.scaleY = startScale
         card.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(480L).setInterpolator(ease).withLayer().start()

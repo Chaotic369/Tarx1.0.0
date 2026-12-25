@@ -1,10 +1,13 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="viewport" content="width=320,viewport-fit=cover">
 <title>Tarx files</title>
 <!-- Tarx file manager v3, in the app's calm style. Native pushes fm.ev(name,data), answers fm.done(id,json) and calls fm.back();
      this page asks the phone through N.* (see FileManagerOverlay.kt). Opened in a desktop browser (no N) it runs on a small fake storage so the look can be edited. -->
 <style>
+/* the same Inter as the overlay */
+@font-face{font-family:"Inter";font-weight:100 500;src:url("../fonts/inter_regular.ttf")}
+@font-face{font-family:"Inter";font-weight:501 900;src:url("../fonts/inter_medium.ttf")}
 :root{--bg:#f7f7f8;--bgc:#f7f7f8;--sf:#fff;--ctl:#f0f0f2;--on:#141518;--mu:#6e717a;--line:#ececef;--ac:#141518;--acfg:#fff;--acs:rgba(20,21,24,.07);--btn:#141518;--btnfg:#fff;--r:20px;--fs:14.5px;
  --ok:#16a34a;--wn:#d97706;--er:#dc2626;--t-img:#0284c7;--t-vid:#e11d48;--t-aud:#9333ea;--t-doc:#b45309;--t-arc:#047857;--t-code:#4f46e5;--t-apk:#15803d;--ease:cubic-bezier(.16,1,.3,1)}
 .dk{--ok:#4ade80;--wn:#fbbf24;--er:#f87171;--t-img:#38bdf8;--t-vid:#fb7185;--t-aud:#c084fc;--t-doc:#fbbf24;--t-arc:#34d399;--t-code:#a5b4fc;--t-apk:#4ade80}
@@ -192,6 +195,73 @@ mark{background:var(--acs);color:inherit;border-radius:3px;box-shadow:0 0 0 1px 
 #toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(86px + env(safe-area-inset-bottom,0px));z-index:9;width:max-content;max-width:min(92%,520px);display:flex;align-items:center;gap:16px;padding:12px 16px;border-radius:16px;background:var(--btn);color:var(--btnfg);font-size:13px;font-weight:500;box-shadow:0 8px 24px rgba(0,0,0,.22);animation:fade .15s}
 #toast span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #toast button{font-weight:700}
+/* flat look: no shadows, cards or entrance animations; rows run edge to edge with hairline dividers */
+#sh,#ed,#card{border-radius:14px 14px 0 0;animation:none}
+#sh{transition:none}
+#bd,#dl,#toast,.bye #bd{animation:none}
+.bye #sh{animation:none;visibility:hidden}
+.rd{background:none;border:0;border-radius:10px}
+#srch{height:40px;border:0;border-radius:10px;background:var(--ctl)}
+#addr,.field{border-radius:10px}
+.chip{border:0;border-radius:8px;background:var(--ctl)}
+.chip.on{background:var(--btn)}
+#cats{gap:2px;padding:0 10px 6px;border-bottom:1px solid var(--line)}
+.cat{background:none;border:0;border-radius:10px}
+#tree{margin:0;background:none;border:0;border-radius:0}
+.r{min-height:52px;padding:6px 8px 6px 16px;contain-intrinsic-size:auto 52px}
+.r+.r::before{left:60px}
+.tl{width:32px;height:32px;border-radius:6px;background:none}
+.tl>svg{width:24px;height:24px}
+.ck{margin:0 9px}
+.r.out{transition:none}
+#tree.grid{gap:2px;padding:2px}
+.grid .r{padding:4px;border:0;border-radius:6px;background:none}
+.grid .r.on{background:var(--acs)}
+.grid .tl{width:100%;height:auto;background:var(--ctl)}
+#fab{border-radius:14px;box-shadow:none}
+#acts,#clip{margin:0;padding-bottom:calc(6px + env(safe-area-inset-bottom,0px));border:0;border-top:1px solid var(--line);border-radius:0;background:none}
+#acts button,.pill,.btns .pill{border-radius:10px}
+.grp,.kv{background:none;border:0;border-radius:0;border-top:1px solid var(--line)}
+.grp{margin:0 -16px}
+.it{padding:0 20px}
+.it+.it{border-top:0}
+.quick{gap:2px}
+.quick button{background:none;border:0;border-radius:10px}
+.seg,.seg button{border-radius:8px}
+#ta{margin:0;border:0;border-top:1px solid var(--line);border-radius:0;background:none}
+#toast{border-radius:10px;box-shadow:none}
+/* the phone floats this page in the overlay card: fill it, the card has the title bar, drag and close */
+#bd,#grab,#cl{display:none!important}
+#sh,.big #sh,.wide #sh,#ed{height:100%;width:100%;max-width:none;border:0;border-radius:0}
+#sh{background:none}   /* the card behind supplies the colour and opacity, as on the overlay */
+.outline #sh{border:0}   /* one outline at most: the card's, drawn only when the overlay has it on */
+#hd{padding-top:2px}
+/* compact card: one toolbar (path and actions), search on demand, tighter rows, nothing floating over the files */
+#bar{gap:2px;padding:0 8px;min-height:40px}
+#bar .rd{width:34px;height:34px}
+#ttl{padding:0 6px}
+h1{display:none}
+.named h1{display:block;font-size:14px;line-height:18px}
+#sub{height:20px;font-size:12.5px}
+.cr{font-size:12.5px}
+#srch{display:none;height:36px;margin:2px 10px 4px}
+.finding #srch{display:flex}
+#chips{padding:2px 10px 4px}
+.chip{height:28px;padding:0 10px}
+#busy{margin:2px 14px 0}
+#cats{gap:6px;padding:2px 10px 8px}
+.cat{flex:0 0 auto;flex-direction:row;gap:5px;height:30px;padding:0 10px;border-radius:8px;background:var(--ctl);font-size:11.5px}
+.cat svg{width:15px;height:15px}
+.r{min-height:46px;gap:10px;padding:5px 4px 5px 12px;contain-intrinsic-size:auto 46px}
+.r+.r::before{left:50px;opacity:.6}
+.tl{width:28px;height:28px}
+.tl>svg{width:22px;height:22px}
+.tx b{font-size:13.5px}
+.tx small{margin-top:0;font-size:11px}
+.mo{width:36px;height:36px;opacity:.7}
+#fab{display:none}
+#main,#main.pad{padding-bottom:6px}
+#foot{padding:6px 16px 10px;font-size:11px}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style></head><body>
 <div id="bd"></div>
@@ -204,6 +274,8 @@ mark{background:var(--acs);color:inherit;border-radius:3px;box-shadow:0 0 0 1px 
    <div id="ttl"><h1>Files</h1><div id="sub"></div></div>
    <input id="addr" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Path" hidden>
    <button class="pill" id="sa" data-a="all" hidden>Select all</button>
+   <button class="rd" id="sb" data-a="find" data-ic="search" aria-label="Search"></button>
+   <button class="rd" id="nb" data-a="add" data-ic="plus" aria-label="New file or folder"></button>
    <button class="rd" id="mo" data-a="menu" data-ic="dots" aria-label="More"></button>
    <button class="rd" id="cl" data-a="close" data-ic="x" aria-label="Close"></button>
   </div>
@@ -309,7 +381,7 @@ if(!N){
  const uniq=(d,n)=>{let x=n,i=1;const e=n.includes('.')?'.'+n.split('.').pop():'',st=e?n.slice(0,-e.length):n;while(d.k[x])x=st+' ('+i++ +')'+e;return x};
  const cp=o=>JSON.parse(JSON.stringify(o));
  const store={};
- const fake={sort:'',ready(){},close(){fm.bye()},open(p){return'1'},here(){},watch(){},getp(k){return store[k]||''},setp(k,v){store[k]=v},copyText(){},
+ const fake={sort:'',ready(){},close(){fm.bye()},open(p){return'1'},here(){},watch(){},getp(k){return store[k]||''},setp(k,v){store[k]=v},copyText(){},forget(){},
   lsx(p,h){const o=at(p);return JSON.stringify(o&&o.d?Object.keys(o.k).filter(n=>h||!n.startsWith('.')).map(n=>{const x=o.k[n];return{n,d:+!!x.d,s:x.d?0:x.s,m:x.m,c:x.d?Object.keys(x.k).length:-1}}):[])},
   space(){return JSON.stringify({u:87e9,t:128e9,f:41e9})},
   goto(t){const p=norm(t.replace(/^phone\/?/i,'')),o=at(p);return JSON.stringify(o?{ok:1,p,d:+!!o.d}:{ok:0,msg:'No such folder'})},
@@ -403,6 +475,8 @@ function header(){
  const h=$('#ttl h1'),s=$('#sub');
  $('#sx').hidden=$('#sa').hidden=!edit;$('#mo').hidden=$('#cl').hidden=edit;
  $('#bk').hidden=edit||!(cwd||pinned);
+ $('#sb').hidden=edit||searching;$('#nb').hidden=edit||searching||!!pinned||!!clip;
+ B.classList.toggle('finding',searching);B.classList.toggle('named',edit||!!pinned);   // the title line is only needed for a selection or a result list
  if(edit){h.textContent=sel.size+' selected';let b=0;shown.forEach(x=>{if(!x[1].d&&sel.has(x[0]))b+=x[1].s});s.textContent=b?hs(b):'Tap items to select';return}
  if(pinned){h.textContent=pinned.name;s.textContent=pinned.loading?'Scanning…':plural(pinned.items.length,'result')+(pinned.trunc?' (partial scan)':'')+(pinned.base!==undefined?' in '+where(pinned.base):'');return}
  if(cwd){h.textContent=bn(cwd);let acc='';const c=['<button class="cr" data-cp="">Phone</button>'];const parts=cwd.split('/');
@@ -482,7 +556,7 @@ async function smart(kind,base){
  else if(kind==='empty'&&r.items.length)pinned.btn={t:'Select all',fn:()=>{edit=true;sel.clear();pinned.items.forEach(x=>sel.add(x.p));render()}};
  render()}
 let sT;function doSearch(){clearTimeout(sT);const v=$('#q').value.trim();if(!v){searchRes=null;searchBusy=false;sTok++;return render()}
- searchBusy=true;searchRes=null;limit=PAGE;render();sT=setTimeout(async()=>{const tok=++sTok;const r=await rq('find',scopeAll?'':cwd,v);if(tok!==sTok)return;searchBusy=false;searchRes=r&&r.ok?r.items.map(x=>({p:norm(x.p),d:!!x.d,s:x.s,m:x.m})):[];if(r&&!r.ok)fail(r.msg);render()},160)}
+ searchBusy=true;searchRes=null;limit=PAGE;render();sT=setTimeout(async()=>{const tok=++sTok;const r=await rq('find',scopeAll?'':cwd,v);if(tok!==sTok)return;searchBusy=false;searchRes=r&&r.ok?r.items.map(x=>({p:norm(x.p),d:!!x.d,s:x.s,m:x.m})):[];if(r&&!r.ok)fail(r.msg);render()},50)}
 function goPath(v){const r=nat('goto',v.trim());if(!r||!r.ok){fail(r&&r.msg||'No such place');return render()}
  const p=norm(r.p);if(r.d)nav(p);else{reveal(dn(p));hi.set(p,'new');render(p)}}
 function addrMode(on){const a=$('#addr');a.hidden=!on;$('#ttl').hidden=on;if(on){a.value=disp(cwd);a.focus();a.select()}}
@@ -501,7 +575,7 @@ async function storageDlg(){refreshSpace();const sp=space||{u:0,t:1,f:0};
 /* ---------- live events from the phone ---------- */
 const NAMES={mkdir:'Created folder',create:'Created',write:'Saved',rename:'Renamed to',move:'Moved',copy:'Copied',delete:'Deleted',restore:'Restored',zip:'Zipped to',unzip:'Unzipped to'};
 const Q=[];let pumping=false;
-async function pump(){if(pumping)return;pumping=true;while(Q.length){const e=Q.shift();try{await handle(e)}catch(x){}await sleep(Q.length>6?0:40)}pumping=false}
+async function pump(){if(pumping)return;pumping=true;while(Q.length){const e=Q.shift();try{await handle(e)}catch(x){}await sleep(0)}pumping=false}
 async function handle(e){
  const k=e.kind,p=norm(e.path),f=norm(e.from);
  if(k==='refresh'){cache.clear();spaceSoon();return render()}
@@ -516,7 +590,7 @@ async function handle(e){
  if(ed&&(p===ed.p||f===ed.p)&&k!=='write'&&k==='delete')edClose(true);
  const mine=pendN>0||Date.now()<handUntil;
  if(mine&&(pinned||searchText()))return render();   // a change made by hand from a results list: stay on the list
- if(k==='delete'){const el=rowEl(p);if(el){el.classList.add('out');await sleep(150)}
+ if(k==='delete'){const el=rowEl(p);if(el)el.remove();
   open.delete(p);sel.delete(p);reveal(dn(p));render();return toast('Deleted '+bn(p))}
  reveal(dn(p));hi.set(p,k==='write'?'chg':k==='rename'||k==='move'?'new':'add');sel.delete(p);render(p);
  toast((NAMES[k]||'Updated')+' '+(k==='move'||k==='copy'?bn(p)+' → '+where(dn(p)):bn(p)))}
@@ -528,8 +602,7 @@ async function ext2(e){const dir=norm(e.dir),old=cache.get(dir);bust(dir);
  nu.forEach(x=>{const o=om.get(x.n);if(!o)added.push(x.n);else if(o.m!==x.m||o.s!==x.s)chg.push(x.n)});old.forEach(x=>{if(!nm.has(x.n))gone.push(x.n)});
  if(ed&&dn(ed.p)===dir&&(chg.includes(bn(ed.p))||gone.includes(bn(ed.p))))edExternal(gone.includes(bn(ed.p)));
  if(!added.length&&!chg.length&&!gone.length)return;spaceSoon();
- if(gone.length){gone.forEach(n=>{const el=rowEl(join(dir,n));el&&el.classList.add('out')});await sleep(150)}
- gone.forEach(n=>{const q=join(dir,n);open.delete(q);sel.delete(q)});
+  gone.forEach(n=>{const q=join(dir,n);open.delete(q);sel.delete(q)});
  added.forEach(n=>hi.set(join(dir,n),'add'));chg.forEach(n=>hi.set(join(dir,n),'chg'));
  render(added.length?join(dir,added[0]):chg.length?join(dir,chg[0]):null);
  const bits=[];if(added.length)bits.push('+'+added.length+' new');if(chg.length)bits.push(chg.length+' changed');if(gone.length)bits.push('−'+gone.length+' removed');
@@ -590,7 +663,7 @@ function mainMenu(){const lab={name:'Name',date:'Date',size:'Size',type:'Type'};
    {t:'Show hidden files',ic:'eye',v:showHidden?'On':'Off',on:()=>setHidden(!showHidden)},
    {t:'Storage',ic:'disk',on:storageDlg},
    {t:'Go to path…',ic:'pin',on:()=>addrMode(true)},
-   {t:'Refresh',ic:'refresh',on:()=>{cache.clear();refreshSpace();render()}}]}])}
+   {t:'Refresh',ic:'refresh',on:()=>{nat('forget');cache.clear();refreshSpace();render()}}]}])}
 function renameDlg(n){
  const foot='<div class="btns"><button class="pill" id="c">Cancel</button><button class="pill pri" id="k">Rename</button></div>';
  if(n.length===1){const o=n[0];dlg(`<h2>Rename</h2><p>${esc(disp(o))}</p><input class="field" type="text" value="${esc(bn(o))}" aria-label="New name" autocapitalize="off">${foot}`,c=>{
@@ -661,6 +734,7 @@ function back(){ // the phone's Back button: one step at a time, close only at t
 const A={
  close(){if(ed&&dirty())return edClose(false,()=>nat('close'));nat('close')},
  back,done:endSel,add:addDlg,menu:mainMenu,
+ find(){B.classList.add('finding');startSearch();$('#q').focus()},
  qx(){pinned=null;sTok++;closeSearch()},
  all(){const all=shown.map(r=>r[0]);const has=all.every(p=>sel.has(p));sel.clear();if(!has)all.forEach(p=>sel.add(p));render()},
  copy(){setClip('copy',picked())},move(){setClip('move',picked())},paste:pasteClip,cancel(){clip=null;render()},
@@ -695,16 +769,6 @@ document.addEventListener('pointerdown',e=>{lpFired=false;stopLp();const r=e.tar
 document.addEventListener('pointermove',e=>{if(lp&&Math.hypot(e.clientX-lp.x,e.clientY-lp.y)>10)stopLp()},{passive:true});
 ['pointerup','pointercancel'].forEach(t=>document.addEventListener(t,stopLp,{passive:true}));
 document.addEventListener('contextmenu',e=>{if(!e.target.closest('input,textarea,.kv'))e.preventDefault()});
-// drag the header: up = full height, down = smaller, further down = close; tap the handle to switch
-(function(){const H=$('#hd'),S=$('#sh');let g=null;
- const setBig=v=>{B.classList.toggle('big',v);nat('setp','size',v?'big':'')};
- const end=()=>{g=null;B.classList.remove('dragging');S.style.height=''};
- H.addEventListener('pointerdown',e=>{if(e.target.closest('button,input'))return;g={y:e.clientY,h:S.offsetHeight,moved:false,grab:!!e.target.closest('#grab')};H.setPointerCapture(e.pointerId)});
- H.addEventListener('pointermove',e=>{if(!g)return;const dy=e.clientY-g.y;if(Math.abs(dy)>6){g.moved=true;B.classList.add('dragging');S.style.height=Math.min(innerHeight*.92,Math.max(120,g.h-dy))+'px'}});
- H.addEventListener('pointerup',e=>{if(!g)return;const dy=e.clientY-g.y,d=g,big=B.classList.contains('big');end();
-  if(!d.moved){if(d.grab)setBig(!big);return}
-  if(dy<-50)setBig(true);else if(dy>70){if(big&&dy<innerHeight*.45)setBig(false);else A.close()}});
- H.addEventListener('pointercancel',end)})();
 $('#main').addEventListener('scroll',()=>{const t=$('#main');if(t.scrollTop+t.clientHeight>t.scrollHeight-300&&t.querySelector('[data-more]')){limit+=PAGE;render()}},{passive:true});
 $('#q').addEventListener('focus',startSearch);
 $('#q').oninput=()=>{startSearch();doSearch()};

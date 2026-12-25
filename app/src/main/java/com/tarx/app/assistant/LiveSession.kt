@@ -368,7 +368,7 @@ When you finish a task, say so in one short sentence. If the user says stop or g
     internal fun wake() {
         if (!standby) return
         standby = false; strictName = false; muteTurn = false; askedAt = System.currentTimeMillis()
-        if (cardClosed) { cardClosed = false; showCard(app.settings.prefsNow()) }
+        if (cardClosed) { cardClosed = false; showCard(app.latestPrefs) }
         app.overlay.updateLive("Listening…")
     }
     /** Last transcript piece of the sentence that put Tarx to sleep. */

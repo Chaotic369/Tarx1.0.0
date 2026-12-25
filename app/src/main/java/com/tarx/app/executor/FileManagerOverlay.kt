@@ -75,7 +75,11 @@ object FileManagerOverlay {
             val dir = runCatching { fo.at(rel) }.getOrNull()?.takeIf { it.isDirectory } ?: continue
             @Suppress("DEPRECATION")
             val o = object : FileObserver(dir.path, WATCH_MASK) {
-                override fun onEvent(event: Int, path: String?) { if (path != null) main.post { noteExt(rel, path) } }
+                override fun onEvent(event: Int, path: String?) {
+                    if (path == null) return
+                    fo.hot.drop(File(dir, path))
+                    main.post { noteExt(rel, path) }
+                }
             }
             o.startWatching(); watchers[rel] = o
         }
@@ -96,7 +100,7 @@ object FileManagerOverlay {
     private fun stopWatching() { watchers.values.forEach { runCatching { it.stopWatching() } }; watchers.clear(); pendingExt.clear() }
 
     /** Asks the page to open a panel: storage, sort (arg = name/date/size/type), hidden (arg = true/false), edit / info (arg = path). */
-    fun panel(kind: String, arg: String = "") { if (isOpen) ev("panel", JSONObject().put("kind", kind).put("arg", if (kind == "edit" || kind == "info") norm(arg) else arg)) }
+    fun panel(kind: String, arg: String = "") { if (kind == "edit") card?.keep(); if (isOpen) ev("panel", JSONObject().put("kind", kind).put("arg", if (kind == "edit" || kind == "info") norm(arg) else arg)) }
 
     /** The folder voice and tools should treat as "here": the sheet's folder while it is open, the storage root otherwise. */
     fun baseFor(fo: FileOps): File {
@@ -119,6 +123,7 @@ object FileManagerOverlay {
         if (!show(c, norm(start))) throw StepFailure(
             if (TarxAccessibilityService.instance == null && !Settings.canDrawOverlays(c)) "FAILED: Tarx needs permission to draw over other apps (or the accessibility service on) to show the file manager."
             else "FAILED: the file manager did not appear in time. Say open file manager again.")
+        card?.keep()   // asked for by name: it stays until closed
         if (isOpen && start.isNotEmpty()) go(start)
         return "VERIFIED: the file manager is open${if (start.isNotEmpty() && start != "/") " at $start" else ""}. Say what to do with the files; say close when done."
     }
@@ -167,15 +172,25 @@ object FileManagerOverlay {
         v.settings.loadWithOverviewMode = true
         val pop = runCatching {
             com.tarx.app.browser.FloatingBrowser.hide()
-            PopCard(host, type, v, "Files") { hide() }.also { it.show(manager) }
+            PopCard(host, type, v, "Files", onClose = { hide() }, onIdle = { hide(); quietUntil = 0L }).also { it.show(manager) }
         }.getOrNull() ?: run { v.destroy(); return@onMain false }
         card = pop
         web = v; wm = manager; ready = false; startPath = rel; cwd = rel; queue.clear()
         v.requestFocus()
+        warmHot(c, rel)
         true
     } == true
 
     private const val THUMB_HOST = "thumb.invalid"
+
+    /** Reads the folder [rel] and its subfolders into the hot cache, off the caller's thread. */
+    fun warmHot(c: Context, rel: String = cwd) {
+        runCatching {
+            val fo = FileTools.opsOrNull(c) ?: return
+            val hidden = c.getSharedPreferences("tarx_fm", Context.MODE_PRIVATE).getString("hidden", "") == "1"
+            fo.hot.warm(fo.at(rel), hidden)
+        }
+    }
 
     /** A small picture for a photo or video row (Android 10+). Answers on the WebView's own loader thread; empty = the page keeps the icon. */
     private fun thumbnail(c: Context, path: String, side: Int): WebResourceResponse {
@@ -207,6 +222,13 @@ object FileManagerOverlay {
             .put("outline", p.overlayOutline).put("text", p.overlayText.toDouble())
     }
 
+    /** The overlay's look changed: repaint the open card and its page. */
+    fun retheme(c: Context) {
+        if (!isOpen) return
+        card?.restyle()
+        js("fm.theme(${look(c)})")
+    }
+
     // ---------- live feed ----------
     private fun js(code: String) = main.post { val v = web ?: return@post; if (ready) v.evaluateJavascript(code, null) else queue.add(code) }
     private fun ev(name: String, d: JSONObject = JSONObject()) = js("fm.ev(${JSONObject.quote(name)},$d)")
@@ -217,9 +239,10 @@ object FileManagerOverlay {
         busy++
         if (!isOpen && System.currentTimeMillis() < quietUntil) return
         if (!isOpen) { val h = norm(hint() ?: ""); if (!show(c, h)) { busy--; return } }
+        card?.busy()
         ev("busy", JSONObject().put("on", true))
     }
-    fun end() { if (busy > 0) busy--; if (isOpen) ev("busy", JSONObject().put("on", false)) }
+    fun end() { if (busy > 0) busy--; if (isOpen) { ev("busy", JSONObject().put("on", false)); if (busy == 0) card?.idle() } }
 
     /** Called by [FileOps] after every verified change. */
     fun onFileEvent(e: FileOps.FileEvent) {
@@ -269,7 +292,9 @@ object FileManagerOverlay {
         @JavascriptInterface fun ready() = pageReady(c)
         @JavascriptInterface fun close() = FileManagerOverlay.close()
         /** The page tells the phone which folder it is showing (after the user taps into one by hand, or a voice "go to"). */
-        @JavascriptInterface fun here(p: String) { if (System.currentTimeMillis() >= holdUntil) cwd = norm(p) }
+        @JavascriptInterface fun here(p: String) { if (System.currentTimeMillis() >= holdUntil) { cwd = norm(p); warmHot(c) } }
+        /** "Refresh" on the page: read everything from disk again. */
+        @JavascriptInterface fun forget() { FileTools.opsOrNull(c)?.hot?.clear() }
         /** The folders on screen right now (the open one and any expanded ones): the phone watches them and reports changes by any app. */
         @JavascriptInterface fun watch(json: String) {
             val l = runCatching { val a = JSONArray(json); (0 until a.length()).map { a.getString(it) } }.getOrDefault(emptyList())
@@ -283,7 +308,7 @@ object FileManagerOverlay {
         @JavascriptInterface fun lsx(rel: String, hidden: Boolean): String = runCatching {
             val a = JSONArray()
             val f = fo()
-            f.listDetailed(f.at(rel), hidden).forEach { e -> a.put(JSONObject().put("n", e.name).put("d", if (e.dir) 1 else 0).put("s", e.size).put("m", e.mod).put("c", e.count)) }
+            f.hot.list(f.at(rel), hidden).forEach { e -> a.put(JSONObject().put("n", e.name).put("d", if (e.dir) 1 else 0).put("s", e.size).put("m", e.mod).put("c", e.count)) }
             a.toString()
         }.getOrDefault("[]")
 

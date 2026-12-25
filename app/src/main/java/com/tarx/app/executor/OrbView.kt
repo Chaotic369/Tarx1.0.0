@@ -64,7 +64,7 @@ class OrbView(ctx: Context) : View(ctx) {
     private val shader: android.graphics.RuntimeShader? = if (android.os.Build.VERSION.SDK_INT >= 33) runCatching {
         val src = ctx.assets.open("shader/orb.js").bufferedReader().use { it.readText() }.substringAfter('`').substringBeforeLast('`')
         android.graphics.RuntimeShader("uniform float2 uC; uniform float uH; uniform float uT; uniform float uL;\n" + src +
-            "\nhalf4 main(float2 f){ return half4(orb((f-uC)/uH,uT,uL)); }")
+            "\nhalf4 main(float2 f){ return half4(orb((f-uC)/uH,uT,uL,0.0)); }")
     }.onFailure { android.util.Log.e("OrbView", "shader", it) }.getOrNull() else null
     private val live = Paint(Paint.ANTI_ALIAS_FLAG)
     private var flow = 0f

@@ -18,6 +18,8 @@ class FileOps(val root: File, val trash: File, private val indexCache: File? = n
     private val trashC = trash.canonicalFile
     private val index = File(trash, "index.tsv")
     private val undo = ArrayDeque<Pair<String, () -> String>>()
+    /** Folder listings held in memory for the file manager. */
+    val hot = FileHot { dir, hidden -> listDetailed(dir, hidden) }
 
     companion object {
         private val ALIASES = mapOf(
@@ -73,6 +75,10 @@ class FileOps(val root: File, val trash: File, private val indexCache: File? = n
     /** Called after every verified change so a screen can show it as it happens. kind: mkdir, create, write, rename, move, copy, delete, restore, zip, unzip, refresh. */
     @Volatile var onChange: ((FileEvent) -> Unit)? = null
     private fun emit(kind: String, f: File, from: String = "") {
+        runCatching {
+            if (kind == "refresh") hot.clear()
+            else { hot.drop(f.canonicalFile); if (from.isNotBlank() && from != "/") hot.drop(File(rootC, from.trimStart('/'))) }
+        }
         if (fast) runCatching {
             gen.incrementAndGet()
             if (kind == "refresh") refreshAsync()
@@ -278,7 +284,8 @@ class FileOps(val root: File, val trash: File, private val indexCache: File? = n
         val low = s.lowercase().trimEnd('/')
         // inside a folder the user is looking at, a name that is right there wins over a built-in place ("music" inside Download/Trip)
         if (base.canonicalFile != rootC && !s.contains('/'))
-            base.listFiles()?.firstOrNull { it.name.equals(s, true) && (!dirsOnly || it.isDirectory) }?.let { return inside(it) }
+            runCatching { hot.list(base.canonicalFile, false) }.getOrNull()?.firstOrNull { it.name.equals(s, true) && (!dirsOnly || it.dir) }
+                ?.let { File(base, it.name) }?.takeIf { it.exists() }?.let { return inside(it) }
         ALIASES[low]?.let { return inside(File(rootC, it)).also { f -> if (!f.exists()) throw FileFailure("FAILED: the folder \"$s\" does not exist on this phone.") } }
         // "/Download/bca" is counted from the storage root; a real full path like /storage/emulated/0/Download still works
         val direct = if (s.startsWith("/")) File(s).takeIf { it.exists() } ?: File(rootC, s.trimStart('/')) else File(base, s)
@@ -465,8 +472,11 @@ class FileOps(val root: File, val trash: File, private val indexCache: File? = n
         val shown = all.filter { f -> if (f.name.startsWith(".")) hidden && f.canonicalFile != trashC else true }
         val countDirs = shown.count { it.isDirectory } <= 300
         return shown.map { f ->
-            val d = f.isDirectory
-            Entry(f.name, d, if (d) 0L else f.length(), f.lastModified(), if (d && countDirs) (f.list()?.count { n -> hidden || !n.startsWith(".") } ?: 0) else -1)
+            // One read per item instead of separate calls for kind, size and date.
+            val a = runCatching { java.nio.file.Files.readAttributes(f.toPath(), java.nio.file.attribute.BasicFileAttributes::class.java) }.getOrNull()
+            val d = a?.isDirectory == true
+            Entry(f.name, d, if (a == null || d) 0L else a.size(), a?.lastModifiedTime()?.toMillis() ?: 0L,
+                if (d && countDirs) (f.list()?.count { n -> hidden || !n.startsWith(".") } ?: 0) else -1)
         }
     }
 

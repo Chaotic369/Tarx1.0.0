@@ -411,6 +411,9 @@ class OverlayManager(private val ctx: Context) {
         }
     }
 
+    /** The overlay card's outline colour, for other cards that must match it. */
+    fun edgeColor(): Int = glowColorFor(liveAccent)
+
     /** Same rule as the app: black, white and grey accents keep the blue glow. */
     private fun glowColorFor(accent: Int): Int {
         val hsl = FloatArray(3).also { ColorUtils.colorToHSL(accent, it) }
@@ -1185,6 +1188,7 @@ class OverlayManager(private val ctx: Context) {
     fun applyPrefs(p: Prefs) = main.post {
         if (p.accent != lastAccentHex) refreshAccent(p.accent)
         card?.applyLook(OverlayStyle.from(p), WidgetLook.from(p.widgets))
+        FileManagerOverlay.retheme(ctx)
     }
 
     private fun removeLiveNow() {

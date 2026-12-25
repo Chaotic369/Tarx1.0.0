@@ -48,31 +48,60 @@ object OrbAudio {
         readAt = now
         val v = if (now - voiceAt < 250) voice else 0f
         val am = c.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        if (!am.isMusicActive) { release(); return v }
+        if (!am.isMusicActive) { detail = 0f; release(); return v }
         return maxOf(v, music(now))
     }
 
-    /** True while the phone is playing media: the orb turns rainbow. */
-    fun musicOn(c: Context): Boolean = (c.getSystemService(Context.AUDIO_SERVICE) as AudioManager).isMusicActive
+    /** How bright the music is right now (hi-hats, strings, voices), 0..1: drives the fine ripple on the orb's lines. */
+    @Volatile var detail = 0f
+        private set
+    private var bassAvg = 0f
+    private var heardAt = 0L
 
     private fun music(now: Long): Float {
         if (viz == null && now >= retryAt) {
             retryAt = now + 5000
             viz = runCatching {
-                Visualizer(0).apply { setCaptureSize(Visualizer.getCaptureSizeRange()[0]); setEnabled(true) }
+                Visualizer(0).apply {
+                    // About 23 ms of sound: long enough to hold a bass wave, so the level does not jitter.
+                    val range = Visualizer.getCaptureSizeRange()
+                    setCaptureSize(1024.coerceIn(range[0], range[1]))
+                    // The default stretches every capture to full scale, which makes quiet music look loud.
+                    setScalingMode(Visualizer.SCALING_MODE_AS_PLAYED)
+                    setEnabled(true)
+                }
             }.getOrNull()
-            viz?.let { wave = ByteArray(it.captureSize); main.postDelayed(idle, 2000) }
+            viz?.let { wave = ByteArray(it.captureSize); heardAt = now; bassAvg = 0f; main.postDelayed(idle, 2000) }
         }
         val z = viz
         if (z != null && runCatching { z.getWaveForm(wave) == Visualizer.SUCCESS }.getOrDefault(false)) {
-            var sum = 0.0
-            for (b in wave) { val s = ((b.toInt() and 0xff) - 128) / 128.0; sum += s * s }
-            val rms = Math.sqrt(sum / wave.size).toFloat()
-            if (rms > 0.01f) return (rms * 2.5f).coerceAtMost(1f)
+            var sum = 0.0; var low = 0.0; var high = 0.0
+            var lp = (wave[0].toInt() and 0xff) - 128.0
+            var prev = lp
+            for (b in wave) {
+                val s = (b.toInt() and 0xff) - 128.0
+                lp += (s - lp) * 0.03          // keeps the bass (below about 200 Hz)
+                sum += s * s; low += lp * lp; high += (s - prev) * (s - prev)
+                prev = s
+            }
+            val rms = (Math.sqrt(sum / wave.size) / 128.0).toFloat()
+            val bass = (Math.sqrt(low / wave.size) / 128.0).toFloat()
+            val edge = (Math.sqrt(high / wave.size) / 128.0).toFloat()
+            // Loudness in decibels: nothing below -38 dB, full at -8 dB.
+            val loud = ((20f * Math.log10(rms + 1e-6).toFloat() + 38f) / 30f).coerceIn(0f, 1f)
+            val beat = ((bass - bassAvg) / (bassAvg + 0.03f)).coerceIn(0f, 1f)
+            bassAvg += (bass - bassAvg) * 0.12f
+            detail = (edge / (rms + 0.001f) * 1.5f).coerceIn(0f, 1f) * loud
+            if (rms > 0.01f) heardAt = now
+            if (now - heardAt < 3000) return forPage((0.4f * loud * loud + 0.6f * beat * loud).coerceAtMost(0.75f))
         }
-        // Some phones refuse the output listener or hand back silence: pulse gently instead (not in time with the song).
-        return 0.3f + 0.2f * Math.sin(now / 180.0).toFloat()
+        // Some phones refuse the output listener or hand back silence: move only slightly (not in time with the song).
+        detail = 0f
+        return forPage(0.08f + 0.04f * Math.sin(now / 400.0).toFloat())
     }
+
+    /** The page lifts quiet levels (square root, then 1.35) to suit voices; undo that so music moves as measured here. */
+    private fun forPage(y: Float): Float = (y / 1.35f) * (y / 1.35f)
 
     private val idle: Runnable = object : Runnable {
         override fun run() {

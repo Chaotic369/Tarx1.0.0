@@ -28,7 +28,7 @@ object FileTools {
     }
 
     /** Starts the background file index at app start so the first search is already instant. Does nothing without All files access. */
-    fun warm(c: Context) { runCatching { opsOrNull(c) } }
+    fun warm(c: Context) { runCatching { opsOrNull(c)?.let { it.hot.warm(it.root.canonicalFile, false) } } }
 
     fun ops(c: Context): FileOps {
         if (!granted(c)) {
@@ -91,7 +91,7 @@ object FileTools {
             }
             val live = o !in OTHER_APP
             if (live) FileManagerOverlay.begin(c) { hintFolder(c, a("path")) }
-            try { return exec(c, o, a) } finally { if (live) FileManagerOverlay.end() }
+            try { return exec(c, o, a) } finally { if (live) { FileManagerOverlay.end(); FileManagerOverlay.warmHot(c) } }
         } catch (e: FileFailure) { throw StepFailure(e.message ?: "FAILED") }
     }
 
