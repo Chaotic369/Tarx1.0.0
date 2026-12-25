@@ -1980,7 +1980,11 @@ When you finish a task, say so in one short sentence. If the user says stop or g
                                 "task_plan" -> { desc = "Plan"; TaskPlan.apply(app, s("action"), s("value")).also { if (!it.startsWith("FAILED")) TaskGuard.onPlan(s("action")) } }
                                 "task_start" -> { desc = "Task: ${s("goal")}"; autoSaveTask(); trace.begin(s("goal"), drv.currentPackage(), s("contact")); "Task started. Every step that works is remembered on the phone." }
                                 "tap_element" -> { val q = s("query"); val dbl = b("doubleTap"); desc = (if (dbl) "Double-tap " else "Tap ") + "\"$q\""; // an icon with no label, known by name from the hot cache: tapped through the same checks as tap_node
-                                    val mapped = if (com.tarx.app.executor.LabelMatch.risky(q) || ScreenIndex.findLocal(q) != null) null else ScreenMapper.find(q)?.takeIf { it.label.isBlank() }
+                                    val cached = ScreenIndex.findLocal(q)
+                                    // found by one of its other names ("search bar"): the tree search below would not know it
+                                    val byAlias = cached?.takeIf { n -> n.idx >= 0 && n.aliases.any { ScreenIndex.normalizeKey(it) == ScreenIndex.normalizeKey(q) } }
+                                    val mapped = if (com.tarx.app.executor.LabelMatch.risky(q)) null
+                                        else (byAlias ?: if (cached != null) null else ScreenMapper.find(q))?.takeIf { it.label.isBlank() || !com.tarx.app.executor.LabelMatch.risky(it.label) }
                                     act(Step(StepType.TAP, if (mapped != null) posTarget(mapped.idx) else Target(text = q, contentDesc = q), mode = if (dbl) "double" else null, timeoutMs = 6000, retries = 0)) }
                                 "tap_node" -> { val i = d("index")?.toInt() ?: throw StepFailure("tap_node needs index"); val dbl = b("doubleTap"); desc = (if (dbl) "Double-tap " else "Tap ") + "#$i"
                                     val tapLabel = ScreenIndex.get(i)?.label.orEmpty()
@@ -3227,8 +3231,11 @@ When you finish a task, say so in one short sentence. If the user says stop or g
     private fun captionAct(words: String, last: Boolean) {
         if (!standby && !gate.tarxSpeaking(System.currentTimeMillis())) torchReflex("cap", words)
         if (last) TorchReflex.end("cap")
-        if (!instantStream || standby || gate.tarxSpeaking(System.currentTimeMillis())) return
-        if ((app.latestPrefs.tarxFirst || strictName) && !BlackoutOverlay.black && !addressed(words)) return
+        if (!instantStream || standby || gate.tarxSpeaking(System.currentTimeMillis()) ||
+            ((app.latestPrefs.tarxFirst || strictName) && !BlackoutOverlay.black && !addressed(words))) {
+            if (last) instant.captionDropped()
+            return
+        }
         instant.caption(words, last)
     }
 

@@ -42,6 +42,11 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
     /** Gemini Live: phone controls, app opening and saved actions run on the phone at once; searches and everything else are done by the AI. Local mode runs every step. */
     private fun found(step: InstantStep) {
         if (engine.firedSoFar() <= 1) leftToAi = false
+        if (live.localMode && step is InstantStep.Tap) {   // revised partial text can spell the same tap again
+            val now = System.currentTimeMillis()
+            val before = localTaps.put(key(step), now)
+            if (before != null && now - before < 1_500L) return
+        }
         val at = earlyTaps.remove(key(step))
         if (at != null && System.currentTimeMillis() - at < 6_000L) { onRepeat?.invoke(); return }
         if (!live.localMode && (leftToAi || step is InstantStep.Search)) { leftToAi = true; return }
@@ -49,6 +54,15 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
         if (!live.localMode && Shortcuts.aiFirst(app) && !direct(step)) { leftToAi = true; return }
         if (direct(step)) mainRan[key(step)] = System.currentTimeMillis()
         WordTimer.action("matched", step.toString().take(60)); onFound?.invoke(step); queue.trySend(step)
+    }
+
+    private val localTaps = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    @Volatile private var partialAt = 0L
+    /** Local mode's partial text. A missing final must not leave the last command's position behind. */
+    fun partial(words: String) {
+        val now = System.currentTimeMillis()
+        engine.caption(words, now - partialAt > 1_500L)
+        partialAt = now
     }
 
     private val mainRan = java.util.concurrent.ConcurrentHashMap<String, Long>()
@@ -73,13 +87,26 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
         if (early.firedSoFar() > 1 || !direct(step)) return
         val done = mainRan.remove(key(step))
         if (done != null && System.currentTimeMillis() - done < 3_000L) return
-        earlyTaps[key(step)] = System.currentTimeMillis()
+        val now = System.currentTimeMillis()
+        // a revised caption can spell out the same command again: that is not a second request
+        val before = captionRan.put(key(step), now)
+        if (before != null && now - before < 1_500L) return
+        earlyTaps[key(step)] = now
         WordTimer.action("matched", step.toString().take(60)); onFound?.invoke(step); queue.trySend(step)
     }
     /** The main transcript reached a tap that the captions already did. */
     @Volatile var onRepeat: (() -> Unit)? = null
 
-    fun caption(words: String, last: Boolean) { if (last) early.end(words) else early.set(words) }
+    private val captionRan = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    @Volatile private var captionAt = 0L
+    fun caption(words: String, last: Boolean) {
+        val now = System.currentTimeMillis()
+        early.caption(words, now - captionAt > 1_500L)
+        captionAt = now
+        if (last) early.end()
+    }
+    /** The caption's utterance is over but its words must not run. */
+    fun captionDropped() = early.reset()
 
     private fun safeTap(s: InstantStep.Tap): Boolean =
         !com.tarx.app.executor.LabelMatch.risky(s.query) && !com.tarx.app.executor.LabelMatch.risky(s.label) &&
@@ -108,7 +135,7 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
     fun stop() {
         worker?.cancel(); worker = null
         while (queue.tryReceive().isSuccess) { }
-        engine.reset(); early.reset(); earlyTaps.clear(); mainRan.clear()
+        engine.reset(); early.reset(); earlyTaps.clear(); mainRan.clear(); captionRan.clear(); localTaps.clear()
     }
 
     /**
@@ -144,7 +171,7 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
                             val t0 = System.currentTimeMillis()
                             var hit = ScreenIndex.findLocal(s.query) ?: ScreenMapper.find(s.query)
                             val cached = hit != null
-                            var ok = hit == null && LiveTap.click(svc, s.query)
+                            var ok = LiveTap.click(svc, s.query)   // a node click lands at once; a gesture has to press and lift
                             if (!ok) {
                                 if (hit == null) { svc.refreshNow(); hit = ScreenIndex.findLocal(s.query) ?: ScreenMapper.find(s.query) }
                                 if (hit == null) { HotFrame.capture(svc); hit = ScreenIndex.findLocal(s.query) }

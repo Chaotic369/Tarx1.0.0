@@ -25,6 +25,8 @@ class RealNode(private val n: AccessibilityNodeInfo, private val ctx: Context? =
     override val viewId get() = n.viewIdResourceName
     override val text get() = n.text?.toString()
     override val contentDesc get() = n.contentDescription?.toString()
+    override val hint: String? get() = (if (Build.VERSION.SDK_INT >= 26) n.hintText?.toString() else null)?.takeIf { it.isNotBlank() }
+        ?: if (Build.VERSION.SDK_INT >= 28) n.tooltipText?.toString() else null
     override val bounds: Bounds get() { val r = Rect(); n.getBoundsInScreen(r); return Bounds(r.left, r.top, r.right, r.bottom) }
     override val editable get() = n.isEditable
     override val password get() = n.isPassword
@@ -208,12 +210,21 @@ class TarxAccessibilityService : AccessibilityService() {
 
     private fun listening(): Boolean = runCatching { TarxApp.get(this).let { it.live.active.value || it.controller.state.value.listening } }.getOrDefault(false)
 
+    /** Timing logs: what is in the hot cache right now (counts only, no screen text). */
+    private fun logCache() {
+        val s = ScreenIndex.snapshot
+        val tappable = s.nodes.filter { it.clickable || it.editable }
+        com.tarx.app.assistant.Perf.log("hotcache", detail = "${s.nodes.size} elements, ${tappable.size} tappable, " +
+            "${tappable.count { it.label.isBlank() }} unnamed, ${ScreenIndex.ocrNow().size} OCR lines")
+    }
+
     /** Reads the screen into the hot cache right away. */
     suspend fun refreshNow(learn: Boolean = false) {
         if (getSystemService(android.os.PowerManager::class.java)?.isInteractive != true) return
         try {
             ScreenReader.refreshHot(hotDriver, learn = learn)
             remember()
+            logCache()
             com.tarx.app.assistant.InstantControls.warmScreens(this, ScreenIndex.snapshot.pkg)
         }
         catch (e: CancellationException) { throw e }
@@ -263,6 +274,18 @@ class TarxAccessibilityService : AccessibilityService() {
 
     override fun onInterrupt() {}
 
+    private var windowsSig = ""
+    /** True when a window other than an accessibility overlay came, went, moved or changed focus. */
+    private fun otherWindowsChanged(): Boolean {
+        val sig = runCatching {
+            val r = android.graphics.Rect()
+            windows.filter { it.type != android.view.accessibility.AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY }
+                .joinToString(";") { w -> w.getBoundsInScreen(r); "${w.id},${w.layer},${w.isFocused},${r.flattenToString()}" }
+        }.getOrDefault("")
+        if (sig.isEmpty()) return true   // cannot tell: treat it as a change
+        return (sig != windowsSig).also { windowsSig = sig }
+    }
+
     override fun onAccessibilityEvent(e: AccessibilityEvent) {
         com.tarx.app.assistant.Perf.log("a11y.event")
         val nowMs = System.currentTimeMillis()
@@ -270,6 +293,8 @@ class TarxAccessibilityService : AccessibilityService() {
             lastBeatMs = nowMs
             TarxHealth.beat(this)
         }
+        // Tarx's own card appearing or resizing also reports "windows changed" (with no package). That moved nothing in the app.
+        if (e.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED && !otherWindowsChanged()) return
         if (e.packageName?.toString() != packageName && (e.eventType and (
                 AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or
                 AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED or

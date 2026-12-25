@@ -83,6 +83,18 @@ class StreamEngine<S>(private val grammar: Grammar<S>, private val onStep: (S) -
 
     @Synchronized fun reset() = clear()
 
+    /**
+     * A live caption: [full] is the current utterance only. The recogniser does not always send the final that ends an utterance,
+     * so a [stale] engine, or text that no longer begins with what was already acted on, starts a new one. Without this the
+     * cursor of the last command swallows the next one.
+     */
+    @Synchronized fun caption(full: String, stale: Boolean): Int {
+        val old = StreamText.squash(heard)
+        val new = StreamText.squash(full)
+        if ((stale && new.length <= old.length) || new.take(doneChars) != old.take(doneChars) || (halted && !new.startsWith(old))) clear()
+        return run(full, false)
+    }
+
     private fun clear() { heard = ""; doneChars = 0; tailAcc = 0; halted = false; fired = 0; skipped.clear() }
 
     private fun tail(): List<String> {

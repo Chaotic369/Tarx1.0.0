@@ -76,13 +76,14 @@ object ScreenMapper {
         val now = System.currentTimeMillis()
         if (now < nextAt || asking.size >= MAX_IN_FLIGHT) return   // the worker offers again within 1 s
         val unnamed = tappable.any { it.label.isBlank() }
-        val image = HotFrame.fresh(2_000L)
+        val image = HotFrame.fresh(2_000L, allowChanged = true)
         if (image == null && unnamed) return   // unnamed icons cannot be named without the picture
+        // an unlabelled icon under Tarx's card is not in the picture: any name given to it would be a guess
+        val unseen = if (image == null) emptySet() else tappable.filter { it.label.isBlank() && HotFrame.hidden(it.cx, it.cy) }.map { it.idx }.toSet()
         if (!asking.add(sig)) return
         val busy = app.live.active.value
         nextAt = now + when {
             !busy -> IDLE_GAP_MS
-            unnamed && InstantControls.noWait(app) -> 0L
             else -> MIN_GAP_MS
         }
         scope.launch {
@@ -99,15 +100,24 @@ object ScreenMapper {
                 val byIdx = tappable.associateBy { it.idx }
                 val json = Json.parseToJsonElement(reply.substring(reply.indexOf('{'), reply.lastIndexOf('}') + 1)).jsonObject
                 val pairs = json["elements"]?.jsonArray.orEmpty().flatMap { e ->
-                    val node = byIdx[e.jsonObject["n"]?.jsonPrimitive?.intOrNull] ?: return@flatMap emptyList()
+                    val node = byIdx[e.jsonObject["n"]?.jsonPrimitive?.intOrNull]?.takeIf { it.idx !in unseen } ?: return@flatMap emptyList()
                     e.jsonObject["names"]?.jsonArray.orEmpty().mapNotNull { it.jsonPrimitive.contentOrNull }
                         .map { ScreenIndex.normalizeKey(it) to identity(node) }
                 }
-                book.put(sig, AliasBook.unique(pairs))
+                val names = AliasBook.unique(pairs)
+                book.put(sig, names)
+                Perf.log("screen.map", detail = "${names.size} names for ${tappable.size} elements")
                 save(app)
             } catch (e: CancellationException) { throw e
             } catch (e: Exception) {
-                nextAt = System.currentTimeMillis() + 60_000L   // no key, quota or network: back off
+                val g = e as? com.tarx.app.gemini.GeminiException
+                val pause = when (g?.kind) {
+                    com.tarx.app.gemini.GeminiException.Kind.RATE_LIMIT -> (g.retryAfterSec ?: 30) * 1000L
+                    com.tarx.app.gemini.GeminiException.Kind.NO_KEY, com.tarx.app.gemini.GeminiException.Kind.AUTH -> 60_000L
+                    else -> 10_000L   // one bad reply or a network blip must not stop mapping for a minute
+                }
+                nextAt = System.currentTimeMillis() + pause
+                Perf.log("screen.map", detail = "failed (${g?.kind ?: e.javaClass.simpleName}), retry in ${pause / 1000} s", ok = false)
                 android.util.Log.w("ScreenMapper", "mapping failed: ${e.message}")
             } finally { asking.remove(sig) }
         }

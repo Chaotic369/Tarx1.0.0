@@ -510,7 +510,7 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
         if (turnJob?.isActive != true) live.speechReplace("you", cleaned)
         if (!gatePassed) return
         val effective = if (app.latestPrefs.tarxFirst && !inBlackout) { TarxGate.strip(cleaned)?.ifBlank { return } ?: cleaned } else { TarxGate.strip(cleaned)?.ifBlank { cleaned } ?: cleaned }
-        live.instant.engine.set(effective)
+        live.instant.partial(effective)
     }
 
     private fun earEnd(text: String) {
@@ -757,7 +757,7 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
                             }
 
                             // Instant mode: the stream runs every command the moment it is complete and the recogniser keeps listening.
-                            if (instantOn()) { live.instant.engine.set(effective); return }
+                            if (instantOn()) { live.instant.partial(effective); return }
 
                             if (effective.endsWith(" and") || effective.endsWith(" then") || effective.contains(" and ") || effective.contains(" then ")) {
                                 return

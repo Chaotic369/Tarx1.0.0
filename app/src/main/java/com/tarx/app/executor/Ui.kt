@@ -21,6 +21,8 @@ interface UiNode {
     val viewId: String?
     val text: String?
     val contentDesc: String?
+    /** Grey placeholder or long-press tip: often the only name a search field or icon has. */
+    val hint: String? get() = null
     val bounds: Bounds
     val editable: Boolean
     val password: Boolean

@@ -13,6 +13,7 @@ data class IndexedNode(
     val bounds: Bounds = Bounds(cx, cy, cx, cy),
     val clickable: Boolean = false,
     val print: Fingerprint? = null,
+    val aliases: List<String> = emptyList(),
 )
 
 /** Atomic RAM snapshot shared by both Local Instant path and Gemini Live path. */
@@ -35,15 +36,22 @@ data class OcrLayer(val lines: List<OcrHit> = emptyList(), val mark: ScreenStamp
 object ScreenIndex {
     @Volatile var ocr: OcrLayer = OcrLayer()
     private const val OCR_MAX_AGE_MS = 5_000L
+    private const val OCR_DIRTY_MS = 2_000L
 
     /** OCR lines that still describe the screen: nothing changed since the screenshot was taken. */
-    fun ocrNow(): List<OcrHit> = ocr.let { if (!stamp.moved(it.mark) && !stamp.dirty(it.mark) && System.currentTimeMillis() - it.at <= OCR_MAX_AGE_MS) it.lines else emptyList() }
+    fun ocrNow(): List<OcrHit> = ocr.let {
+        // a ticking clock or an animation "changes" the screen all the time; a scroll or new window is what moves text
+        val age = System.currentTimeMillis() - it.at
+        if (!stamp.moved(it.mark) && age <= (if (stamp.dirty(it.mark)) OCR_DIRTY_MS else OCR_MAX_AGE_MS)) it.lines else emptyList()
+    }
 
     /** The accessibility tree first; the screenshot text only when the tree has nothing by that name. */
     fun findLocal(rawQuery: String): IndexedNode? {
         findInTree(rawQuery)?.let { return it }
         val key = normalizeKey(rawQuery)
-        if (snapshot.nodes.any { " $key " in " ${normalizeKey(it.label)} " }) return null   // the tree has it but cannot tell which
+        ElementNames.withoutKind(key)?.let { short -> findInTree(short)?.let { return it } }
+        // two buttons fit: do not guess. Plain text that merely mentions the word must not hide what OCR can see.
+        if (snapshot.nodes.count { (it.clickable || it.editable) && " $key " in " ${normalizeKey(it.label)} " } > 1) return null
         val lines = ocrNow()
         val exact = LabelMatch.pick(lines.map { it.text }, rawQuery)
         if (exact == null) {
@@ -137,6 +145,7 @@ object ScreenIndex {
             indexKey(n.target.text, n)
             indexKey(n.target.contentDesc, n)
             n.target.viewId?.substringAfter(":id/")?.replace('_', ' ')?.let { indexKey(it, n) }
+            n.aliases.forEach { indexKey(it, n) }
         }
         snapshot = HotSnapshot(
             pkg = pkg,
@@ -171,6 +180,7 @@ object ScreenReader {
     private fun own(n: UiNode): String {
         val t = clean(n.text)
         val d = clean(n.contentDesc)
+        if (t.isEmpty() && d.isEmpty()) return clean(n.hint).take(90)
         return when {
             t.isEmpty() -> d.take(90)
             d.isEmpty() || t.equals(d, true) || t.contains(d, true) -> t.take(90)
@@ -281,7 +291,7 @@ object ScreenReader {
 
         fun visit(n: UiNode) {
             if (rawVisited++ > MAX_VISIT * 2) return
-            if (!n.visible) return
+            if (!n.visible) { for (c in n.children) visit(c); return }
             if (visited++ > MAX_VISIT) return
             val cls = n.className?.substringAfterLast('.') ?: ""
             if (cls.contains("WebView", true)) webFound = true
@@ -344,6 +354,7 @@ object ScreenReader {
                         bounds = b,
                         clickable = n.clickable || n.longClickable || n.checked != null || isImg,
                         print = if (withFingerprints) Fingerprint.of(n, flat, h) else null,
+                        aliases = if (n.password) emptyList() else ElementNames.of(n.viewId, n.hint, n.editable, shown),
                     )
                 }
             }

@@ -42,7 +42,7 @@ object Guards {
             if (s.contains(label) || (s.length >= 2 && label.contains(s))) return true
             return parts.isNotEmpty() && parts.any { p -> s.contains(p) || (s.length >= 2 && p.contains(s)) }
         }
-        return hit(a) || hit(b)
+        return hit(a) || hit(b) || (a.isEmpty() && b.isEmpty() && hit(norm(n.hint)))
     }
 
     sealed interface IndexCheck {
@@ -90,7 +90,7 @@ object Guards {
             }
             if (!e.editable) {
                 val alike = when {
-                    label.isNotEmpty() -> all.filter { norm(it.text) == label || norm(it.contentDesc) == label }
+                    label.isNotEmpty() -> all.filter { norm(it.text) == label || norm(it.contentDesc) == label || norm(it.hint) == label }
                     id != null -> all.filter { it.viewId == id }
                     else -> emptyList()
                 }
