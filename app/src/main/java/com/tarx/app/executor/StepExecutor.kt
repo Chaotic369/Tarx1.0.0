@@ -538,7 +538,7 @@ class StepExecutor(
      * Enters the locally saved encrypted PIN/password without AI: works on both standard Android password fields
      * and custom UPI / banking numeric keypads (0-9 + confirm/tick), never logging or returning the secret.
      */
-    private companion object {
+    internal companion object {
         private val NEXT_AWARE = setOf(StepType.TAP, StepType.SUBMIT, StepType.OPEN_URL, StepType.WEB_SEARCH, StepType.LAUNCH)
         private const val REACT_SLACK_MS = 30L
         private const val REACT_QUIET_MS = 50L
