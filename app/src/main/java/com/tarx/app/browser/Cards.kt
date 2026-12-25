@@ -28,7 +28,7 @@ object Cards {
     private fun has(q: String, words: String) = Regex("(?i)\\b($words)\\b").containsMatchIn(q)
 
     fun find(q: String): JSONObject? = runCatching {
-        calculator(q) ?: currency(q) ?: when {
+        TrainCard.find(q) ?: calculator(q) ?: currency(q) ?: when {
             has(q, "video") -> video(strip(q, "video|play"))
             has(q, "vs|versus") && !has(q, "score|match") -> compare(q)
             has(q, "news|khabar|headlines") -> news(strip(q, "news|khabar|headlines|latest|today|aaj"))

@@ -267,9 +267,28 @@ object FloatingBrowser {
         orb?.liveActive = false
         web?.onPause()
         info.alpha = 0f; info.animate().alpha(1f).setDuration(450L).setInterpolator(ease).start()
-        data.optJSONObject("card")?.let { special(c, it); return }
-        data.optJSONObject("weather")?.let { weather(c, it); return }
-        research(c, if (data.optBoolean("research")) data else asCard(data))
+        val tone = Skin(c)
+        val ui = CardUi(c, Color.parseColor(tone.ink), Color.parseColor(tone.mute), Color.parseColor(tone.pill),
+            { link -> runCatching { c.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(link)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)); hide() } },
+            { later(60_000L) })
+        fun tall(height: Int) { info.orientation = LinearLayout.VERTICAL; page.layoutParams.height = c.dp(height); page.requestLayout(); later(60_000L) }
+        data.optJSONObject("lyrics")?.let {
+            tall(if (LyricsCard.open(c)) 380 else 96)
+            info.addView(LyricsCard.build(c, it.optString("named"), Color.parseColor(tone.ink), Color.parseColor(tone.mute), accent(c),
+                { hold(20) }, { shown -> tall(if (shown) 380 else 96) }), LinearLayout.LayoutParams(-1, -1))
+            return
+        }
+        data.optJSONObject("card")?.let {
+            val kind = it.getString("kind")
+            tall(if (kind in listOf("calc", "currency", "ask")) 170 else if (kind == "video") 230 else if (kind.startsWith("train")) 380 else 320)
+            ui.special(info, it); return
+        }
+        data.optJSONObject("weather")?.let { tall(320); ui.weather(info, it); return }
+        tall(380)
+        val app = c.applicationContext
+        ui.research(info, if (data.optBoolean("research")) data else asCard(data)) { words ->
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch { WebData.fetch(app, words) }
+        }
     }
 
     /** One rich layout for price, compare, steps, news, person or place, video, calculator and currency. */

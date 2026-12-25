@@ -75,15 +75,14 @@ object WebData {
             fun address() = pane?.url ?: FloatingBrowser.url
             if (q.isEmpty() && address().isEmpty()) return@withContext Out(false, "FAILED: no page has been fetched yet. Pass a query or an address.")
             s?.peek(heading)
-            // Lyrics: open the publisher's own page on screen; Tarx does not copy or recite the words.
+            // Lyrics: a synced card on screen. The words are shown, never spoken or sent to the model.
             if (float && LYRICS.containsMatchIn(q)) {
-                val song = q.replace(LYRICS, " ").replace(Regex("(?i)\\b(song|gana|gaana|gaane|gane|is|iss|this|current|ye|yeh|wale|wala|ka|ki|ke|of|the|show|dikhao|batao|chahiye)\\b"), " ")
-                    .replace(Regex("\\s+"), " ").trim().ifEmpty { playing(ctx) }
-                if (song.isEmpty()) return@withContext Out(false, "No song named and none playing. Ask the user which song.")
-                FloatingBrowser.go(searchUrl("$song lyrics"))
-                FloatingBrowser.showPage()
-                spokenText = "$song ke lyrics screen par khol diye."
-                return@withContext Out(true, "The lyrics page for $song is open on screen. Say that in one short sentence. Do not read, quote or recite the lyrics.")
+                val named = q.replace(LYRICS, " ").replace(Regex("(?i)\\b(song|gana|gaana|gaane|gane|is|iss|this|current|ye|yeh|wale|wala|ka|ki|ke|of|the|show|dikhao|batao|chahiye)\\b"), " ")
+                    .replace(Regex("\\s+"), " ").trim()
+                if (named.isEmpty() && playing(ctx).isEmpty()) return@withContext Out(false, "No song named and none playing. Ask the user which song.")
+                FloatingBrowser.show(JSONObject().put("lyrics", JSONObject().put("named", named)))
+                spokenText = "Lyrics screen par hain."
+                return@withContext Out(true, "The lyrics card is on screen. Say that in one short sentence. Do not read, quote or recite the lyrics.")
             }
             val at = if (float && Weather.needsLocation(q)) Weather.here(ctx) else null
             if (float && Weather.needsLocation(q) && at == null) {

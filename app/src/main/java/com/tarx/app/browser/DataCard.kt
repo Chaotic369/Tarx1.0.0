@@ -31,7 +31,22 @@ class DataCard(private val a: Activity, private val onFull: (String) -> Unit, pr
     private var pageUrl = ""
     private var heading = ""
     private var data: JSONObject? = null
-    private var k = Skin(a)
+    /** The same colours as the floating card: the overlay surface tinted with the person's accent. */
+    private class Look(a: Activity) {
+        private val prefs = com.tarx.app.TarxApp.get(a).latestPrefs
+        private val base = Color.parseColor(com.tarx.app.data.ThemeMode.surface(a, com.tarx.app.executor.OverlayStyle.from(prefs).bg))
+        private val tone = runCatching { Color.parseColor(prefs.accent) }.getOrDefault(Color.parseColor("#6C72F5"))
+        private val light = ColorUtils.calculateLuminance(base) > 0.35
+        private fun hex(v: Int) = String.format("#%08X", v)
+        val accent = hex(tone)
+        val panel = hex(ColorUtils.blendARGB(base, tone, 0.16f))
+        val pill = hex(ColorUtils.blendARGB(ColorUtils.blendARGB(base, tone, 0.16f), if (light) Color.BLACK else Color.WHITE, 0.06f))
+        val ink = if (light) "#111827" else "#F2F4F8"
+        val mute = if (light) "#4B5263" else "#A7AFC2"
+        val line = hex(tone)
+        val grip = if (light) 0x42121624 else 0x42FFFFFF
+    }
+    private var k = Look(a)
     private fun dp(v: Int) = (v * a.resources.displayMetrics.density).toInt()
 
     // The same Inter as the home screen.
@@ -51,7 +66,7 @@ class DataCard(private val a: Activity, private val onFull: (String) -> Unit, pr
     }
 
     private val grip = View(a)
-    private val badge = ImageView(a).apply { setImageResource(R.drawable.ic_br_web); setPadding(dp(8), dp(8), dp(8), dp(8)) }
+    private val badge = View(a)
     private val title = label(14f, k.ink, true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
     private val source = label(11.5f, k.mute).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
     private val full = label(12.5f, k.accent, true).apply {
@@ -84,7 +99,7 @@ class DataCard(private val a: Activity, private val onFull: (String) -> Unit, pr
         val row = LinearLayout(a).apply {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(14), dp(6), dp(6), dp(6))
-            addView(badge, LinearLayout.LayoutParams(dp(34), dp(34)))
+            addView(badge, LinearLayout.LayoutParams(dp(22), dp(22)))
             addView(names, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(10); rightMargin = dp(8) })
             addView(full, LinearLayout.LayoutParams(-2, dp(32)))
             addView(close, LinearLayout.LayoutParams(dp(40), dp(40)))
@@ -112,13 +127,16 @@ class DataCard(private val a: Activity, private val onFull: (String) -> Unit, pr
         .apply { setMargins(dp(12), dp(12), dp(12), dp(150)) }
 
     /** Repaints for the current theme, keeping whatever the card is showing. */
-    fun retheme() { k = Skin(a); paint(); if (heading.isNotEmpty()) render() }
+    fun retheme() { k = Look(a); paint(); if (heading.isNotEmpty()) render() }
 
     private fun paint() {
-        view.background = round(color(k.panel), 24).apply { setStroke(dp(1), color(k.line)) }
+        view.background = round(color(k.panel), 28).apply { setStroke(dp(1), color(k.line)) }
         grip.background = round(k.grip, 2)
-        badge.background = round(soft(k.accent, 0x26), 12)
-        badge.setColorFilter(color(k.accent))
+        badge.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL; gradientType = GradientDrawable.RADIAL_GRADIENT
+            setGradientCenter(0.35f, 0.3f); gradientRadius = dp(16).toFloat()
+            colors = intArrayOf(Color.WHITE, color(k.accent), color("#2B2F7A"))
+        }
         title.setTextColor(color(k.ink))
         source.setTextColor(color(k.mute))
         full.setTextColor(color(k.accent))
@@ -138,15 +156,19 @@ class DataCard(private val a: Activity, private val onFull: (String) -> Unit, pr
         body.removeAllViews()
         if (d == null) {
             // placeholder lines while the page loads
-            for (width in intArrayOf(280, 230, 180)) body.addView(View(a).apply { background = round(color(k.pill), 7) },
-                LinearLayout.LayoutParams(dp(width), dp(14)).apply { topMargin = dp(12) })
+            for (height in intArrayOf(70, 12, 28)) body.addView(View(a).apply {
+                background = round(color(k.pill), 20)
+                animate().alpha(0.4f).setDuration(700L).withEndAction { animate().alpha(1f).setDuration(700L).start() }.start()
+            }, LinearLayout.LayoutParams(-1, dp(height)).apply { topMargin = dp(10) })
             return
         }
+        add(label(9.5f, k.accent, true).apply { text = "WEB"; letterSpacing = 0.1f }, 0)
         val answer = d.optString("answer")
         if (answer.isNotBlank()) add(label(17f, k.ink, true).apply {
             text = answer
-            setPadding(dp(14), dp(12), dp(14), dp(12))
-            background = round(soft(k.accent, 0x1C), 16)
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+            setTextColor(Color.WHITE)
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(color("#3B3F99"), color("#1D1F4D"))).apply { cornerRadius = dp(18).toFloat() }
         })
         val images = d.optJSONArray("images")
         if (images != null && images.length() > 0) pictures((0 until minOf(images.length(), 3)).map { images.getString(it) })
@@ -166,7 +188,7 @@ class DataCard(private val a: Activity, private val onFull: (String) -> Unit, pr
                     background = round(color(k.pill), 16)
                     setOnClickListener { onFull(link) }
                 }
-                item.addView(label(13f, k.ink, true).apply { text = r.optString("title"); maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
+                item.addView(label(13f, k.ink, true).apply { text = "${i + 1}.  " + r.optString("title") + "  \u203a"; maxLines = 2; ellipsize = TextUtils.TruncateAt.END })
                 val site = host(link)
                 if (site.isNotEmpty()) item.addView(label(11f, k.accent).apply { text = site; maxLines = 1 })
                 add(item, 6)
@@ -175,7 +197,8 @@ class DataCard(private val a: Activity, private val onFull: (String) -> Unit, pr
             val words = d.optString("text").take(700)
             if (words.isNotBlank()) add(label(13.5f, k.ink).apply { text = words })
         }
-        if (body.childCount == 0) add(label(13f, k.mute).apply { text = "No readable data on this page. Tap Open." })
+        if (body.childCount == 1) add(label(13f, k.mute).apply { text = "No readable data on this page. Tap Open." })
+        CardUi.stagger(body)
     }
 
     /** A row of pictures; one that cannot be loaded takes no space. */

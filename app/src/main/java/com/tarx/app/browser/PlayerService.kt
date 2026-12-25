@@ -41,7 +41,7 @@ class PlayerService : Service() {
         override fun run() {
             TarxPlayer.status { id, pos, dur, isPaused ->
                 if (session == null) return@status
-                position = pos; duration = dur
+                position = pos; duration = dur; measured = android.os.SystemClock.elapsedRealtime()
                 val changed = paused != isPaused
                 paused = isPaused
                 if (id.isNotEmpty() && id != shownId) load(id)
@@ -63,14 +63,14 @@ class PlayerService : Service() {
                 override fun onStop() { TarxPlayer.stop(); stopSelf() }
                 override fun onSkipToNext() { TarxPlayer.control("next") }
                 override fun onSkipToPrevious() { TarxPlayer.control("previous") }
-                override fun onSeekTo(pos: Long) { TarxPlayer.seek(pos); position = pos; publish() }
+                override fun onSeekTo(pos: Long) { TarxPlayer.seek(pos); position = pos; measured = android.os.SystemClock.elapsedRealtime(); publish() }
             })
             isActive = true
         }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        intent?.getStringExtra("title")?.let { if (it != asked) { asked = it; title = it; channel = ""; art = null; shownId = ""; position = 0L; duration = 0L } }
+        intent?.getStringExtra("title")?.let { if (it != asked) { asked = it; said = it; measured = android.os.SystemClock.elapsedRealtime(); title = it; channel = ""; art = null; shownId = ""; position = 0L; duration = 0L } }
         if (intent?.action == PAUSED) paused = true
         if (intent?.action == PLAYING) paused = false
         publish()
@@ -87,6 +87,8 @@ class PlayerService : Service() {
 
     /** Title, channel and thumbnail of the video, fetched once per video. */
     private fun load(id: String) {
+        // a second video under the same request is the next song: its own title names it
+        if (shownId.isNotEmpty()) said = ""
         shownId = id
         Thread {
             fun open(url: String) = URL(url).openConnection().apply { connectTimeout = 4000; readTimeout = 4000 }.getInputStream()
@@ -117,7 +119,7 @@ class PlayerService : Service() {
         s.setPlaybackState(PlaybackState.Builder()
             .setActions(PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_STOP or
                 PlaybackState.ACTION_SKIP_TO_NEXT or PlaybackState.ACTION_SKIP_TO_PREVIOUS or PlaybackState.ACTION_SEEK_TO)
-            .setState(if (paused) PlaybackState.STATE_PAUSED else PlaybackState.STATE_PLAYING, position, if (paused) 0f else 1f)
+            .setState(if (paused) PlaybackState.STATE_PAUSED else PlaybackState.STATE_PLAYING, position, if (paused) 0f else 1f, measured)
             .build())
     }
 
@@ -162,6 +164,10 @@ class PlayerService : Service() {
     }
 
     companion object {
+        /** The words that asked for the current song. */
+        @Volatile var said = ""
+        /** When [position] was last read from the player. */
+        private var measured = 0L
         const val PLAYING = "tarx.player.PLAYING"
         const val PAUSED = "tarx.player.PAUSED"
         private const val TOGGLE_PAUSE = "tarx.player.PAUSE"

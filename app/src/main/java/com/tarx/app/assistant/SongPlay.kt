@@ -98,6 +98,11 @@ object SongPlay {
         val ok = com.tarx.app.browser.TarxPlayer.play(ctx, id, q)
         if (!ok) prefs(ctx).edit().remove(q).remove(songKey(q)).apply()   // never keep an id that did not play: search afresh next time
         Perf.log("song.sound", android.os.SystemClock.elapsedRealtime() - t0, if (ok) "playing" else "failed")
+        if (ok) withContext(Dispatchers.Main) {
+            // the music card, with the lyrics if they were left showing
+            if (com.tarx.app.browser.FloatingBrowser.open(ctx, q))
+                com.tarx.app.browser.FloatingBrowser.show(JSONObject().put("lyrics", JSONObject().put("named", "")))
+        }
         return ok
     }
 
