@@ -70,11 +70,11 @@ internal suspend fun LiveSession.handleTarxSettingImpl(action: String, rawKey: S
             "autoSaveTasks=${p.autoSaveTasks}, autoPinPay=${p.autoPinPay}, confirmRisky=${p.confirmRisky}, turboSteps=${p.turboSteps}, " +
             "floatingButton=${p.floatingButton}, searchBrowser=${p.searchBrowser}, " +
             "accent=${p.accent}, overlayOpacity=${p.overlayOpacity}, overlayBg=${p.overlayBg}, overlayText=${p.overlayText}, " +
-            "overlayRadius=${p.overlayRadius}, overlayWidth=${p.overlayWidth}, overlayOrb=${p.overlayOrb}, overlayOutline=${p.overlayOutline}, " +
+            "overlayRadius=${p.overlayRadius}, overlayOrb=${p.overlayOrb}, overlayOutline=${p.overlayOutline}, " +
             "timerColor=${wObj.optString("time", "#FF453A")}, timerLabelColor=${wObj.optString("label", "#FFFFFF")}, timerSize=${wObj.optInt("size", 34)}, " +
             "captionColor=${wObj.optString("cap", "#111827")}, blackoutTheme=${if (wObj.optBoolean("bdark", false)) "black" else "white"}, blackoutDim=${wObj.optInt("dim", 100)}, blackoutOrb=${wObj.optBoolean("orb", true)}, " +
-            "edgeGlow=${wObj.optBoolean("glow", false)}, musicCard=${wObj.optBoolean("music", true)}, musicOpacity=${wObj.optInt("mop", 7)}, " +
-            "musicRadius=${wObj.optInt("mrad", 22)}, model=${p.model}, liveModel=${p.liveModel}"
+            "musicCard=${wObj.optBoolean("music", true)}, " +
+            "model=${p.model}, liveModel=${p.liveModel}"
     }
 
     val k = rawKey.lowercase().replace("_", "").replace("-", "").replace(" ", "")
@@ -106,7 +106,6 @@ internal suspend fun LiveSession.handleTarxSettingImpl(action: String, rawKey: S
             "apptheme", "theme" -> com.tarx.app.data.ThemeMode.get(app)
             "overlaytext", "overlaytextsize", "captiontextsize", "transcriptiontextsize", "textsize" -> p.overlayText.toString()
             "overlayradius", "corners", "corner", "overlaycorners", "radius" -> p.overlayRadius.toString()
-            "overlaywidth", "captionwidth", "width" -> p.overlayWidth.toString()
             "overlayorb", "orbsize", "ordsize", "orbside", "ordside" -> p.overlayOrb.toString()
             "overlayoutline", "outline", "border" -> p.overlayOutline.toString()
             "timercolor", "timecolor", "timertextcolor", "clockcolor" -> wObj.optString("time", "#FF453A")
@@ -116,11 +115,7 @@ internal suspend fun LiveSession.handleTarxSettingImpl(action: String, rawKey: S
             "blackouttheme", "blackoutdark", "blackoutcolor", "blackoutbg", "bdark" -> if (wObj.optBoolean("bdark", false)) "black" else "white"
             "blackoutdim", "blackoutdarkness", "darkness", "dim" -> wObj.optInt("dim", 100).toString()
             "blackoutorb", "showorb" -> wObj.optBoolean("orb", true).toString()
-            "edgeglow", "glow" -> wObj.optBoolean("glow", true).toString()
             "musiccard", "showmusic", "music" -> wObj.optBoolean("music", true).toString()
-            "musicopacity", "mop" -> wObj.optInt("mop", 6).toString()
-            "musicradius", "musiccorners", "mrad" -> wObj.optInt("mrad", 24).toString()
-            "musicpulse", "pulse" -> wObj.optBoolean("pulse", true).toString()
             "model" -> p.model
             "livemodel" -> p.liveModel
             else -> return "Unknown setting '$rawKey'."
@@ -224,11 +219,6 @@ internal suspend fun LiveSession.handleTarxSettingImpl(action: String, rawKey: S
             s.setOverlayRadius(n); app.overlay.applyPrefs(s.prefsNow())
             return if (n == 0) "Overlay corners set to pixel." else "Overlay corners set to $n."
         }
-        "overlaywidth", "captionwidth", "width" -> {
-            val n = adjustInt(p.overlayWidth, rawValue, 25, 120, 260, 140, 180, 250) ?: return "Invalid width."
-            s.setOverlayWidth(n); app.overlay.applyPrefs(s.prefsNow())
-            return "Overlay width set to $n."
-        }
         "overlayorb", "orbsize", "ordsize", "orbside", "ordside" -> {
             val n = adjustInt(p.overlayOrb, rawValue, 12, 44, 100, 48, 66, 92) ?: return "Invalid orb size."
             s.setOverlayOrb(n); app.overlay.applyPrefs(s.prefsNow())
@@ -280,10 +270,6 @@ internal suspend fun LiveSession.handleTarxSettingImpl(action: String, rawKey: S
             saveWidget { it.put("orb", boolVal) }
             return "Blackout orb set to $boolVal."
         }
-        "edgeglow", "glow" -> {
-            saveWidget { it.put("glow", boolVal) }
-            return "Edge glow set to $boolVal."
-        }
         "hometodo", "todocard", "showtodo", "todo" -> {
             saveWidget { it.put("homeTodo", boolVal) }
             return if (boolVal) "To-do is now shown on Home." else "To-do is now hidden."
@@ -296,29 +282,9 @@ internal suspend fun LiveSession.handleTarxSettingImpl(action: String, rawKey: S
             saveWidget { it.put("music", boolVal) }
             return "Music card set to $boolVal."
         }
-        "musicopacity", "mop" -> {
-            val cur = wObj.optInt("mop", 6)
-            val n = adjustInt(cur, rawValue, 10, 0, 60, 0, 10, 45) ?: return "Invalid music card opacity."
-            saveWidget { it.put("mop", n) }
-            return "Music card opacity set to $n percent."
-        }
-        "musicradius", "musiccorners", "mrad" -> {
-            val cur = wObj.optInt("mrad", 24)
-            val n = when {
-                vl.contains("pixel") || vl.contains("square") || vl.contains("sharp") -> 0
-                vl.contains("round") -> 24
-                else -> adjustInt(cur, rawValue, 6, 0, 32, 0, 16, 28) ?: return "Invalid music card corners."
-            }
-            saveWidget { it.put("mrad", n) }
-            return "Music card corners set to $n."
-        }
-        "musicpulse", "pulse" -> {
-            saveWidget { it.put("pulse", boolVal) }
-            return "Music card pulse set to $boolVal."
-        }
         "resetoverlay" -> {
             s.setOverlayOpacity(80); s.setOverlayBg("auto"); s.setOverlayText(14.5f)
-            s.setOverlayRadius(24); s.setOverlayWidth(180); s.setOverlayOrb(66); s.setOverlayOutline(false)
+            s.setOverlayRadius(24); s.setOverlayOrb(66); s.setOverlayOutline(false)
             app.overlay.applyPrefs(s.prefsNow())
             return "Overlay look reset to default."
         }

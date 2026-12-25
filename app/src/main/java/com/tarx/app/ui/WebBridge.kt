@@ -121,10 +121,17 @@ class WebBridge(private val a: MainActivity) {
             val color = Color.parseColor(hex)
             if (Build.VERSION.SDK_INT < 35) {
                 @Suppress("DEPRECATION")
-                w.statusBarColor = color
+                w.statusBarColor = android.graphics.Color.TRANSPARENT
+                @Suppress("DEPRECATION")
+                w.navigationBarColor = android.graphics.Color.TRANSPARENT
             }
+            // Stop Android drawing its own shade behind the 3-button navigation bar.
+            if (Build.VERSION.SDK_INT >= 29) w.isNavigationBarContrastEnforced = false
+            // Both bars are see-through, so the window behind them carries the UI colour.
+            w.decorView.setBackgroundColor(color)
             val lum = (Color.red(color) * 299 + Color.green(color) * 587 + Color.blue(color) * 114) / 1000
             WindowCompat.getInsetsController(w, w.decorView).isAppearanceLightStatusBars = lum > 85
+            WindowCompat.getInsetsController(w, w.decorView).isAppearanceLightNavigationBars = lum > 85
         }
     }
 
@@ -179,10 +186,10 @@ class WebBridge(private val a: MainActivity) {
     private fun prefsJson(p: Prefs) = buildJsonObject {
         put("perfLog", com.tarx.app.assistant.Perf.enabled); put("screenStream", com.tarx.app.assistant.ScreenStream.active); put("silenceSec", p.silenceSec); put("model", p.model)
         put("volumeDoubleDown", p.volumeDoubleDown); put("volumeUpDown", p.volumeUpDown); put("floatingButton", p.floatingButton); put("coachEnabled", com.tarx.app.executor.CoachMode.enabled(app))
-        put("confirmRisky", p.confirmRisky); put("tarxFirst", p.tarxFirst); put("turboSteps", p.turboSteps); put("smartTranscribe", p.smartTranscribe); put("hasGeminiKey", p.hasGeminiKey)
+        put("confirmRisky", p.confirmRisky); put("tarxFirst", p.tarxFirst); put("turboSteps", p.turboSteps); put("speedMode", com.tarx.app.data.SpeedMode.of(p)); put("hasGeminiKey", p.hasGeminiKey)
         put("externalTriggers", p.externalTriggers); put("liveModel", p.liveModel); put("instantModel", p.instantModel); put("liveVoice", p.liveVoice); put("voices", buildJsonArray { com.tarx.app.assistant.Voices.STANDARD.forEach { add(JsonPrimitive(it)) } }); put("humour", p.humour)
-        put("songPlayer", com.tarx.app.assistant.SongPlay.player(app)); put("overlayOpacity", p.overlayOpacity); put("overlayBg", p.overlayBg); put("overlayText", p.overlayText); put("overlayRadius", p.overlayRadius); put("overlayOrb", p.overlayOrb); put("overlayOutline", p.overlayOutline); put("overlayWidth", p.overlayWidth); put("voiceOutput", p.voiceOutput); put("autoSaveTasks", p.autoSaveTasks); put("accent", p.accent); put("widgets", p.widgets); put("theme", com.tarx.app.data.ThemeMode.get(app))
-        put("liveEngine", p.liveEngine); put("noWait", com.tarx.app.assistant.InstantControls.noWait(app)); put("aiFirst", com.tarx.app.assistant.Shortcuts.aiFirst(app)); put("localSpeak", p.localSpeak); put("localOffline", p.localOffline); put("localTranscribe", p.localTranscribe); put("askBeforeSend", p.askBeforeSend); put("autoReadScreen", p.autoReadScreen); put("searchBrowser", p.searchBrowser)
+        put("songPlayer", com.tarx.app.assistant.SongPlay.player(app)); put("overlayOpacity", p.overlayOpacity); put("overlayBg", p.overlayBg); put("overlayText", p.overlayText); put("overlayRadius", p.overlayRadius); put("overlayOrb", p.overlayOrb); put("overlayOutline", p.overlayOutline); put("voiceOutput", p.voiceOutput); put("autoSaveTasks", p.autoSaveTasks); put("accent", p.accent); put("widgets", p.widgets); put("theme", com.tarx.app.data.ThemeMode.get(app))
+        put("liveEngine", p.liveEngine); put("noWait", com.tarx.app.assistant.InstantControls.noWait(app)); put("aiFirst", com.tarx.app.assistant.Shortcuts.aiFirst(app)); put("localSpeak", p.localSpeak); put("localOffline", p.localOffline); put("askBeforeSend", p.askBeforeSend); put("autoReadScreen", p.autoReadScreen); put("searchBrowser", p.searchBrowser)
         put("autoPinPay", p.autoPinPay); put("hasSavedPin", p.hasSavedPin); put("userRules", buildJsonArray { p.userRules.forEach { add(it) } })
         put("liveModels", buildJsonArray { LIVE_MODELS.forEach { (id, d) -> addJsonObject { put("id", id); put("desc", d) } } })
     }
@@ -735,6 +742,7 @@ class WebBridge(private val a: MainActivity) {
             "confirmRisky" -> s.setConfirm(v.boolean)
             "tarxFirst" -> s.setTarxFirst(v.boolean)
             "turboSteps" -> s.setTurbo(v.boolean)
+            "speedMode" -> s.setSpeedMode(v.content)
             "externalTriggers" -> s.setExternal(v.boolean)
             "model" -> s.setModel(v.content)
             "liveModel" -> s.setLiveModel(v.content)
@@ -744,16 +752,13 @@ class WebBridge(private val a: MainActivity) {
                 val n = v.content.toIntOrNull()?.coerceIn(0, 100) ?: com.tarx.app.assistant.Humour.resolve(app.latestPrefs.humour, v.content) ?: return
                 s.setHumour(n); app.latestPrefs = app.latestPrefs.copy(humour = n); app.live.humourChanged(n)
             }
-            "smartTranscribe" -> s.setSmartTranscribe(v.boolean)
             "localSpeak" -> s.setLocalSpeak(v.boolean)
             "localOffline" -> s.setLocalOffline(v.boolean)
-            "localTranscribe" -> s.setLocalTranscribe(v.boolean)
             "overlayOpacity" -> { s.setOverlayOpacity(v.float.toInt()); app.overlay.applyPrefs(s.prefs.first()) }
             "theme" -> { com.tarx.app.data.ThemeMode.set(app, v.content); app.overlay.themeChanged() }
             "overlayBg" -> { s.setOverlayBg(v.content); app.overlay.applyPrefs(s.prefs.first()) }
             "overlayText" -> { s.setOverlayText(v.float); app.overlay.applyPrefs(s.prefs.first()) }
             "overlayRadius" -> { s.setOverlayRadius(v.float.toInt()); app.overlay.applyPrefs(s.prefs.first()) }
-            "overlayWidth" -> { s.setOverlayWidth(v.float.toInt()); app.overlay.applyPrefs(s.prefs.first()) }
             "songPlayer" -> com.tarx.app.assistant.SongPlay.setPlayer(app, v.content)
             "overlayOrb" -> { s.setOverlayOrb(v.float.toInt()); app.overlay.applyPrefs(s.prefs.first()) }
             "overlayOutline" -> { s.setOverlayOutline(v.boolean); app.overlay.applyPrefs(s.prefs.first()) }

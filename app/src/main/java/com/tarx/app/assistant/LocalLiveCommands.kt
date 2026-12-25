@@ -461,9 +461,8 @@ internal suspend fun LocalLive.tryTarxModeOrSetting(norm: String): Boolean {
             Regex("\\bround(ed)?\\b").containsMatchIn(norm) -> "round"
             else -> Regex("\\d+").find(norm)?.value
         }
-        if (valStr != null) {
-            val k = if (norm.contains("music")) "musicRadius" else "overlayRadius"
-            return applySetting(k, valStr)
+        if (valStr != null && !norm.contains("music")) {
+            return applySetting("overlayRadius", valStr)
         }
     }
 
@@ -490,12 +489,8 @@ internal suspend fun LocalLive.tryTarxModeOrSetting(norm: String): Boolean {
         Regex("\\b(text\\s*size|font|size|bigger|smaller|larger)\\b").containsMatchIn(norm) && !norm.contains("width")) {
         sizeVal(norm)?.let { return applySetting("overlayText", it) }
     }
-    if (Regex("\\b(overlay|caption|card)\\b").containsMatchIn(norm) &&
-        Regex("\\b(width|wider|narrower)\\b").containsMatchIn(norm)) {
-        sizeVal(norm)?.let { return applySetting("overlayWidth", it) }
-    }
     if (Regex("\\b(opacity|transparency)\\b").containsMatchIn(norm)) {
-        sizeVal(norm)?.let { return applySetting(if (norm.contains("music")) "musicOpacity" else "overlayOpacity", it) }
+        sizeVal(norm)?.takeIf { !norm.contains("music") }?.let { return applySetting("overlayOpacity", it) }
     }
     if (Regex("\\b(black\\s*out|black\\s*mode)\\b").containsMatchIn(norm) &&
         Regex("\\b(darkness|dim|opacity)\\b").containsMatchIn(norm)) {
@@ -523,9 +518,7 @@ internal suspend fun LocalLive.tryTarxModeOrSetting(norm: String): Boolean {
             norm.contains("floating button") -> "floatingButton"
             norm.contains("outline") || norm.contains("overlay border") -> "overlayOutline"
             norm.contains("blackout orb") || norm.contains("black mode orb") -> "blackoutOrb"
-            norm.contains("edge glow") || norm.contains("blackout glow") -> "edgeGlow"
             norm.contains("music card") || norm.contains("music widget") -> "musicCard"
-            norm.contains("music pulse") || norm.contains("color pulse") -> "musicPulse"
             norm.contains("external trigger") -> "externalTriggers"
             norm.contains("volume double") -> "volumeDoubleDown"
             norm.contains("volume up") -> "volumeUpDown"

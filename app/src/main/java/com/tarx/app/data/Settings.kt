@@ -74,16 +74,12 @@ data class Prefs(
     val autoSaveTasks: Boolean = true,
     /** Accent colour for the UI, orb and overlay (#RRGGBB). */
     val accent: String = "#6C72F5",
-        /** Width of the Live-mode overlay caption in dp. */
-        val overlayWidth: Int = 180,
     /** Live engine: "cloud" = Gemini Live (audio streamed to Google), "local" = on-device sherpa-onnx speech recognition + Android TTS. */
     val liveEngine: String = "cloud",
     /** Local live: read Tarx's replies aloud with the phone's text-to-speech. */
     val localSpeak: Boolean = true,
     /** Local live: never call Gemini; only saved actions, "open <app>" and "call <contact>" work. */
     val localOffline: Boolean = false,
-    /** Local live: Gemini only transcribes the audio (more accurate than the on-device model); saved actions, "open <app>" and "call <contact>" then run locally. */
-    val localTranscribe: Boolean = false,
     /** Ask once before sending a WhatsApp / Gmail message, even when the user clearly asked. Off = a clear request goes straight through. */
     val askBeforeSend: Boolean = false,
     /** Read the screen before the model is asked, but only when the request points at it ("this", "here", tap, scroll). Off = never; the model calls read_screen when it needs the screen. */
@@ -92,8 +88,6 @@ data class Prefs(
     val searchBrowser: String = "chrome",
     /** Tarx stays on but only acts when the sentence starts with "Tarx". */
     val tarxFirst: Boolean = true,
-    /** Local live: Gemini transcribes each command (Hindi / Hinglish safe) and the Gemini brain still does the work. */
-    val smartTranscribe: Boolean = true,
     /** Turbo steps: cut the short pauses between action steps and skip waiting for the screen to settle. Faster, but taps can land before a screen is ready. */
     val turboSteps: Boolean = true,
     /** Permanently skip payment/PIN confirmations and auto-enter saved PIN until turned off by the user. */
@@ -124,6 +118,20 @@ private fun darkWidgets(json: String): String = runCatching {
     o.toString()
 }.getOrDefault(json)
 
+/** Speed presets. The mode is worked out from the settings, so any hand change shows as "custom". Safety settings are never touched. */
+object SpeedMode {
+    data class Values(val silenceSec: Float, val turboSteps: Boolean, val autoReadScreen: Boolean)
+    val presets = mapOf(
+        "fastest" to Values(0f, true, false),
+        "balanced" to Values(0.8f, true, true),
+        "accuracy" to Values(1.5f, false, true),
+    )
+    fun of(p: Prefs): String {
+        val now = Values(p.silenceSec, p.turboSteps, p.autoReadScreen)
+        return presets.entries.firstOrNull { it.value == now }?.key ?: "custom"
+    }
+}
+
 class SettingsRepo(private val ctx: Context) {
     private object K {
         val silence = floatPreferencesKey("silence"); val model = stringPreferencesKey("model_v3")
@@ -134,9 +142,9 @@ class SettingsRepo(private val ctx: Context) {
         val liveModel = stringPreferencesKey("live_model_v3")
                 val ext = booleanPreferencesKey("ext_triggers")
         val oOpacity = intPreferencesKey("ov_opacity_v2"); val oBg = stringPreferencesKey("ov_bg_v3"); val oText = floatPreferencesKey("ov_text")
-        val oRadius = intPreferencesKey("ov_radius"); val oOrb = intPreferencesKey("ov_orb"); val oOutline = booleanPreferencesKey("ov_outline"); val voiceOut = stringPreferencesKey("voice_output"); val autoSave = booleanPreferencesKey("auto_save_tasks"); val accent = stringPreferencesKey("accent_v3"); val oWidth = intPreferencesKey("ov_width")
-        val tarxFirst = booleanPreferencesKey("tarx_first"); val smartTranscribe = booleanPreferencesKey("smart_transcribe"); val turbo = booleanPreferencesKey("turbo_steps")
-        val liveEngine = stringPreferencesKey("live_engine"); val localSpeak = booleanPreferencesKey("local_speak"); val localOffline = booleanPreferencesKey("local_offline"); val localTranscribe = booleanPreferencesKey("local_transcribe"); val liveVoice = stringPreferencesKey("live_voice"); val askSend = booleanPreferencesKey("ask_before_send"); val autoRead = booleanPreferencesKey("auto_read_screen"); val searchBrowser = stringPreferencesKey("search_browser")
+        val oRadius = intPreferencesKey("ov_radius"); val oOrb = intPreferencesKey("ov_orb"); val oOutline = booleanPreferencesKey("ov_outline"); val voiceOut = stringPreferencesKey("voice_output"); val autoSave = booleanPreferencesKey("auto_save_tasks"); val accent = stringPreferencesKey("accent_v3")
+        val tarxFirst = booleanPreferencesKey("tarx_first"); val turbo = booleanPreferencesKey("turbo_steps")
+        val liveEngine = stringPreferencesKey("live_engine"); val localSpeak = booleanPreferencesKey("local_speak"); val localOffline = booleanPreferencesKey("local_offline"); val liveVoice = stringPreferencesKey("live_voice"); val askSend = booleanPreferencesKey("ask_before_send"); val autoRead = booleanPreferencesKey("auto_read_screen"); val searchBrowser = stringPreferencesKey("search_browser")
         val autoPinPay = booleanPreferencesKey("auto_pin_pay"); val vaultPw = stringPreferencesKey("vault_pw_enc"); val userRules = stringPreferencesKey("user_rules_json")
                 val widgets = stringPreferencesKey("widget_style"); val instantModel = stringPreferencesKey("instant_model")
                 val humour = intPreferencesKey("humour_level"); val humourPct = intPreferencesKey("humour_pct")
@@ -156,11 +164,15 @@ class SettingsRepo(private val ctx: Context) {
         Prefs(p[K.silence] ?: 0.8f, p[K.model] ?: DEFAULT_CHAT_MODEL, 
             p[K.volDD] ?: true, p[K.volUD] ?: false, p[K.float] ?: false, p[K.confirm] ?: true,
             p[K.gKey] != null, p[K.ext] ?: false, p[K.liveModel] ?: DEFAULT_LIVE_MODEL,
-            p[K.oOpacity] ?: 96, cleanBg(p[K.oBg] ?: p[stringPreferencesKey("ov_bg_v2")]?.takeIf { it.lowercase() !in setOf("#000000", "#ffffff", "#061a10") } ?: "auto"), p[K.oText] ?: 14.5f, p[K.oRadius] ?: 20, p[K.oOrb] ?: 60, p[K.oOutline] ?: false, p[K.voiceOut] ?: "speaker", p[K.autoSave] ?: true, p[K.accent] ?: p[stringPreferencesKey("accent_v2")]?.takeIf { it != "#18181B" } ?: "#6C72F5", p[K.oWidth] ?: 180,
-            (p[K.liveEngine]?.let { if (it == "system") "local" else it } ?: "cloud"), p[K.localSpeak] ?: true, p[K.localOffline] ?: false, p[K.localTranscribe] ?: false, p[K.askSend] ?: false, p[K.autoRead] ?: true, p[K.searchBrowser] ?: "chrome", p[K.tarxFirst] ?: true, p[K.smartTranscribe] ?: true, p[K.turbo] ?: true,
+            p[K.oOpacity] ?: 96, cleanBg(p[K.oBg] ?: p[stringPreferencesKey("ov_bg_v2")]?.takeIf { it.lowercase() !in setOf("#000000", "#ffffff", "#061a10") } ?: "auto"), p[K.oText] ?: 14.5f, p[K.oRadius] ?: 20, p[K.oOrb] ?: 60, p[K.oOutline] ?: false, p[K.voiceOut] ?: "speaker", p[K.autoSave] ?: true, p[K.accent] ?: p[stringPreferencesKey("accent_v2")]?.takeIf { it != "#18181B" } ?: "#6C72F5",
+            (p[K.liveEngine]?.let { if (it == "system") "local" else it } ?: "cloud"), p[K.localSpeak] ?: true, p[K.localOffline] ?: false, p[K.askSend] ?: false, p[K.autoRead] ?: true, p[K.searchBrowser] ?: "chrome", p[K.tarxFirst] ?: true, p[K.turbo] ?: true,
             ap, p[K.vaultPw] != null, rules, darkWidgets(p[K.widgets] ?: "{}"), p[K.instantModel] ?: "live", com.tarx.app.assistant.Voices.clean(p[K.liveVoice]), (p[K.humourPct] ?: p[K.humour]?.let { com.tarx.app.assistant.Humour.fromLegacy(it) } ?: 25).coerceIn(0, 100))
     }
     suspend fun edit(f: (MutablePreferences) -> Unit) { ctx.store.edit { f(it) } }
+    suspend fun setSpeedMode(mode: String) {
+        val v = SpeedMode.presets[mode] ?: return
+        edit { it[K.silence] = v.silenceSec; it[K.turbo] = v.turboSteps; it[K.autoRead] = v.autoReadScreen }
+    }
     suspend fun setSilence(v: Float) = edit { it[K.silence] = v.coerceIn(0f, 10f) }
     suspend fun setModel(v: String) = edit { it[K.model] = v }
         suspend fun liveModelNow(): String = prefs.first().liveModel
@@ -175,12 +187,9 @@ class SettingsRepo(private val ctx: Context) {
         suspend fun setAccent(v: String) = edit { it[K.accent] = if (Regex("#[0-9A-Fa-f]{6}").matches(v)) v.uppercase() else "#6C72F5" }
         suspend fun setVoiceOutput(v: String) = edit { it[K.voiceOut] = if (v == "earpiece") "earpiece" else "speaker" }
         suspend fun setLiveModel(v: String) = edit { it[K.liveModel] = v.trim().removePrefix("models/") }
-    suspend fun setOverlayWidth(v: Int) = edit { it[K.oWidth] = v.coerceIn(120, 260) }
     suspend fun setLiveEngine(v: String) = edit { it[K.liveEngine] = if (v == "local" || v == "system") "local" else "cloud" }
     suspend fun setLocalSpeak(v: Boolean) = edit { it[K.localSpeak] = v }
     suspend fun setLocalOffline(v: Boolean) = edit { it[K.localOffline] = v }
-    suspend fun setLocalTranscribe(v: Boolean) = edit { it[K.localTranscribe] = v }
-    suspend fun setSmartTranscribe(v: Boolean) = edit { it[K.smartTranscribe] = v }
     suspend fun setLiveVoice(v: String) = edit { it[K.liveVoice] = v.trim() }
     suspend fun setHumour(v: Int) = edit { it[K.humourPct] = v.coerceIn(0, 100) }
     suspend fun setInstantModel(v: String) = edit { it[K.instantModel] = if (v == "transcribe") "transcribe" else "live" }

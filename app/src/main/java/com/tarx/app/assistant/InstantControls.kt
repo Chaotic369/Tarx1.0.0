@@ -54,13 +54,8 @@ object AppVoice {
         r(Num("overlayText", 10.0, 34.0, false, false, "", "Overlay text size"), "overlay text size", "overlay font size", "caption text size")
         r(Num("overlayRadius", 0.0, 34.0, true, false, "", "Overlay corners"), "overlay corner radius", "overlay corners", "overlay radius", "caption corners")
         r(Num("overlayOrb", 44.0, 100.0, true, false, "", "Orb size"), "overlay orb size", "orb size")
-        r(Num("overlayWidth", 120.0, 260.0, true, false, "", "Caption width"), "caption width", "overlay width")
         r(Num("size", 18.0, 56.0, true, true, "", "Timer text size"), "timer text size", "timer size", "time size")
-        r(Num("op", 0.0, 100.0, true, true, " percent", "Timer opacity"), "timer background opacity", "timer opacity")
-        r(Num("rad", 0.0, 32.0, true, true, "", "Timer corners"), "timer corner radius", "timer corners")
         r(Num("dim", 40.0, 100.0, true, true, " percent", "Blackout darkness"), "blackout darkness", "darkness")
-        r(Num("mop", 0.0, 60.0, true, true, " percent", "Music card opacity"), "music card opacity", "card opacity")
-        r(Num("mrad", 0.0, 32.0, true, true, "", "Music card corners"), "music card corners", "card corners")
         r(Tog("turboSteps", false, "Turbo steps"), "turbo steps", "turbo mode", "turbo")
         r(Tog("tarxFirst", false, "Tarx first"), "only act when i say tarx", "only act when i say tars", "tarx first mode", "tars first mode", "tarx first", "tars first")
         r(Tog("confirmRisky", false, "Confirm risky actions"), "confirm risky actions", "risky action confirmation", "confirm risky")
@@ -69,17 +64,13 @@ object AppVoice {
         r(Tog("volumeDoubleDown", false, "Volume down trigger"), "double volume down trigger", "volume down trigger")
         r(Tog("localSpeak", false, "Spoken replies"), "speak replies aloud", "speak replies", "spoken replies", "voice replies")
         r(Tog("localOffline", false, "Offline only"), "offline only mode", "offline only", "offline mode")
-        r(Tog("localTranscribe", false, "Transcribe only"), "gemini transcribes only", "transcribe only")
-        r(Tog("smartTranscribe", false, "Smart transcribe"), "gemini transcribes", "smart transcribe", "smart transcription")
         r(Tog("askBeforeSend", false, "Ask before sending"), "ask before sending messages", "ask before sending", "ask before send")
         r(Tog("autoReadScreen", false, "Read screen before replies"), "read the screen before each reply", "read screen before reply", "auto read screen")
         r(Tog("autoSaveTasks", false, "Auto save tasks"), "auto save successful tasks", "auto save tasks", "auto save")
         r(Tog("noWait", false, "No wait"), "no wait mode", "no wait")
         r(Tog("overlayOutline", false, "Overlay outline"), "caption outline", "overlay outline")
         r(Tog("orb", true, "AI orb"), "ai orb")
-        r(Tog("glow", true, "Edge glow"), "edge glow")
         r(Tog("music", true, "Music card"), "music card")
-        r(Tog("pulse", true, "Colour pulse"), "colour pulse", "color pulse")
         r(Col("overlayBg", false, "Overlay colour", "auto"), "overlay background colour", "overlay background color", "overlay background", "overlay theme", "overlay surface", "overlay colour", "overlay color")
         r(Col("accent", false, "Accent", "#E879F9"), "accent colour", "accent color", "theme colour", "theme color", "accent")
         r(Col("time", true, "Timer colour", "#ff453a"), "timer colour", "timer color", "time colour", "time color")
@@ -161,7 +152,6 @@ object AppVoice {
         "overlayText" -> p.overlayText.toDouble()
         "overlayRadius" -> p.overlayRadius.toDouble()
         "overlayOrb" -> p.overlayOrb.toDouble()
-        "overlayWidth" -> p.overlayWidth.toDouble()
         else -> 0.0
     }
 
@@ -174,8 +164,6 @@ object AppVoice {
         "volumeDoubleDown" -> p.volumeDoubleDown
         "localSpeak" -> p.localSpeak
         "localOffline" -> p.localOffline
-        "localTranscribe" -> p.localTranscribe
-        "smartTranscribe" -> p.smartTranscribe
         "askBeforeSend" -> p.askBeforeSend
         "autoReadScreen" -> p.autoReadScreen
         "autoSaveTasks" -> p.autoSaveTasks
@@ -227,7 +215,7 @@ object AppVoice {
         if (v0 == "reset" && t.size <= 3 && t[1] == "widgets") return Cmd("reset-w", "Widgets reset.", 0L) { a -> a.settings.setWidgets("{}") }
         if (v0 == "reset" && t.size <= 4 && t[1] == "overlay") return Cmd("reset-o", "Overlay look reset.", 0L) { a ->
             val s = a.settings
-            s.setOverlayOpacity(80); s.setOverlayBg("auto"); s.setOverlayText(14.5f); s.setOverlayRadius(24); s.setOverlayOrb(66); s.setOverlayOutline(false); s.setOverlayWidth(180)
+            s.setOverlayOpacity(80); s.setOverlayBg("auto"); s.setOverlayText(14.5f); s.setOverlayRadius(24); s.setOverlayOrb(66); s.setOverlayOutline(false)
         }
         var best: Pair<String, Any>? = null
         var at = -1
@@ -275,7 +263,6 @@ object AppVoice {
                 "overlayText" -> s.setOverlayText(v.toFloat())
                 "overlayRadius" -> s.setOverlayRadius(ri(v))
                 "overlayOrb" -> s.setOverlayOrb(ri(v))
-                "overlayWidth" -> s.setOverlayWidth(ri(v))
                 else -> {}
             }
         }
@@ -300,8 +287,6 @@ object AppVoice {
                 "volumeDoubleDown" -> s.setVolDD(v)
                 "localSpeak" -> s.setLocalSpeak(v)
                 "localOffline" -> s.setLocalOffline(v)
-                "localTranscribe" -> s.setLocalTranscribe(v)
-                "smartTranscribe" -> s.setSmartTranscribe(v)
                 "askBeforeSend" -> s.setAskBeforeSend(v)
                 "autoReadScreen" -> s.setAutoReadScreen(v)
                 "autoSaveTasks" -> s.setAutoSaveTasks(v)
