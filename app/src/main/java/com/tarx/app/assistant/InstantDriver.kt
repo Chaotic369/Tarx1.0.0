@@ -215,13 +215,17 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
         worker = live.scope.launch(Dispatchers.Default) {
             for (s in queue) {
                 why = ""
-                val ok = runCatching { run(s) }.getOrDefault(false)
+                val ok = try { run(s) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+                    android.util.Log.w("InstantDriver", "step failed: $s", e)
+                    why = "That step hit an error."
+                    false
+                }
                 WordTimer.action(if (ok) "done" else "failed", s.toString().take(60))
                 val notRun = ArrayList<InstantStep>()
                 // Gemini Live: the next steps would act on the wrong screen, so they go to the model together with the failed one.
                 if (!ok && !live.localMode) { leftToAi = true; while (true) notRun += queue.tryReceive().getOrNull() ?: break }
-                onDone?.invoke(s, ok, why, notRun)
-                if (ok) { stepDoneAt = System.currentTimeMillis(); Beep.ack(live.scope) }
+                runCatching { onDone?.invoke(s, ok, why, notRun) }.onFailure { android.util.Log.w("InstantDriver", "onDone failed", it) }
+                if (ok) { stepDoneAt = System.currentTimeMillis(); runCatching { Beep.ack(live.scope) } }
             }
         }
     }
@@ -307,7 +311,7 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
                             if (!ok && hit == null) ok = awaitTap(svc, s.query)
                             if (!ok) {
                                 if (hit == null) { svc.refreshNow(); hit = ScreenIndex.findLocal(s.query) ?: ScreenMapper.find(s.query) }
-                                if (hit == null) { HotFrame.capture(svc); hit = ScreenIndex.findLocal(s.query) }
+                                if (hit == null) { runCatching { HotFrame.capture(svc) }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }; hit = ScreenIndex.findLocal(s.query) }
                                 ok = hit != null && svc.tapHotPoint(hit!!.cx, hit!!.cy)
                             }
                             if (ok) com.tarx.app.executor.TapRecall.note(ScreenIndex.snapshot.pkg, hit)

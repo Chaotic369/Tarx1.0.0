@@ -398,9 +398,9 @@
         if (!a || !/^https?:/.test(a.href) || seen.has(a.href) || !visible(h)) continue;
         seen.add(a.href);
         let box = a;
-        while (box.parentElement && box.parentElement.innerText.length < 600 && box.parentElement.querySelectorAll('h3, [role=heading]').length < 2) box = box.parentElement;
+        while (box.parentElement && box.parentElement.innerText.length < 1500 && box.parentElement.querySelectorAll('h3, [role=heading]').length < 2) box = box.parentElement;
         const title = tidy(h.innerText);
-        const snippet = tidy(box.innerText).split('\n').filter(l => l.length > 25 && l !== title && !l.startsWith('http')).join(' ').slice(0, 260);
+        const snippet = tidy(box.innerText).split('\n').filter(l => l.length > 25 && l !== title && !l.startsWith('http')).join(' ').slice(0, 420);
         results.push({ title, snippet, url: a.href });
         if (results.length >= 8) break;
       }

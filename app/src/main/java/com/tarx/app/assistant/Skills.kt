@@ -15,7 +15,7 @@ object SkillStore {
     private fun file(c: Context) = java.io.File(c.filesDir, "live_skills.json")
     private val cache = com.tarx.app.memory.CachedFile<List<SkillMeta>>({ AppJson.decodeFromString<List<SkillMeta>>(it) }, { emptyList() })
     fun load(c: Context): List<SkillMeta> = synchronized(lock) { runCatching { cache.get(file(c)) }.onFailure { keepBad(file(c)) }.getOrDefault(emptyList()) }
-    private fun write(c: Context, l: List<SkillMeta>) { runCatching { val f = file(c); writeSafe(f, AppJson.encodeToString(l)); cache.put(f, l) } }
+    private fun write(c: Context, l: List<SkillMeta>) { runCatching { val f = file(c); writeSafe(f, AppJson.encodeToString(l)); cache.put(f, l) }.onFailure { android.util.Log.w("SkillStore", "could not save skills", it) } }
     /** [changed] = the steps were learned or edited again (score starts over); false = only renamed. */
     fun learned(c: Context, id: Long, name: String, changed: Boolean = true) = synchronized(lock) {
         val all = load(c); val old = all.firstOrNull { it.actionId == id }
@@ -178,6 +178,12 @@ class SkillEngine(private val app: TarxApp) {
      */
     suspend fun learnRepeat(sentence: String, trace: SkillTrace): String? {
         val rec = trace.current() ?: return null
+        // Steps that started from other words, or were saved already, do not belong to this sentence.
+        if (rec.savedAs.isNotBlank() || (trace.said.isNotBlank() && norm(trace.said) != norm(sentence))) return null
+        if (rec.steps.any { com.tarx.app.data.Redact.has(it.value) }) return null
+        // Never overwrite an action the user already has under these words.
+        val words = norm(sentence)
+        if (app.repo.snapshot().second.any { a -> norm(a.name) == words || a.phrases.any { norm(it) == words } }) return null
         val steps = SkillCompiler.compact(rec.steps, rec.pkg)
         if (!RepeatPolicy.eligible(sentence, steps)) return null
         val n = RepeatStore.bump(app, RepeatPolicy.key(sentence))

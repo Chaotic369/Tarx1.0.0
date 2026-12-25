@@ -2684,8 +2684,9 @@ g.enableVertexAttribArray(0);g.vertexAttribPointer(0,2,g.FLOAT,false,0,0);
 var uS=g.getUniformLocation(p,'uS'),uT=g.getUniformLocation(p,'uT'),uL=g.getUniformLocation(p,'uL'),uF=g.getUniformLocation(p,'uF');
 var calm=matchMedia('(prefers-reduced-motion:reduce)');
 o.appendChild(c);o.classList.add('gl');
+var lost=false;c.addEventListener('webglcontextlost',function(e){e.preventDefault();lost=true;c.remove();o.classList.remove('gl')});
 var t=0,l=0,last=0,lv=0,sw=0,spd=.7;
-(function f(now){requestAnimationFrame(f);
+(function f(now){if(lost)return;requestAnimationFrame(f);
 /* 30 fps at rest, 60 while active; nothing while hidden. The old every-frame, full-density draw was the lag. */
 if(document.hidden||now-last<(ph.dataset.orb==='idle'&&!window.orbAmp?32:15))return;var dt=Math.min(.05,(now-last)/1000||0);last=now;
 if(!c.offsetWidth)return;var s=Math.min(420,Math.round(c.offsetWidth*devicePixelRatio));if(c.width!==s){c.width=c.height=s;g.viewport(0,0,s,s)}

@@ -1952,6 +1952,7 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
         app.overlay.setLiveMode(OverlayManager.ORB_WORKING)
         app.overlay.updateLive("Thinking...")
         ReplyGuard.reset()   // a new request starts with no evidence
+        live.heard(userText)
         localHistory.addLast("User: $userText")
         while (localHistory.size > 4) localHistory.removeFirst()
 
@@ -2085,6 +2086,7 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
             failedSkillName = intent.action.name
         }
         ReplyGuard.reset()   // a new request starts with no evidence
+        live.heard(userText)
         system = live.systemText(EXTRA)
         val mark = history.size
         val pre = when {
@@ -2154,7 +2156,7 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
                         app.overlay.setLiveMode(OverlayManager.ORB_LISTENING)
                         scheduleListen(120L)
                     }
-                    if (allOk && step > 1) withContext(Dispatchers.IO) { runCatching { live.learnRepeat(userText) } }
+                    if (allOk && step > 1 && ReplyGuard.cleanRun()) withContext(Dispatchers.IO) { runCatching { live.learnRepeat(userText) } }
                     if (allOk || step > 1) task = null
                     return
                 }

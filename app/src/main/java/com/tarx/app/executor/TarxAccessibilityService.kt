@@ -68,8 +68,9 @@ class RealNode(private val n: AccessibilityNodeInfo, private val ctx: Context? =
         while (c != null && !c.isLongClickable && c.actionList.none { it.id == AccessibilityNodeInfo.ACTION_LONG_CLICK }) c = c.parent
         return c
     }
-    override fun click() = (clickableAncestor()?.performAction(AccessibilityNodeInfo.ACTION_CLICK) ?: false).also { if (it) ScreenIndex.invalidate() }
-    override fun longClick() = ((longClickableAncestor() ?: n).performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK)).also { if (it) ScreenIndex.invalidate() }
+    override fun click() = (clickableAncestor()?.performAction(AccessibilityNodeInfo.ACTION_CLICK) ?: false).also { if (it) { mark(false); ScreenIndex.invalidate() } }
+    override fun longClick() = ((longClickableAncestor() ?: n).performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK)).also { if (it) { mark(true); ScreenIndex.invalidate() } }
+    private fun mark(long: Boolean) { runCatching { val b = bounds; TapMarker.show(b.cx, b.cy, long) } }
     override fun setText(value: String): Boolean {
         n.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
         n.performAction(AccessibilityNodeInfo.ACTION_CLICK)
@@ -165,7 +166,8 @@ class TarxAccessibilityService : AccessibilityService() {
         if (patchJob?.isActive == true) return
         patchJob = hotScope.launch {
             for (src in changed) {
-                if (HotCache.patch(RealNode(src, this@TarxAccessibilityService))) ScreenIndex.onCache?.invoke()
+                runCatching { if (HotCache.patch(RealNode(src, this@TarxAccessibilityService))) ScreenIndex.onCache?.invoke() }
+                    .onFailure { android.util.Log.w("HotCache", "patch failed", it) }
             }
         }
     }
@@ -198,7 +200,10 @@ class TarxAccessibilityService : AccessibilityService() {
                     due = minOf(due, SystemClock.uptimeMillis() + next)
                 }
                 while (hotRequests.tryReceive().isSuccess) { }   // one read answers everything queued so far
+                val began = SystemClock.uptimeMillis()
                 refreshNow(hotLearn.getAndSet(false))
+                // Idle: rest as long as the read took, so a screen that never stops changing does not keep the CPU busy.
+                if (!listening()) delay((SystemClock.uptimeMillis() - began).coerceIn(30L, 400L))
                 // labelled screens can be mapped from the tree alone, without waiting for the picture
                 runCatching { com.tarx.app.assistant.ScreenMapper.offer(TarxApp.get(this@TarxAccessibilityService), hotScope) }
             }
@@ -243,19 +248,27 @@ class TarxAccessibilityService : AccessibilityService() {
             "${tappable.count { it.label.isBlank() }} unnamed, ${ScreenIndex.ocrNow().size} OCR lines")
     }
 
+    private val refreshLock = kotlinx.coroutines.sync.Mutex()
+
     /** Reads the screen into the hot cache right away. */
     suspend fun refreshNow(learn: Boolean = false) {
         if (getSystemService(android.os.PowerManager::class.java)?.isInteractive != true) return
         try {
             val t0 = SystemClock.uptimeMillis()
-            ScreenReader.refreshHot(hotDriver, learn = learn)
+            // One tree read at a time. A caller that had to wait reuses that read if the screen is still the same.
+            val waited = !refreshLock.tryLock()
+            if (waited) refreshLock.lock()
+            try {
+                if (waited && !learn && !ScreenIndex.dirty) return
+                ScreenReader.refreshHot(hotDriver, learn = learn)
+            } finally { refreshLock.unlock() }
             val took = SystemClock.uptimeMillis() - t0
             remember()
             logCache(took)
             com.tarx.app.assistant.InstantControls.warmScreens(this, ScreenIndex.snapshot.pkg)
         }
         catch (e: CancellationException) { throw e }
-        catch (_: Throwable) { }
+        catch (e: Throwable) { android.util.Log.w("HotCache", "screen read failed", e) }
     }
 
     /** Direct gesture tap using coordinates already indexed in RAM Hot Cache, followed by cache invalidation + warm-up. */
@@ -460,6 +473,7 @@ class TarxAccessibilityService : AccessibilityService() {
             val seed = HumanTap.freshSeed()
             val (jx, jy) = HumanTap.landing(x.toFloat(), y.toFloat(), seed)
             val (fx, fy) = clampPt(jx.toInt(), jy.toInt(), w, h)
+            TapMarker.show(fx.toInt(), fy.toInt())
             return gesture(Path().apply { moveTo(fx, fy) }, HumanTap.tapMs(seed))
         }
 
@@ -470,6 +484,7 @@ class TarxAccessibilityService : AccessibilityService() {
             val (j2x, j2y) = HumanTap.landing(j1x, j1y, seed + 1, 2f)
             val (fx, fy) = clampPt(j1x.toInt(), j1y.toInt(), w, h)
             val (gx, gy) = clampPt(j2x.toInt(), j2y.toInt(), w, h)
+            TapMarker.show(fx.toInt(), fy.toInt())
             return withPassThrough {
                 val s1 = GestureDescription.StrokeDescription(Path().apply { moveTo(fx, fy) }, 0, HumanTap.tapMs(seed).coerceAtMost(70))
                 if (!dispatchStrokesRaw(listOf(s1))) return@withPassThrough false
@@ -484,6 +499,7 @@ class TarxAccessibilityService : AccessibilityService() {
             val seed = HumanTap.freshSeed()
             val (jx, jy) = HumanTap.landing(x.toFloat(), y.toFloat(), seed)
             val (fx, fy) = clampPt(jx.toInt(), jy.toInt(), w, h)
+            TapMarker.show(fx.toInt(), fy.toInt(), true)
             return gesture(Path().apply { moveTo(fx, fy) }, HumanTap.longMs(550, seed))
         }
 

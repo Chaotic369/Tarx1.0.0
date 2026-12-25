@@ -105,7 +105,14 @@ class MainActivity : ComponentActivity() {
         web = WebView(this).apply {
             settings.javaScriptEnabled = true; settings.domStorageEnabled = true; settings.allowFileAccess = true
             setBackgroundColor(bg); overScrollMode = WebView.OVER_SCROLL_NEVER
-            webViewClient = WebViewClient(); webChromeClient = object : WebChromeClient() {
+            webViewClient = object : WebViewClient() {
+                // A dead renderer (GPU / shader crash) must not take the app down: rebuild the screen.
+                override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
+                    (view.parent as? android.view.ViewGroup)?.removeView(view)
+                    recreate(); return true
+                }
+            }
+            webChromeClient = object : WebChromeClient() {
                 override fun onShowFileChooser(view: WebView?, callback: android.webkit.ValueCallback<Array<android.net.Uri>>?, params: FileChooserParams?): Boolean {
                     fileCallback?.onReceiveValue(null); fileCallback = callback
                     imageLauncher.launch("image/*"); return true

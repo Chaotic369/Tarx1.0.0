@@ -93,6 +93,7 @@ object FloatingBrowser {
         w.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView, u: String) { url = u; a.onPageFinished() }
             override fun doUpdateVisitedHistory(view: WebView, u: String, reload: Boolean) { url = u }
+            override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean { FloatingBrowser.hide(); return true }
         }
         title = text(c, "", 13f).apply { maxLines = 1; setPadding(c.dp(10), 0, 0, 0) }
         fun button(path: String, label: String, tap: () -> Unit) = FrameLayout(c).apply {
@@ -307,11 +308,12 @@ object FloatingBrowser {
                 site.setTextColor(accent(c)); addView(site)
                 addView(line(r.optString("title"), 11f))
                 val snippet = r.optString("snippet")
-                if (snippet.isNotBlank()) addView(line(snippet, 10f, Skin(c).mute))
+                if (snippet.isNotBlank()) addView(line(snippet, 10.5f, Skin(c).mute, 5))
                 setOnClickListener { go(r.optString("url")); showPage() }
             })
         }
-        if (answer.isBlank() && (results?.length() ?: 0) == 0) add(line(data.optString("text").take(900), 11f, max = 40))
+        val more = DataCard.excerpt(data, 900).ifBlank { if (answer.isBlank() && (results?.length() ?: 0) == 0) data.optString("text").take(900) else "" }
+        if (more.isNotBlank()) add(line(more, 10.5f, max = 40).apply { setPadding(c.dp(8), c.dp(6), c.dp(8), c.dp(6)); background = tint(c, 12) })
     }
 
     private fun java.io.InputStream.readNBytesCompat(max: Int): ByteArray {

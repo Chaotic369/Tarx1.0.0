@@ -1568,13 +1568,22 @@ class StepExecutor(
     private suspend fun fromHotCache(step: Step, t: com.tarx.app.data.Target): Match? {
         if (strict || t.nth != null || step.mode != null || (step.type != StepType.TAP && step.type != StepType.LONG_PRESS && step.type != StepType.HOLD)) return null
         val snap = ScreenIndex.snapshot
-        if (!snap.complete || ScreenIndex.dirty || snap.pkg != driver.currentPackage()) return null
+        // A ticking clock only makes the read "dirty"; a scroll or a new window makes it unusable.
+        val dirty = ScreenIndex.dirty
+        if (!snap.complete || ScreenIndex.stamp.moved(snap.mark) || (dirty && System.currentTimeMillis() - snap.updatedAt > 2_500L) || snap.pkg != driver.currentPackage()) return null
         val n = snap.nodes.singleOrNull {
             it.clickable && it.target.viewId == t.viewId && it.target.text == t.text && it.target.contentDesc == t.contentDesc
         } ?: return null
         if (LabelMatch.risky(n.label)) return null
-        val node = n.handle?.fresh()?.takeIf { it.visible && it.enabled } ?: return null
+        val node = n.handle?.fresh()?.takeIf { it.visible && it.enabled && (!dirty || ScreenReader.labelOf(it).first == n.label) } ?: return null
         return Match(node, node.bounds.cx, node.bounds.cy, "hot cache")
+    }
+
+    private fun moneyOrSecret(root: UiNode, label: String?): Boolean {
+        val texts = root.walk().flatMap { listOfNotNull(it.text, it.contentDesc).asSequence() }.toList()
+        val money = Regex("(?i)\\b(pay|paying|payment|upi|bank|transfer|send money|checkout|recharge)\\b|₹")
+        return root.walk().any { it.password } || SecureScreen.asksPin(texts) || texts.any { money.containsMatchIn(it) } ||
+            (label != null && LabelMatch.risky(label))
     }
 
     private suspend fun locate(step: Step): Match {
@@ -1615,7 +1624,20 @@ class StepExecutor(
             // Last resort: the text may be drawn without an accessibility node (canvas, game, web view). Skipped in Fast lane (no screenshots).
             val label = t.text?.takeIf { it.isNotBlank() } ?: t.contentDesc?.takeIf { it.isNotBlank() }
             if (ocrAllowed && label != null) driver.ocrFind(label)?.let { (x, y) -> return Match(null, x, y, "on-screen text (OCR)") }
-            if (driver.visionBlocked()) throw HandOver("I could not find ${t.describe()} by its label or id.")   // F24: no remembered position either
+            if (driver.visionBlocked()) {
+                // Do it ourselves first: the element may only be off screen.
+                for (dir in listOf("down", "down", "up", "up", "up", "up")) {
+                    if (!scrollOnce(dir, null, false)) continue
+                    val root = driver.root() ?: continue
+                    SecureScreen.find(root, t, driver.screenSize())?.let { return Match(it, it.bounds.cx, it.bounds.cy, "found by scrolling") }
+                }
+                // Then the taught position, except where a wrong tap costs money or exposes a secret.
+                val root = driver.root()
+                if (root != null && !strict && t.relX != null && t.relY != null && !moneyOrSecret(root, label)) {
+                    NodeFinder.find(root, t, driver.screenSize(), allowPosition = true)?.let { return it }
+                }
+                throw HandOver("I could not find ${t.describe()} after scrolling.")
+            }
             // Replay fallback: if a learned target's dynamic label changed (e.g. feed/video title) but coordinates were saved, use them once the screen is settled.
             if (!strict && t.relX != null && t.relY != null) {
                 settleWait(1500)

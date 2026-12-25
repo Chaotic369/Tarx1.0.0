@@ -43,8 +43,9 @@ object TaskJournal {
             val tmp = java.io.File(c.filesDir, "live_tasks.json.tmp")
             // A task that typed a secret is not written at all: replaying a masked value would type the mask.
             val safe = l.filterNot { t -> t.steps.any { Redact.has(it.value) } }.map { it.copy(goal = Redact.text(it.goal)) }
-            tmp.writeText(AppJson.encodeToString(safe)); tmp.renameTo(file(c))
-        }
+            tmp.writeText(AppJson.encodeToString(safe))
+            if (!tmp.renameTo(file(c))) { tmp.copyTo(file(c), overwrite = true); tmp.delete() }
+        }.onFailure { android.util.Log.w("TaskJournal", "could not save tasks", it) }
     }
 
     fun load(c: Context): List<TaskRecord> = synchronized(lock) { read(c) }
@@ -83,6 +84,9 @@ class SkillTrace(private val ctx: Context) {
     private val io = java.util.concurrent.Executors.newSingleThreadExecutor()
     /** The last thing the user said, used as the goal when the model forgot to call task_start. */
     @Volatile var hint: String = ""
+    /** The user's own words that the current record started from (the goal may be reworded by the model). */
+    @Volatile var said: String = ""
+        private set
     val goal: String get() = cur?.goal.orEmpty()
     val startPkg: String? get() = cur?.pkg
 
@@ -91,10 +95,12 @@ class SkillTrace(private val ctx: Context) {
     @Synchronized fun begin(goal: String, pkg: String?, contact: String = "") {
         close()
         val now = System.currentTimeMillis()
+        said = hint
         cur = TaskRecord(id = now, goal = goal.take(120), pkg = pkg, contact = contact.trim(), startedAt = now)
     }
     @Synchronized fun add(s: Step, pkg: String?) {
         val now = System.currentTimeMillis()
+        if (cur == null) said = hint
         val c = cur ?: TaskRecord(id = now, goal = hint.take(120), pkg = pkg, startedAt = now)
         val next = c.copy(pkg = if (c.steps.isEmpty() && c.pkg == null) pkg else c.pkg, goal = c.goal.ifBlank { hint.take(120) }, steps = c.steps + s)
         cur = next; persist(next)
@@ -123,6 +129,7 @@ class SkillTrace(private val ctx: Context) {
     @Synchronized fun close() {
         cur?.let { if (it.steps.isNotEmpty()) persist(it.copy(endedAt = System.currentTimeMillis())) }
         cur = null
+        said = ""
     }
     @Synchronized fun clear() = close()
 }

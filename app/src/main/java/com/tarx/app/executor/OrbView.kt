@@ -114,7 +114,8 @@ class OrbView(ctx: Context) : View(ctx) {
         swell += (level - swell) * min(1f, dt * if (level > swell) 22f else 9f)
 
         val gpu = shader
-        if (gpu != null && android.os.Build.VERSION.SDK_INT >= 33) {
+        // RuntimeShader crashes on a software canvas (some overlay windows draw that way): use the frames there.
+        if (gpu != null && android.os.Build.VERSION.SDK_INT >= 33 && c.isHardwareAccelerated) {
             speed += ((when (mode) { 1 -> 1.3f; 2 -> 1.7f; 3 -> 3f; else -> 0.7f }) - speed) * min(1f, dt * 3f)
             flow = (flow + dt * speed) % 628.318f
             val h = size * SPILL / 2f

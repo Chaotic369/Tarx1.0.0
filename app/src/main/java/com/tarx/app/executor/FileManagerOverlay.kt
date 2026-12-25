@@ -161,6 +161,7 @@ object FileManagerOverlay {
         v.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
                 if (request.url.host == THUMB_HOST) thumbnail(c.applicationContext, request.url.path.orEmpty(), request.url.getQueryParameter("s")?.toIntOrNull() ?: 144) else null
+            override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean { hide(); return true }
         }
         // Back goes one step at a time (menu, editor, selection, folder); the page asks to close at the top. Before the page is ready it just closes.
         v.setOnKeyListener { _, code, e ->

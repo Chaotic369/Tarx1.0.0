@@ -69,6 +69,10 @@ object LoginWebView {
 
     /** Extend this if you need more callbacks, and keep the super calls. */
     open class Client : WebViewClient() {
+        override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
+            (view.parent as? android.view.ViewGroup)?.removeView(view); view.destroy(); return true
+        }
+
         // false = load inside the WebView. Web redirects during sign-in stay here;
         // other schemes (intent:, mailto:) are blocked.
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {

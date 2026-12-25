@@ -22,6 +22,12 @@ import org.json.JSONObject
 
 /** Small floating card over the Tarx screen that shows only the data read from a web page. Drag the title to move it. */
 class DataCard(private val a: Activity, private val onFull: (String) -> Unit, private val onClose: () -> Unit) {
+    companion object {
+        /** Readable lines from the page itself, without menus, addresses or repeats. */
+        fun excerpt(d: JSONObject, max: Int): String = d.optString("text").split('\n').map { it.trim() }
+            .filter { it.length >= 40 && !it.startsWith("http") }.distinct().joinToString("\n\n").take(max)
+    }
+
     private var pageUrl = ""
     private var heading = ""
     private var data: JSONObject? = null
@@ -157,8 +163,13 @@ class DataCard(private val a: Activity, private val onFull: (String) -> Unit, pr
                 if (site.isNotEmpty()) item.addView(label(11f, k.accent, true).apply { text = site; maxLines = 1 })
                 item.addView(label(13.5f, k.ink, true).apply { text = r.optString("title"); maxLines = 2; ellipsize = TextUtils.TruncateAt.END })
                 val snippet = r.optString("snippet")
-                if (snippet.isNotBlank()) item.addView(label(12.5f, k.mute).apply { text = snippet; maxLines = 3; ellipsize = TextUtils.TruncateAt.END })
+                if (snippet.isNotBlank()) item.addView(label(12.5f, k.mute).apply { text = snippet; maxLines = 6; ellipsize = TextUtils.TruncateAt.END })
                 add(item)
+            }
+            val more = excerpt(d, 1200)
+            if (more.isNotBlank()) {
+                add(label(11.5f, k.accent, true).apply { text = "From the page" }, 14)
+                add(label(13f, k.ink).apply { text = more; setPadding(dp(14), dp(12), dp(14), dp(12)); background = round(color(k.pill), 16) }, 6)
             }
         } else {
             val words = d.optString("text").take(2500)

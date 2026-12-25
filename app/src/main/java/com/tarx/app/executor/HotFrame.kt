@@ -42,6 +42,15 @@ object HotFrame {
         }
     }
 
+    /** Black apart from Tarx's own windows and the system bars. */
+    private fun blank(b: Bitmap, own: List<Rect>, sx: Float, sy: Float): Boolean {
+        val samples = ArrayList<Int>()
+        for (y in b.height / 12 until b.height * 11 / 12 step 8) for (x in 0 until b.width step 8) {
+            if (own.none { it.contains((x * sx).toInt(), (y * sy).toInt()) }) samples.add(b.getPixel(x, y))
+        }
+        return SecureScreen.blocked(SecureScreen.uniform(samples.toIntArray()), b.getPixel(b.width / 2, b.height / 2))
+    }
+
     /** Reads only the rows that changed since the last stream frame. False: use a screenshot instead. */
     private suspend fun fromStream(svc: TarxAccessibilityService, own: List<Rect>): Boolean {
         val started = SystemClock.uptimeMillis()
@@ -53,6 +62,8 @@ object HotFrame {
         }
         val sx = size.widthPixels.toFloat() / bmp.width
         val sy = size.heightPixels.toFloat() / bmp.height
+        // A blocked (FLAG_SECURE) screen streams as black: there is nothing to OCR, and old text must not be kept.
+        if (blank(bmp, own, sx, sy)) { clear(); return true }
         val now = rowHashes(bmp)
         val old = rows
         val before = ScreenIndex.ocr

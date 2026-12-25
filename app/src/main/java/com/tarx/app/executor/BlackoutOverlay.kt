@@ -986,6 +986,12 @@ object BlackoutOverlay {
                 queue.forEach { view.evaluateJavascript(it, null) }; queue.clear()
                 startLivePrefsSync(s)
             }
+            override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
+                runCatching { wm()?.removeView(view) }; view.destroy()
+                if (cachedWeb === view) { cachedWeb = null; cachedSvc = null; cachedReady = false }
+                if (web === view) { web = null; ready = false; black = false }
+                return true
+            }
         }
         v.loadUrl("file:///android_asset/overlay/blackout.html")
         if (runCatching { wm()?.addView(v, p) }.isSuccess) {

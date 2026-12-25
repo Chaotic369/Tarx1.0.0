@@ -72,6 +72,7 @@ SCREEN OFF: If the screen is off, just do the task: call the tool straight away 
 
 DEEP LINKS (one open_url call replaces a whole search-and-tap loop, so use them first; replace WORDS with the url-encoded query, spaces as +): YouTube https://www.youtube.com/results?search_query=WORDS . Spotify https://open.spotify.com/search/WORDS . YouTube Music https://music.youtube.com/search?q=WORDS . Play Store https://play.google.com/store/search?c=apps&q=WORDS . Amazon https://www.amazon.in/s?k=WORDS . Flipkart https://www.flipkart.com/search?q=WORDS . Maps https://www.google.com/maps/search/?api=1&query=WORDS . Wikipedia https://en.wikipedia.org/w/index.php?search=WORDS . Google Images https://www.google.com/search?tbm=isch&q=WORDS . They open the installed app when there is one. EMAIL: do not tap Compose and type the fields; call open_url("mailto:ADDRESS?subject=SUBJECT&body=BODY") with subject and body percent-encoded (spaces as %20), then tap Send. SMS: open_url("smsto:NUMBER?body=TEXT"). Open the link first, then tap the first result only if the user asked to play or open it.
 
+EXECUTE THEN REPLY (strict): when a request needs any action, call the tool at once without saying anything first. Say nothing between steps. Speak once, only after the whole task has finished or has failed. The only exception is a question you must ask before you can continue.
 SKILLS (memory of tasks you already solved): when the request matches a saved skill below, call run_skill FIRST with its inputs, before looking at anything. It runs the whole task on the phone in one step. If it fails, continue by hand from the current screen.
 LEARNING (automatic): every screen step that works is remembered on the phone, where you tapped and how, what you typed and who it was for, even if the session ends. Do NOT call task_start: every task is recorded automatically from what the user just said.
 SAVE ON REQUEST: when the user asks to save or remember what was just done as an action (for example "save this as an action", "isko save karo", "yaad rakho"), call save_skill IMMEDIATELY. If they have not given a name, leave name empty: it is saved right away as a draft. Then ask out loud "What should I call this action?" and when they answer call rename_skill with exactly the name they said. If they give the name in the same sentence, pass it to save_skill. Use 2-4 natural phrases with {placeholders} and variables (placeholder=value used this time) so it works for other inputs. Never save tasks about payments, passwords or deleting. Never ask the user to do the task again just to save it: the steps are already remembered.
@@ -242,6 +243,8 @@ When you finish a task, say so in one short sentence. If the user says stop or g
     private var fastDone = false
     @Volatile private var lastUserText = ""
     @Volatile private var toolsRunning = 0
+    /** True until the tool results go back to the model: anything it says meanwhile is not played or shown. */
+    @Volatile private var executing = false
     /** Counts spoken "stop"s; a running batch or retry loop quits when it changes. */
     @Volatile private var stopSeq = 0
     /** "Keep scrolling until I say stop": one gentle swipe every couple of seconds. */
@@ -484,7 +487,7 @@ When you finish a task, say so in one short sentence. If the user says stop or g
         TurnTimeline.userEnd(System.currentTimeMillis(), typed = true)
         lastNavKey = ""
         typedRequest = t; TaskGuard.userSpoke()
-        flushSpeech(); addEntry("you", t); trace.close(); trace.hint = t
+        flushSpeech(); addEntry("you", t); heard(t)
         app.overlay.setLiveMode(OverlayManager.ORB_WORKING)
         if (RuleGuard.trigger(app.settings.userRulesCache, t) != null) { scope.launch { fireRule(t); firedFor = ""; suppressUntil = 0L }; return }
         if (localMode) { local.submit(t); return }
@@ -1337,8 +1340,8 @@ When you finish a task, say so in one short sentence. If the user says stop or g
             val calls = (o["toolCall"] as? JsonObject)?.get("functionCalls") as? JsonArray
             if (calls != null) TurnTimeline.serverFirst(gate.lastVoiceAt())
             if (calls != null) {
-                instant.modelActs(); instantEnd(); clearPlayback(); toolsRunning++
-                scope.launch { try { runCalls(calls) } finally { toolsRunning-- } }
+                instant.modelActs(); instantEnd(); clearPlayback(); toolsRunning++; executing = true
+                scope.launch { try { runCalls(calls) } finally { toolsRunning--; executing = false } }
             }
             ((o["toolCallCancellation"] as? JsonObject)?.get("ids") as? JsonArray)?.forEach { id -> (id as? JsonPrimitive)?.contentOrNull?.let { cancelledCalls += it } }
             val sc = o["serverContent"] as? JsonObject ?: return@runCatching
@@ -1347,10 +1350,10 @@ When you finish a task, say so in one short sentence. If the user says stop or g
             if ((sc["interrupted"] as? JsonPrimitive)?.booleanOrNull == true && !selfEchoInterrupt()) { TurnTimeline.interrupted(); clearPlayback() }
             ((sc["modelTurn"] as? JsonObject)?.get("parts") as? JsonArray)?.forEach { p ->
                 val data = (((p as? JsonObject)?.get("inlineData") as? JsonObject)?.get("data") as? JsonPrimitive)?.contentOrNull
-                if (data != null && !muteTurn && gate.acceptServerAudio(System.currentTimeMillis()) && !suppressing() && (turnAudioOpen || gateOkSoft())) { turnAudioOpen = true; TurnTimeline.audioIn(); playQueue.trySend(Base64.decode(data, Base64.DEFAULT)) }
+                if (data != null && !executing && !muteTurn && gate.acceptServerAudio(System.currentTimeMillis()) && !suppressing() && (turnAudioOpen || gateOkSoft())) { turnAudioOpen = true; TurnTimeline.audioIn(); playQueue.trySend(Base64.decode(data, Base64.DEFAULT)) }
             }
             ((sc["inputTranscription"] as? JsonObject)?.get("text") as? JsonPrimitive)?.contentOrNull?.let { addSpeech("you", it) }
-            ((sc["outputTranscription"] as? JsonObject)?.get("text") as? JsonPrimitive)?.contentOrNull?.let { if (!muteTurn && gateOkSoft() && !suppressing()) ReplyGuard.cleanSpoken(it).takeIf { c -> c.isNotEmpty() }?.let { c -> addSpeech("tarx", c) } }
+            ((sc["outputTranscription"] as? JsonObject)?.get("text") as? JsonPrimitive)?.contentOrNull?.let { if (!executing && !muteTurn && gateOkSoft() && !suppressing()) ReplyGuard.cleanSpoken(it).takeIf { c -> c.isNotEmpty() }?.let { c -> addSpeech("tarx", c) } }
             val turnDone = (sc["turnComplete"] as? JsonPrimitive)?.booleanOrNull == true
             if (turnDone) TurnTimeline.end(app.filesDir)
             if (turnDone) {   // the server is done before the phone is: go back to listening when the voice actually ends
@@ -2515,7 +2518,10 @@ When you finish a task, say so in one short sentence. If the user says stop or g
                     val note = ex.runStep(pinStep)
                     // Record ENTER_PIN in the task trace (never the actual PIN digits) so saved skills replay offline without AI.
                     // F14: a keypad that is still showing is not kept. A closed keypad is as much proof as exists until F3.
-                    if (SkillQuality.confirmed(note)) trace.add(pinStep, drv.currentPackage())
+                    // Payment apps often hide the result screen. The PIN was typed, so the step belongs in the skill
+                    // (PIN skills are never auto-replayed as a test). A keypad still showing is still left out.
+                    val typedUnread = note.startsWith("Typed the saved PIN") && note.contains("result could not be read")
+                    if (SkillQuality.confirmed(note) || typedUnread) trace.add(pinStep, drv.currentPackage())
                     "$note. Read the screen before telling the user whether it was accepted."
                 }
                 "set_theme_color" -> {
@@ -3053,6 +3059,7 @@ When you finish a task, say so in one short sentence. If the user says stop or g
             val rulesKey = "$token/${goal.hashCode()}/${rules.hashCode()}"
             val rulesForStep = rules.takeIf { it.isNotEmpty() && rulesKey != rulesSentFor }
             if (rulesForStep != null) rulesSentFor = rulesKey
+            executing = false   // the reply to these results may be heard
             val msg = buildJsonObject {
                 putJsonObject("toolResponse") {
                     putJsonArray("functionResponses") {
@@ -3579,7 +3586,9 @@ When you finish a task, say so in one short sentence. If the user says stop or g
     /** Local mode: the model just solved [sentence]. The second time the same sentence works, it is saved as a skill that replays with no model call. */
     internal suspend fun learnRepeat(sentence: String) {
         if (!runCatching { app.settings.prefsNow().autoSaveTasks }.getOrDefault(true)) return
-        val msg = runCatching { skills.learnRepeat(sentence, trace) }.getOrNull() ?: return
+        val msg = runCatching { skills.learnRepeat(sentence, trace) }
+            .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; android.util.Log.w("Learn", "could not learn", it) }
+            .getOrNull() ?: return
         addEntry("info", msg)
         scope.launch(Dispatchers.IO) { runCatching { app.repo.log("Learned repeated task", true, sentence.take(90)) } }
     }
@@ -3593,7 +3602,7 @@ When you finish a task, say so in one short sentence. If the user says stop or g
         if (s.isNotEmpty() && lastKind == "you" && System.currentTimeMillis() - payAskedAt < 90_000L && PAY_YES.matches(s.trim())) payApprovedUntil = System.currentTimeMillis() + 60_000L
         if (s.isNotEmpty()) { if (lastKind == "you") lastUserText = s else if (lastKind == "tarx" && s.endsWith("?")) askedAt = System.currentTimeMillis() }
         if (s.isNotEmpty() && lastKind == "tarx") { lastTarxNorm = normReply(s); lastTarxAt = System.currentTimeMillis(); userSinceTarx = false; noteTarxWords(s) }
-        if (s.isNotEmpty() && lastKind.isNotEmpty()) { addEntry(lastKind, s); if (lastKind == "you") { trace.close(); trace.hint = s } }
+        if (s.isNotEmpty() && lastKind.isNotEmpty()) { addEntry(lastKind, s); if (lastKind == "you") heard(s) }
         buf.setLength(0); lastKind = ""
     }
 
@@ -3672,9 +3681,14 @@ When you finish a task, say so in one short sentence. If the user says stop or g
     private fun persistNow() { persistJob?.cancel(); persistJob = null; val snap = LiveSessionRec(sid, started, endedAt, entries.toList()); scope.launch(Dispatchers.IO) { LiveHistory.save(app, snap) } }
 
     /** Saves the task recorded so far as a draft Action (renamable in Actions), if the setting is on and it has real steps. */
+    /** A new request ends the recorded task; an answer or a "then ..." continues it, so a flow spoken in parts stays one skill. */
+    internal fun heard(text: String) {
+        if (!FollowUp.continues(text, System.currentTimeMillis() - askedAt)) { trace.close(); trace.hint = text }
+    }
+
     private suspend fun autoSaveTask() {
         val on = runCatching { app.settings.prefsNow().autoSaveTasks }.getOrDefault(true)
-        if (!on || trace.size() < 2) return
+        if (!on || trace.size() < 2 || trace.current()?.savedAs?.isNotBlank() == true) return
         val r = runCatching { skills.save("", emptyList(), emptyMap(), trace) }.getOrNull()
         if (r != null && r.startsWith("Saved")) app.repo.log("Learned from Live mode", true, r.substringBefore(" (").take(90))
     }
