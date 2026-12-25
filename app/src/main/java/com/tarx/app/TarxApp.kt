@@ -68,6 +68,7 @@ class TarxApp : Application() {
         }
         com.tarx.app.data.CloudSync.start(this)
         controller.onStatus = { overlay.showPill(it) }
+        runCatching { reportLastExit() }
         runCatching { com.tarx.app.executor.ClipWatcher.start(this) }                 // clipboard history (item 7)
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch { runCatching { com.tarx.app.executor.OrganizerWatcher.refresh(this@TarxApp) } }   // auto-organizer rules (item 10)
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
@@ -80,6 +81,28 @@ class TarxApp : Application() {
             delay(3_000L)   // heavy, and not needed for the first screen
             runCatching { com.tarx.app.executor.ScreenOcr.warm() }
         }   // everything the first command would otherwise build, built now, off the main thread
+    }
+    /** Shows once, inside Tarx, why the last process ended, so a "the app got cut" can be traced. */
+    private fun reportLastExit() {
+        if (android.os.Build.VERSION.SDK_INT < 30) return
+        val last = getSystemService(android.app.ActivityManager::class.java)
+            .getHistoricalProcessExitReasons(packageName, 0, 1).firstOrNull() ?: return
+        val seen = getSharedPreferences("tarx_exit", Context.MODE_PRIVATE)
+        if (last.timestamp <= seen.getLong("at", 0L)) return
+        seen.edit().putLong("at", last.timestamp).apply()
+        val why = when (last.reason) {
+            android.app.ApplicationExitInfo.REASON_CRASH -> "it crashed"
+            android.app.ApplicationExitInfo.REASON_CRASH_NATIVE -> "native crash"
+            android.app.ApplicationExitInfo.REASON_ANR -> "it stopped responding"
+            android.app.ApplicationExitInfo.REASON_LOW_MEMORY -> "the phone ran low on memory"
+            android.app.ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> "Android judged it used too much battery or CPU"
+            android.app.ApplicationExitInfo.REASON_SIGNALED, android.app.ApplicationExitInfo.REASON_OTHER -> "the system killed it"
+            android.app.ApplicationExitInfo.REASON_USER_REQUESTED -> "it was force stopped or cleared"
+            else -> return
+        }
+        val crash = java.io.File(filesDir, "crash.txt").takeIf { last.reason == android.app.ApplicationExitInfo.REASON_CRASH && it.exists() }
+            ?.readText()?.lineSequence()?.take(4)?.joinToString(" ").orEmpty()
+        controller.setNotice("Tarx closed last time: $why. ${last.description.orEmpty()} $crash".trim())
     }
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)

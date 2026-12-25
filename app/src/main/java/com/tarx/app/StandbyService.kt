@@ -10,11 +10,31 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.*
 import com.tarx.app.ui.MainActivity
 
-/** Does no work: its only job is to keep the Tarx process in memory, so reopening is quick. */
+/** Keeps the Tarx process in memory and the music player warm, so reopening and "play X" are quick. */
 class StandbyService : Service() {
     override fun onBind(i: Intent?): IBinder? = null
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var warmJob: Job? = null
+    private val screenOn = object : android.content.BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) { com.tarx.app.assistant.SongPlay.warm(applicationContext) }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        runCatching { ContextCompat.registerReceiver(this, screenOn, android.content.IntentFilter(Intent.ACTION_SCREEN_ON), ContextCompat.RECEIVER_NOT_EXPORTED) }
+    }
+
+    override fun onDestroy() {
+        runCatching { unregisterReceiver(screenOn) }
+        scope.cancel()
+        super.onDestroy()
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         getSystemService(NotificationManager::class.java)
@@ -27,6 +47,13 @@ class StandbyService : Service() {
             else startForeground(43, n)
         }
         com.tarx.app.assistant.SongPlay.warm(applicationContext)
+        // Idle connections close after 5 minutes: refresh a little sooner while the screen is on.
+        if (warmJob == null) warmJob = scope.launch {
+            while (isActive) {
+                delay(4 * 60_000L)
+                if (getSystemService(PowerManager::class.java).isInteractive) com.tarx.app.assistant.SongPlay.warm(applicationContext)
+            }
+        }
         return START_STICKY
     }
 

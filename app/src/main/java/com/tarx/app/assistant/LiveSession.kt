@@ -1489,6 +1489,7 @@ When you finish a task, say so in one short sentence. If the user says stop or g
             val cap = app.settings.geminiKey()?.takeIf { it.isNotBlank() }?.let { k ->
                 Captioner(http, k, { words -> captionAct(words, true) }) { words -> app.overlay.updateLive("You: " + words.takeLast(110)); captionAct(words, false) }
             }
+            cap?.onQuiet = { words -> songFromCaption(words, true) }   // "play X": start as soon as the voice stops
             captioner = cap
             try {
                 rec.startRecording()
@@ -1509,7 +1510,7 @@ When you finish a task, say so in one short sentence. If the user says stop or g
                     if (ready) ws?.send("""{"realtimeInput":{"audio":{"data":"$b64","mimeType":"audio/pcm;rate=16000"}}}""")
                     cap?.send(b64)
                     cap?.hear(chunk, n)
-                    Perf.logUs("mic.chunk", (System.nanoTime() - tMic) / 1000, "clean+gate+send ${n}B")
+                    if (Perf.enabled) Perf.logUs("mic.chunk", (System.nanoTime() - tMic) / 1000, "clean+gate+send ${n}B")
                 }
             } finally { cap?.close(); runCatching { rec.stop() }; rec.release(); fx.release(); micOn.value = false }
         }
@@ -3166,16 +3167,20 @@ When you finish a task, say so in one short sentence. If the user says stop or g
     @Volatile private var playedKey = ""
     @Volatile private var playedAt = 0L
 
-    /** "play X" from the fast captions: search while the name is still being said, play once it stops changing. */
+    private val NOT_YET_A_NAME = setOf("the", "a", "an", "some", "my", "me", "new", "latest", "that", "this")
+
+    /** "play X" from the fast captions: play while the name is still being said. */
     private fun songFromCaption(words: String, last: Boolean) {
         if (localMode || standby || gate.tarxSpeaking(System.currentTimeMillis())) return
         val said = TarxGate.strip(words) ?: words
         if (NOT_A_SONG.containsMatchIn(Roman.of(said).lowercase())) return
         val q = SongPlay.query(said) ?: return
         if (q.startsWith("next") || q.startsWith("previous")) return
+        // Mid-sentence, a lone "the" or two letters is not a name yet.
+        if (!last && (q.length < 3 || q.split(' ').all { it in NOT_YET_A_NAME })) return
         if (gating() && !addressed(words)) return
         SongPlay.prefetch(app, said)
-        scope.launch(Dispatchers.Main) { songFromLive(words, if (last) 0L else songWait(q), fromCaption = true) }
+        scope.launch(Dispatchers.Main) { songFromLive(words, 0L, fromCaption = true) }   // no wait: a longer name replaces it
     }
 
     /** Gemini Live sends no "final" for user speech: play once the transcript has stopped growing. */
@@ -3681,6 +3686,8 @@ When you finish a task, say so in one short sentence. If the user says stop or g
         app.overlay.hideLive()
         com.tarx.app.StandbyService.start(app)   // before the live service goes, so the process always has one
         LiveService.stop(app)
+        // onStop hides Tarx from Recents while Live is on; undo it here, or the app seems to be gone after Live ends.
+        runCatching { app.getSystemService(android.app.ActivityManager::class.java).appTasks.forEach { it.setExcludeFromRecents(false) } }
         scope.launch(Dispatchers.IO) { runCatching { if (app.latestPrefs.liveEngine != "local" && !app.settings.geminiKey().isNullOrBlank()) LiveWarm.warm() } }
         app.controller.onWakeResume?.invoke()
         val secs = (endedAt - started) / 1000; val n = actionCount

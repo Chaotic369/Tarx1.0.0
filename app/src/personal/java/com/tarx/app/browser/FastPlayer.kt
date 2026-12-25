@@ -39,6 +39,9 @@ object FastPlayer {
     @Volatile private var fails = 0
     @Volatile private var failedAt = 0L
     @Volatile private var warmed = false
+    @Volatile private var disk: android.content.SharedPreferences? = null
+    private var keeper: Job? = null
+    private const val RECENT = 8
 
     // main thread only
     private var now: ExoPlayer? = null
@@ -68,10 +71,25 @@ object FastPlayer {
     }
     private val started: Unit by lazy { NewPipe.init(Net) }
 
-    private fun cached(id: String) = ready[id]?.takeIf { it.until > System.currentTimeMillis() }
+    /** Stream addresses are also kept on disk, so a replayed song is instant after a restart. */
+    private fun cached(id: String): Stream? {
+        val s = ready[id] ?: disk?.getString(id, null)?.let { v ->
+            v.substringBefore('|').toLongOrNull()?.let { Stream(v.substringAfter('|'), it) }
+        }?.also { ready[id] = it }
+        return s?.takeIf { it.until > System.currentTimeMillis() }
+    }
+
+    private fun keep(id: String, s: Stream) {
+        ready[id] = s
+        disk?.let { d -> val e = d.edit(); if (d.all.size > 40) e.clear(); e.putString(id, "${s.until}|${s.url}").apply() }
+    }
+
+    private fun forget(id: String) { ready.remove(id); running.remove(id); disk?.edit()?.remove(id)?.apply() }
+
+    private fun open(c: Context) { if (disk == null) disk = c.applicationContext.getSharedPreferences("fast_streams", Context.MODE_PRIVATE) }
 
     @Synchronized
-    private fun fetch(id: String): Deferred<Stream?> {
+    private fun fetch(id: String, countFailure: Boolean = true): Deferred<Stream?> {
         cached(id)?.let { return CompletableDeferred(it) }
         running[id]?.takeIf { !it.isCompleted }?.let { return it }
         return io.async {
@@ -86,7 +104,7 @@ object FastPlayer {
                     Stream(url, if (expire != null) expire * 1000 - 60_000 else System.currentTimeMillis() + 1_800_000)
                 }
             }.onFailure { android.util.Log.w("Tarx", "stream", it) }.getOrNull()
-            if (found != null) { ready[id] = found; fails = 0 } else { fails++; failedAt = SystemClock.elapsedRealtime() }
+            if (found != null) { keep(id, found); fails = 0 } else if (countFailure) { fails++; failedAt = SystemClock.elapsedRealtime() }
             found
         }.also { running[id] = it }
     }
@@ -104,16 +122,22 @@ object FastPlayer {
 
     private fun recent(c: Context) = c.getSharedPreferences("fast_recent", Context.MODE_PRIVATE)
 
-    /** Once per process: the last songs get their addresses ahead, and the latest one is buffered. */
+    private fun recentIds(c: Context) = recent(c).getString("ids", "").orEmpty().split(',').filter { it.isNotBlank() }
+
+    /** First call buffers the latest song; every call renews expired addresses of the recent ones. */
     fun warm(ctx: Context) {
-        if (warmed) return
-        warmed = true
-        val ids = recent(ctx).getString("ids", "").orEmpty().split(',').filter { it.isNotBlank() }
-        ids.forEachIndexed { i, id -> if (i == 0) prepare(ctx, id) else fetch(id) }
+        open(ctx)
+        val ids = recentIds(ctx)
+        if (!warmed) { warmed = true; ids.firstOrNull()?.let { prepare(ctx, it) } }
+        val net = ctx.getSystemService(android.net.ConnectivityManager::class.java)
+        if (keeper?.isActive == true || net.activeNetwork == null) return
+        // one at a time, and a background failure never switches the fast player off
+        keeper = io.launch { for (id in ids) if (cached(id) == null) fetch(id, countFailure = false).await() }
     }
 
     fun prepare(ctx: Context, id: String) {
         if (!usable()) return
+        open(ctx)
         val c = ctx.applicationContext
         io.launch {
             val s = fetch(id).await() ?: return@launch
@@ -128,7 +152,25 @@ object FastPlayer {
     /** True once sound is running (or a newer request took over); false = use the web player. */
     suspend fun play(ctx: Context, id: String, wanted: () -> Boolean): Boolean {
         if (!usable()) return false
-        val s = cached(id) ?: withTimeoutOrNull(2_500L) { fetch(id).await() } ?: return false
+        open(ctx)
+        val saved = cached(id)
+        val s = saved ?: withTimeoutOrNull(2_500L) { fetch(id).await() } ?: return false
+        if (start(ctx, id, s, wanted)) return true
+        forget(id)
+        // A saved address stops working when the network changes: ask for a fresh one once.
+        if (saved != null) {
+            val fresh = withTimeoutOrNull(2_500L) { fetch(id).await() }
+            if (fresh != null && wanted()) {
+                withContext(Dispatchers.Main) { now?.stop(); nowId = null }
+                if (start(ctx, id, fresh, wanted)) return true
+                forget(id)
+            }
+        }
+        if (wanted()) stop()
+        return !wanted()
+    }
+
+    private suspend fun start(ctx: Context, id: String, s: Stream, wanted: () -> Boolean): Boolean {
         return withContext(Dispatchers.Main) {
             if (!wanted()) return@withContext true
             if (spareId == id) {
@@ -144,7 +186,7 @@ object FastPlayer {
             p.playWhenReady = true
             active = true
             val prefs = recent(ctx)
-            val ids = (listOf(id) + prefs.getString("ids", "").orEmpty().split(',')).filter { it.isNotBlank() }.distinct().take(3)
+            val ids = (listOf(id) + prefs.getString("ids", "").orEmpty().split(',')).filter { it.isNotBlank() }.distinct().take(RECENT)
             prefs.edit().putString("ids", ids.joinToString(",")).apply()
             val t0 = SystemClock.elapsedRealtime()
             while (SystemClock.elapsedRealtime() - t0 < 4_000L) {
@@ -152,8 +194,6 @@ object FastPlayer {
                 if (p.playerError != null) break
                 delay(10)
             }
-            ready.remove(id)
-            stop()
             false
         }
     }

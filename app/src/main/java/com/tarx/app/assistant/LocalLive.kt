@@ -399,6 +399,18 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
 
     // ---- one open session with no restarts (Android 13+); falls back to restart-per-phrase when unsupported ----
     @Volatile private var noContinuous = false
+
+    // On-device recognition skips the network round trip. If it will not work on this phone, the usual recogniser takes over.
+    private var noOnDevice = false
+    private var onDevice = false
+    private fun makeRecognizer(): SpeechRecognizer {
+        if (Build.VERSION.SDK_INT >= 31 && !noOnDevice && sttTier < 3 && SpeechRecognizer.isOnDeviceRecognitionAvailable(app)) {
+            onDevice = true
+            return SpeechRecognizer.createOnDeviceSpeechRecognizer(app)
+        }
+        onDevice = false
+        return SpeechRecognizer.createSpeechRecognizer(app)
+    }
     private var segment = false
     private val continuous: ContinuousMic? by lazy {
         if (Build.VERSION.SDK_INT < 33) null
@@ -545,7 +557,7 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
                 return@post
             }
             if (recognizer == null) {
-                recognizer = SpeechRecognizer.createSpeechRecognizer(app).apply {
+                recognizer = makeRecognizer().apply {
                     setRecognitionListener(object : RecognitionListener {
                         override fun onReadyForSpeech(params: Bundle?) {
                             SongPlay.warm(app)
@@ -588,7 +600,19 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
                             isListening = false
                             live.micOn.value = false
 
-                            if ((error == ERR_LANG_UNSUPPORTED || error == ERR_LANG_UNAVAILABLE) && sttTier < 3) {
+                            val noLanguage = error == ERR_LANG_UNSUPPORTED || error == ERR_LANG_UNAVAILABLE
+                            val ordinary = error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT ||
+                                error == SpeechRecognizer.ERROR_CLIENT || error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY ||
+                                error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS
+                            if (onDevice && !ordinary && (!wasPiped || noLanguage)) {
+                                noOnDevice = true
+                                runCatching { recognizer?.destroy() }
+                                recognizer = null
+                                if (active && wantMic) scheduleListen(0L)
+                                return
+                            }
+
+                            if (noLanguage && sttTier < 3) {
                                 if (!downloadTriggered && Build.VERSION.SDK_INT >= 33) {
                                     downloadTriggered = true
                                     runCatching {

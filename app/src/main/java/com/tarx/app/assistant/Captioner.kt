@@ -17,9 +17,15 @@ class Captioner(private val http: OkHttpClient, private val key: String, private
     fun live() = System.currentTimeMillis() - lastTextMs < 3000L
 
     private val silence = SilenceEnd()
+    /** Called the moment the speaker goes quiet, with the words heard so far (the server's final text comes later). */
+    var onQuiet: ((String) -> Unit)? = null
+    @Volatile private var heard = ""
     /** Every mic frame, sent or not: when the speaker stops, tell the server to finish the text now instead of waiting. */
     fun hear(pcm: ByteArray, n: Int) {
-        if (silence.frame(pcm, n) && ready) ws?.send("""{"realtimeInput":{"audioStreamEnd":true}}""")
+        if (!silence.frame(pcm, n)) return
+        if (ready) ws?.send("""{"realtimeInput":{"audioStreamEnd":true}}""")
+        val words = heard
+        if (words.isNotEmpty() && System.currentTimeMillis() - lastTextMs < 1_500L) onQuiet?.invoke(words)
     }
 
     /** Sends one mic frame; (re)connects when needed, including after the 10 minute session limit. */
@@ -56,7 +62,7 @@ class Captioner(private val http: OkHttpClient, private val key: String, private
             val t = sc.optJSONObject(field)?.optString("text").orEmpty().trim()
             if (t.isEmpty()) continue
             lastTextMs = System.currentTimeMillis(); show(t)
-            if (field == "inputTranscription") done(t)
+            if (field == "inputTranscription") { heard = ""; done(t) } else heard = t
         }
     }
 
