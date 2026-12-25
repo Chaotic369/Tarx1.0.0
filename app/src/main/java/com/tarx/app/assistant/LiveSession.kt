@@ -92,7 +92,7 @@ COMPOUND TASKS: one request can hold several steps. Do them all in one go, in or
   4) Loading spinners (loading=true or Loading/Fetching text): call wait_until(condition="settled", timeoutMs=6000) instead of re-tapping.
   5) Download / save an image (e.g. "search X and download an image"): call open_url("https://www.google.com/search?tbm=isch&q=<query>") ONCE (NEVER search again once Google Images is open, and do NOT scroll if photos are already visible). Tap the centre of a photo thumbnail itself using the Set-of-Mark screenshot (NOT the text/website caption below it, which opens an external site) to open the large preview. Once the large preview is visible, call hold_element(xNorm, yNorm, durationMs=800) on the centre of that large preview image (prefer coordinates over tap_node on WebView images), then tap "Download image" (and "Download again" if asked), then call check_downloads to verify the file actually saved.
   6) Browser & WebView screens automatically include an annotated Set-of-Mark screenshot (#numbers + 0.0-1.0 edge rulers): use it to align dense table rows, icons and buttons instead of guessing.
-  7) ONE TAP PER READ: every tap, type, scroll or launch changes the screen, so #numbers from the last read are stale afterwards. Call ONE screen action, read the new screen from its result, then choose the next element. Never send several tap_node calls in one turn.
+  7) PLAN ONCE: for 2 or more actions with known labels, call run_steps once with all of them. Use single calls only when the next choice depends on what the screen shows. Never send several tap_node calls in one turn, because #numbers go stale after each action.
   8) CHAT SEND: type_text into a chat box NEVER with submit (Enter only adds a new line). Tap the Send button, then check that the box is empty and the message bubble is on screen.
   9) LOGIN / ACCOUNT SWITCH: after Continue with Google or choosing an account, wait_until settled and read_screen until the chat home (message box visible) is showing before typing anything. If wait_until says NOT settled, wait again.
   10) DONE means PROVEN: say a step is done only when the attached screen shows it. If any tool result said FAILED or UNCONFIRMED and no later read_screen proves the goal, say what is not done yet and carry on.
@@ -131,7 +131,7 @@ COMPARING TWO PAGES: open the first, read_screen and note its name and claims; g
 WAITING: for "wait N seconds" call wait_until with condition pause and seconds=N. Never use settled for a timed wait.
 FASTEST ROUTE FIRST: direct tools and intents (files, system_action, tarx_settings, tarx_todo, contacts, launch_app, open_url), then the accessibility tree (read_screen, tap_node by number), then tap_element by label, then look_screen (screenshot and OCR), and tap_coordinates last. If a screen step says Tarx is in front or the screen cannot be read, switch to a direct tool; never repeat the screen step.
 READ-OUT: after opening a settings page or app for a tell-me request, call read_screen, then say the options you read BEFORE the next step. If the screen is empty call wait_until settled and read_screen again. Never list options you did not read.
-EVERY STEP COUNTS: do the steps in the order asked, one tool call each (reading a to-do list, deleting one, undo, zip, pause and play are separate calls). Never say a step is done that has no tool result. Undo means ONE files undo call. Say counts, sizes and times exactly as the last result gave them.
+EVERY STEP COUNTS: do the steps in the order asked; run_steps may carry several screen actions (reading a to-do list, deleting one, undo, zip, pause and play are separate calls). Never say a step is done that has no tool result. Undo means ONE files undo call. Say counts, sizes and times exactly as the last result gave them.
 NO REFUSING WITHOUT TRYING: never say you cannot do something, that a permission, restriction or security rule blocks it, or that you lack access, unless a tool result in THIS request said so. Never invent a reason. If you are not sure it works, try it: call the tool, or do it on screen like a person would (launch_app, read_screen, tap_node, type_text, scroll, global_action) and report what actually happened. If the user repeats or insists, do it at once without discussing. Changing settings inside another app (WhatsApp profile picture, privacy, notifications, etc.) is done by opening that app and tapping through its own screens; read_screen after every step and carry on until it is done. Only say it failed after real attempts, and then quote the tool's own error words.
 REAL CONTACTS: when the user says real contacts, phone contacts or save in contacts, call contacts op=add (never only save_contact). For a list of many people call contacts op=add_many with entries "Name=number;Name=number". Report the VERIFIED count the tool returns.
 LANGUAGE: the user speaks only Hindi, Hinglish and Indian English. Never treat the audio as Spanish or any other language.
@@ -144,8 +144,8 @@ When you finish a task, say so in one short sentence. If the user says stop or g
         /** Tools whose result is self-contained: no screen is read or sent after them (saves 0.5 - 2 s per command). */
         private val CONTROL_ONLY = setOf("forget_shortcut", "system_action", "call", "send_sms", "read_sms", "read_notifications", "read_calendar", "add_event", "remind_me", "dnd_for", "call_log", "redial", "call_back", "answer_call", "end_call", "speaker", "set_ask_before_send", "set_auto_pin_pay", "remember_rule", "forget_rule", "list_rules", "contacts", "files", "smart_cleanup", "photos", "file_search", "organizer", "contact_groups", "contact_notes", "clipboard_history", "app_control", "call_stats", "block_number", "delete_texts", "save_password", "set_theme_color", "rename_skill", "save_skill", "task_start", "end_session", "switch_mode", "tarx_settings", "device_state", "tarx_timer", "tarx_todo", "tarx_alfred", "web_fetch", "window_manage", "list_skills", "forget_skill", "check_downloads", "git_manage", "tarx_dev")
         /** Tools after which the executor has already waited for the screen to settle, so one read is enough. */
-        private val BATCH_SCREEN_MOVERS = setOf("chess_play", "tap_node", "tap_element", "tap_coordinates", "double_tap", "hold_element", "type_text", "press_key", "scroll", "pinch", "drag", "drag_node", "launch_app", "open_url", "web_search", "global_action", "window_manage")
-        private val SETTLED = setOf("chess_play", "tap_node", "tap_element", "tap_coordinates", "double_tap", "type_text", "select_text", "clipboard", "press_key", "hold_element", "scroll", "pinch", "drag", "drag_node", "draw", "wait_until", "global_action", "launch_app", "window_manage")
+        private val BATCH_SCREEN_MOVERS = setOf("run_steps", "chess_play", "tap_node", "tap_element", "tap_coordinates", "double_tap", "hold_element", "type_text", "press_key", "scroll", "pinch", "drag", "drag_node", "launch_app", "open_url", "web_search", "global_action", "window_manage")
+        private val SETTLED = setOf("run_steps", "chess_play", "tap_node", "tap_element", "tap_coordinates", "double_tap", "type_text", "select_text", "clipboard", "press_key", "hold_element", "scroll", "pinch", "drag", "drag_node", "draw", "wait_until", "global_action", "launch_app", "window_manage")
         /** Tools that open a web page or search and need a short extra settle window before reading results. */
         private val WAIT_LONGER = setOf("web_search", "open_url", "search_screen")
         private val SCREEN_SYSTEM_KEYS = setOf("camera", "open_settings", "show_alarms", "show_timers", "dark_mode")
@@ -255,7 +255,7 @@ When you finish a task, say so in one short sentence. If the user says stop or g
     private val cancelledCalls: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
     /** Instant mode: results the model never saw (its call was cancelled), by tool + args, so the same call is not run twice. */
     private val unseen = java.util.concurrent.ConcurrentHashMap<String, Pair<Res, Long>>()
-    private val instantPrompt = "\n\nINSTANT MODE: be as fast as possible, say nothing between steps, and keep going until the whole request is done or the user says stop. The phone itself already runs spoken phone controls, app opening and saved actions; you do everything else. At EVERY step use the fastest way first (a saved skill or deep link or direct control before tapping, tap_node before searching by text). The moment a fast way fails, do that step yourself another way, then go back to the fastest way for the next step. If a skill stops at a step, do only that step and call run_skill again with the from number you are given."
+    private val instantPrompt = "\n\nINSTANT MODE: be as fast as possible, say nothing between steps, and keep going until the whole request is done or the user says stop. The phone itself already runs spoken phone controls, app opening and saved actions; you do everything else. For known screen actions send one run_steps plan. At EVERY step use the fastest way first (a saved skill or deep link or direct control before tapping, tap_node before searching by text). The moment a fast way fails, do that step yourself another way, then go back to the fastest way for the next step. If a skill stops at a step, do only that step and call run_skill again with the from number you are given."
     @Volatile internal var askedAt = 0L
     @Volatile private var payAskedAt = 0L
     @Volatile private var payApprovedUntil = 0L
@@ -1130,6 +1130,8 @@ When you finish a task, say so in one short sentence. If the user says stop or g
     internal fun declarations(): JsonArray {
         val base = runCatching { (Json.parseToJsonElement(app.assets.open("GeminiLiveToolsSchema.json").bufferedReader().use { it.readText() }) as JsonArray).toList() }.getOrDefault(emptyList())
         val extra = listOf(
+            decl("run_steps", "FASTEST way to do 2 or more actions whose labels you already know. Send the whole plan once; the phone runs it without asking you again and reports only at the end or at the first failure. One step per line: open|App name, tap|Visible label, type|Field label|Text, key|ENTER, scroll|down, wait|Text to appear. Maximum 8. Never guess a label you cannot know; end the plan there.",
+                "steps" to "The steps, one per line", required = listOf("steps")),
             decl("web_fetch", "Gets information from the web and returns it to you as data: Google answers, results and page text. Only a small card appears on screen. Use it for any question that needs current or looked-up facts, and whenever the user says search, find, surf or look up something to KNOW it. Then say the answer in your own words. To open a site to see or use it, use the browser tool with action open instead.",
                 "query" to "A question or search words, or a web address to read. Empty reads the page fetched last (for example to translate it).", required = listOf("query")),
             decl("browser", "Controls the browser embedded inside Tarx. Use it, not phone screen tools, for pages in that browser. Run snapshot to see element numbers before clicking.",
@@ -1766,12 +1768,54 @@ When you finish a task, say so in one short sentence. If the user says stop or g
         internal suspend fun exec(name: String, a: JsonObject): Res {
             val tTool = System.nanoTime()
             // A thrown tool must still answer the model, or the turn hangs in silence.
-            val r = try { execRaw(name, a) }
+            val r = try { if (name == "run_steps") runSteps(a) else execRaw(name, a) }
             catch (e: kotlinx.coroutines.TimeoutCancellationException) { kotlin.coroutines.coroutineContext.ensureActive(); Res(false, "FAILED: $name timed out. Check the screen before retrying.", name) }
             catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (e: Exception) { android.util.Log.e("Tarx", "tool $name", e); Res(false, "FAILED: $name hit ${e.javaClass.simpleName}: ${e.message?.take(120)}. It may have partly run; check before retrying.", name) }
             Perf.logUs("tool:$name", (System.nanoTime() - tTool) / 1000, if (r.ok) "" else r.note.take(70), r.ok)
             return r
+        }
+
+        /**
+         * Runs a whole plan on the phone without asking the model between steps. One step per line:
+         * open|App, tap|Label, type|Field|Text, key|ENTER, scroll|down, wait|Text.
+         * Every step goes through [exec], so rules and pay/risk guards still apply. Stops at the first step that is not clean.
+         */
+        private suspend fun runSteps(a: JsonObject): Res {
+            val lines = (a["steps"] as? JsonPrimitive)?.contentOrNull.orEmpty().lines().map { it.trim() }.filter { it.isNotEmpty() }
+            val desc = "Run ${lines.size} steps"
+            if (lines.isEmpty() || lines.size > 8) return Res(false, "FAILED: give 1 to 8 steps, one per line. Nothing was done.", desc)
+            fun args(vararg p: Pair<String, String>) = buildJsonObject { p.forEach { (k, v) -> put(k, v) } }
+            // Parse everything first, so a bad line never leaves a plan half done.
+            val plan = lines.map { line ->
+                val f = line.split('|', limit = 3).map { it.trim() }
+                val x = f.getOrElse(1) { "" }
+                val call = if (x.isEmpty()) null else when (f[0].lowercase()) {
+                    "open" -> "launch_app" to args("appName" to x)
+                    "tap" -> "tap_element" to args("query" to x)
+                    "type" -> "type_text" to args("field" to x, "text" to f.getOrElse(2) { "" })
+                    "key" -> "press_key" to args("key" to x)
+                    "scroll" -> "scroll" to args("direction" to x)
+                    "wait" -> "wait_until" to args("condition" to x, "timeoutMs" to "5000")
+                    else -> null
+                }
+                line to (call ?: return Res(false, "FAILED: unknown step \"$line\". Nothing was done.", desc))
+            }
+            val stopAt = stopSeq
+            val done = StringBuilder()
+            for ((i, item) in plan.withIndex()) {
+                val (line, call) = item
+                if (stopSeq != stopAt || !active.value) return Res(false, "FAILED: stopped by the user before step ${i + 1}.\n$done", desc)
+                val began = System.currentTimeMillis()
+                // Wait for the button to appear: returns as soon as it is visible, so a loading screen does not fail the tap.
+                if (call.first == "tap_element") exec("wait_until", args("condition" to call.second["query"]!!.let { (it as JsonPrimitive).content }, "timeoutMs" to "4000"))
+                val r = exec(call.first, call.second)
+                val label = if (call.first == "type_text") "type" else line
+                done.append("${i + 1}. $label: ${if (r.ok) "ok" else "stopped"} (${System.currentTimeMillis() - began} ms)\n")
+                if (!r.ok || com.tarx.app.executor.Outcome.bad(r.note) || com.tarx.app.executor.Outcome.noEffect(r.note))
+                    return Res(false, "FAILED: stopped at step ${i + 1} of ${plan.size}: ${r.note.take(300)}\nFinish from the current screen; do not repeat earlier steps.\n$done", desc)
+            }
+            return Res(true, "All ${plan.size} steps ran. Check the screen before saying the task is done.\n$done", desc)
         }
 
         internal suspend fun execRaw(name: String, a: JsonObject): Res {
