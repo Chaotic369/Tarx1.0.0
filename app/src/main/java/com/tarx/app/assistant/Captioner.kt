@@ -16,6 +16,12 @@ class Captioner(private val http: OkHttpClient, private val key: String, private
     /** True while captions are really arriving; otherwise the main session's transcript is shown. */
     fun live() = System.currentTimeMillis() - lastTextMs < 3000L
 
+    private val silence = SilenceEnd()
+    /** Every mic frame, sent or not: when the speaker stops, tell the server to finish the text now instead of waiting. */
+    fun hear(pcm: ByteArray, n: Int) {
+        if (silence.frame(pcm, n) && ready) ws?.send("""{"realtimeInput":{"audioStreamEnd":true}}""")
+    }
+
     /** Sends one mic frame; (re)connects when needed, including after the 10 minute session limit. */
     fun send(b64: String) {
         // Keep up to 5 s of speech while connecting, so the first words are not lost.

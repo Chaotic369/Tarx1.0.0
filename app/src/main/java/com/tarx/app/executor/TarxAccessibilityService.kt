@@ -197,7 +197,7 @@ class TarxAccessibilityService : AccessibilityService() {
             while (isActive && eyeAgain.getAndSet(false)) {
                 runCatching { HotFrame.capture(this@TarxAccessibilityService) }.onFailure { if (it is CancellationException) throw it }
                 runCatching { com.tarx.app.assistant.ScreenMapper.offer(TarxApp.get(this@TarxAccessibilityService), hotScope) }
-                delay(if (listening()) 1_100L else 3_000L)   // Android limits screenshots; slower with Live off
+                delay(if (listening()) HotFrame.MIN_GAP_MS else 3_000L)   // as often as Android allows; slower with Live off
             }
         }
     }
@@ -211,10 +211,10 @@ class TarxAccessibilityService : AccessibilityService() {
     private fun listening(): Boolean = runCatching { TarxApp.get(this).let { it.live.active.value || it.controller.state.value.listening } }.getOrDefault(false)
 
     /** Timing logs: what is in the hot cache right now (counts only, no screen text). */
-    private fun logCache() {
+    private fun logCache(ms: Long) {
         val s = ScreenIndex.snapshot
         val tappable = s.nodes.filter { it.clickable || it.editable }
-        com.tarx.app.assistant.Perf.log("hotcache", detail = "${s.nodes.size} elements, ${tappable.size} tappable, " +
+        com.tarx.app.assistant.Perf.log("hotcache", ms, detail = "${s.nodes.size} elements, ${tappable.size} tappable, " +
             "${tappable.count { it.label.isBlank() }} unnamed, ${ScreenIndex.ocrNow().size} OCR lines")
     }
 
@@ -222,9 +222,11 @@ class TarxAccessibilityService : AccessibilityService() {
     suspend fun refreshNow(learn: Boolean = false) {
         if (getSystemService(android.os.PowerManager::class.java)?.isInteractive != true) return
         try {
+            val t0 = SystemClock.uptimeMillis()
             ScreenReader.refreshHot(hotDriver, learn = learn)
+            val took = SystemClock.uptimeMillis() - t0
             remember()
-            logCache()
+            logCache(took)
             com.tarx.app.assistant.InstantControls.warmScreens(this, ScreenIndex.snapshot.pkg)
         }
         catch (e: CancellationException) { throw e }

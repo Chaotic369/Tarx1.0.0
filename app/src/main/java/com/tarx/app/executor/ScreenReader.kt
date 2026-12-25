@@ -76,6 +76,9 @@ object ScreenIndex {
     /** True when the UI changed (or an action fired) after the snapshot's tree walk began. */
     val dirty: Boolean get() = stamp.dirty(snapshot.mark)
 
+    /** The cache just changed: a command heard a moment ago may be on screen now. */
+    @Volatile var onCache: (() -> Unit)? = null
+
     /** Told about every screen read (app package + its numbered elements). Tarx uses it to learn each app's nodes for the task editor search. */
     @Volatile var onRead: ((String, List<IndexedNode>) -> Unit)? = null
 
@@ -161,6 +164,7 @@ object ScreenIndex {
         last = nodes
         hasWebView = webFound
         hasLoader = loaderFound
+        onCache?.invoke()
     }
 }
 

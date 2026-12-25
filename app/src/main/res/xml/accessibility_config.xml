@@ -7,5 +7,5 @@
     android:canTakeScreenshot="true"
     android:isAccessibilityTool="true"
     android:canRequestFilterKeyEvents="true"
-    android:notificationTimeout="50"
+    android:notificationTimeout="10"
     android:description="@string/a11y_desc"/>

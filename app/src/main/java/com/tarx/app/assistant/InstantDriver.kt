@@ -13,6 +13,12 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
+/** The longest song name the user says: once that many words are heard there is nothing left to wait for. */
+private const val SONG_WORDS = 4
+/** Shorter names must stop changing this long first: partial words arrive up to about half a second apart. */
+private const val SONG_SETTLE_MS = 200L
+internal fun songWait(q: String): Long = if (SongPlay.clean(q).split(' ').size >= SONG_WORDS) 0L else SONG_SETTLE_MS
+
 /**
  * Instant mode, Android side. Wraps the pure [StreamEngine]: whoever hears speech (Gemini's transcript, Android's recogniser,
  * the on-device streaming model) feeds it text; every command that becomes complete is queued and run IN ORDER by one worker,
@@ -63,7 +69,63 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
         val now = System.currentTimeMillis()
         engine.caption(words, now - partialAt > 1_500L)
         partialAt = now
+        song(words)
     }
+
+    private var songSettle: Job? = null
+    /** "play X": search while the name is still being said; once it stops changing, do not wait for the end of speech. */
+    private fun song(words: String) {
+        songSettle?.cancel()
+        if (songNow(words)) return
+        val q = SongPlay.query(words) ?: return
+        SongPlay.prefetch(app, words)
+        songSettle = live.scope.launch(Dispatchers.Default) {
+            kotlinx.coroutines.delay(songWait(q))
+            engine.flush()
+        }
+    }
+
+    @Volatile private var songPlayed: String? = null
+    private var songNowJob: Job? = null
+    private val SONG_WORDING = Regex("^play\\b|\\b(?:bajao|bjao|chalao|baja do|bja do|chala do)$")
+
+    /**
+     * No wait at all: the first words of a name start a song, and each longer or corrected version replaces it.
+     * True when this text was a song request and has been dealt with.
+     */
+    private fun songNow(words: String): Boolean {
+        val said = Roman.of(TarxGate.strip(words) ?: words).lowercase().trim().trimEnd('.', '!', '?')
+        if (!SONG_WORDING.containsMatchIn(said)) return false
+        val q = SongPlay.query(said) ?: return false
+        if (q.startsWith("next") || q.startsWith("previous") || q.startsWith("store")) return false
+        if (Defaults.question(app, q, SongPlay.named()) != null) return false   // it must ask which app first
+        engine.swallow(words)
+        if (q == songPlayed) return true
+        songPlayed = q
+        val named = SongPlay.named()
+        songNowJob?.cancel()   // the newest words win: never queued behind a half name
+        songNowJob = live.scope.launch {
+            if (SongPlay.play(app, q, named)) { lastPkg = app.packageName; lastPkgAt = System.currentTimeMillis(); Beep.ack(live.scope) }
+        }
+        return true
+    }
+
+    /** The recogniser's final text for an utterance, before the engine takes it. */
+    fun finalText(words: String) {
+        if (songPlayed != null) songNow(words)
+        songPlayed = null
+    }
+
+    /** A tap heard before its button was cached fires the moment the button is mapped. */
+    private fun cacheChanged() {
+        val heardAt = if (live.localMode) partialAt else captionAt
+        if (System.currentTimeMillis() - heardAt > 2_000L) return
+        live.scope.launch(Dispatchers.Default) {
+            if (System.currentTimeMillis() - (if (live.localMode) partialAt else captionAt) <= 2_000L) (if (live.localMode) engine else early).again()
+        }
+    }
+    /** The model is doing something itself: words still waiting must not also fire. */
+    fun modelActs() { captionAt = 0L; early.reset() }
 
     private val mainRan = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private fun key(s: InstantStep): String = when (s) {
@@ -117,6 +179,7 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
     fun on(): Boolean = InstantControls.instantOn(app)
 
     fun start() {
+        ScreenIndex.onCache = { cacheChanged() }
         if (worker?.isActive == true) return
         worker = live.scope.launch(Dispatchers.Default) {
             for (s in queue) {
@@ -133,9 +196,10 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
     }
 
     fun stop() {
+        ScreenIndex.onCache = null
         worker?.cancel(); worker = null
         while (queue.tryReceive().isSuccess) { }
-        engine.reset(); early.reset(); earlyTaps.clear(); mainRan.clear(); captionRan.clear(); localTaps.clear()
+        songPlayed = null; songSettle?.cancel(); engine.reset(); early.reset(); earlyTaps.clear(); mainRan.clear(); captionRan.clear(); localTaps.clear()
     }
 
     /**

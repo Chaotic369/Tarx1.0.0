@@ -1322,7 +1322,7 @@ When you finish a task, say so in one short sentence. If the user says stop or g
             val calls = (o["toolCall"] as? JsonObject)?.get("functionCalls") as? JsonArray
             if (calls != null) TurnTimeline.serverFirst(gate.lastVoiceAt())
             if (calls != null) {
-                instantEnd(); clearPlayback(); toolsRunning++
+                instant.modelActs(); instantEnd(); clearPlayback(); toolsRunning++
                 scope.launch { try { runCalls(calls) } finally { toolsRunning-- } }
             }
             ((o["toolCallCancellation"] as? JsonObject)?.get("ids") as? JsonArray)?.forEach { id -> (id as? JsonPrimitive)?.contentOrNull?.let { cancelledCalls += it } }
@@ -1502,11 +1502,12 @@ When you finish a task, say so in one short sentence. If the user says stop or g
                     // One gate decides: stream this frame? is the user talking over Tarx (cut playback now)? See AudioGate.
                     val act = gate.onMicFrame(System.currentTimeMillis(), lvl)
                     if ((act and AudioGate.BARGE) != 0) clearPlayback()
-                    if ((act and AudioGate.SEND) == 0) continue
+                    if ((act and AudioGate.SEND) == 0) { cap?.hear(chunk, n); continue }
                     app.overlay.pushLiveLevel(lvl)
                     val b64 = Base64.encodeToString(chunk, 0, n, Base64.NO_WRAP)
                     if (ready) ws?.send("""{"realtimeInput":{"audio":{"data":"$b64","mimeType":"audio/pcm;rate=16000"}}}""")
                     cap?.send(b64)
+                    cap?.hear(chunk, n)
                     Perf.logUs("mic.chunk", (System.nanoTime() - tMic) / 1000, "clean+gate+send ${n}B")
                 }
             } finally { cap?.close(); runCatching { rec.stop() }; rec.release(); fx.release(); micOn.value = false }
@@ -3161,9 +3162,23 @@ When you finish a task, say so in one short sentence. If the user says stop or g
         return true
     }
     @Volatile private var songUntil = 0L
+    @Volatile private var playedKey = ""
+    @Volatile private var playedAt = 0L
+
+    /** "play X" from the fast captions: search while the name is still being said, play once it stops changing. */
+    private fun songFromCaption(words: String, last: Boolean) {
+        if (localMode || standby || gate.tarxSpeaking(System.currentTimeMillis())) return
+        val said = TarxGate.strip(words) ?: words
+        if (NOT_A_SONG.containsMatchIn(Roman.of(said).lowercase())) return
+        val q = SongPlay.query(said) ?: return
+        if (q.startsWith("next") || q.startsWith("previous")) return
+        if (gating() && !addressed(words)) return
+        SongPlay.prefetch(app, said)
+        scope.launch(Dispatchers.Main) { songFromLive(words, if (last) 0L else songWait(q), fromCaption = true) }
+    }
 
     /** Gemini Live sends no "final" for user speech: play once the transcript has stopped growing. */
-    private fun songFromLive(heard: String): Boolean {
+    private fun songFromLive(heard: String, settle: Long = 100L, fromCaption: Boolean = false): Boolean {
         if (gating() && !addressed(heard)) return false
         val said = (TarxGate.strip(heard) ?: heard).trim()
         if (songJob?.isActive == true && DefaultsTalk.halts(said)) {
@@ -3181,12 +3196,19 @@ When you finish a task, say so in one short sentence. If the user says stop or g
             if (songJob?.isActive == true) { songJob?.cancel(); songUntil = 0L; suppressUntil = 0L }
             return false
         }
+        // The captions may have started this song already: the slower transcript must not start it again.
+        val key = StreamText.squash(Roman.of(q))
+        if (System.currentTimeMillis() - playedAt < 5_000L) {
+            val repeat = playedKey.startsWith(key)
+            val longer = key.startsWith(playedKey) && key != playedKey
+            if (repeat || (!fromCaption && !longer)) return true
+        }
         songJob?.cancel(); fastJob?.cancel(); instant.engine.reset()
         armSuppress(); clearPlayback()
         songUntil = System.currentTimeMillis() + SUPPRESS_MS
         SongPlay.prefetch(app, said)
         songJob = scope.launch {
-            delay(100)   // long enough for the rest of the song name to arrive
+            delay(settle)   // long enough for the rest of the song name to arrive
             if (!active.value) return@launch
             armSuppress(); clearPlayback(); muteTurn = true
             songUntil = System.currentTimeMillis() + SUPPRESS_MS
@@ -3199,7 +3221,7 @@ When you finish a task, say so in one short sentence. If the user says stop or g
                 addEntry("tarx", ask)
                 ws?.send(buildJsonObject { putJsonObject("realtimeInput") { put("text", "(Automatic note, not from the user: nothing is playing yet. Ask the user exactly this and call no tool: $ask)") } }.toString())
             }
-            else if (locked == null && SongPlay.play(app, q)) ack()
+            else if (locked == null && run { playedKey = key; playedAt = System.currentTimeMillis(); SongPlay.play(app, q) }) ack()
             else {
                 songUntil = 0L; suppressUntil = 0L; muteTurn = false
                 val why = locked ?: "the player could not be opened"
@@ -3231,6 +3253,7 @@ When you finish a task, say so in one short sentence. If the user says stop or g
     private fun captionAct(words: String, last: Boolean) {
         if (!standby && !gate.tarxSpeaking(System.currentTimeMillis())) torchReflex("cap", words)
         if (last) TorchReflex.end("cap")
+        songFromCaption(words, last)
         if (!instantStream || standby || gate.tarxSpeaking(System.currentTimeMillis()) ||
             ((app.latestPrefs.tarxFirst || strictName) && !BlackoutOverlay.black && !addressed(words))) {
             if (last) instant.captionDropped()

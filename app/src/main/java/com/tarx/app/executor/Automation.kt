@@ -159,6 +159,44 @@ object ScreenOcr {
     /** Runs one tiny recognition in the background at start, so the first real OCR (first sparse / web screen) does not load the model. */
     suspend fun warm() { runCatching { lines(Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)) } }
 
+    /**
+     * The app's own window, without Tarx's card (or anything else) drawn over it, placed where it sits on the screen.
+     * Only when one app window fills most of the screen and no keyboard is up; [windowShotId] is null otherwise.
+     */
+    fun windowShotId(service: AccessibilityService): Int? = runCatching {
+        if (Build.VERSION.SDK_INT < 34) return@runCatching null
+        val all = service.windows
+        if (all.any { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD }) return@runCatching null
+        val w = all.filter { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION }.singleOrNull() ?: return@runCatching null
+        val r = Rect().also { w.getBoundsInScreen(it) }
+        val m = service.resources.displayMetrics
+        w.id.takeIf { r.width() >= m.widthPixels * 0.95f && r.height() >= m.heightPixels * 0.8f }
+    }.getOrNull()
+
+    @androidx.annotation.RequiresApi(34)
+    suspend fun windowShot(service: AccessibilityService, id: Int): Bitmap? {
+        val r = Rect().also { rect -> service.windows.firstOrNull { it.id == id }?.getBoundsInScreen(rect) ?: return null }
+        val shot: Bitmap = suspendCancellableCoroutine<Bitmap?> { c ->
+            try {
+                service.takeScreenshotOfWindow(id, executor, object : AccessibilityService.TakeScreenshotCallback {
+                    override fun onSuccess(result: AccessibilityService.ScreenshotResult) {
+                        val bmp = try {
+                            Bitmap.wrapHardwareBuffer(result.hardwareBuffer, result.colorSpace)?.copy(Bitmap.Config.ARGB_8888, false)
+                        } catch (e: Exception) { null } finally { runCatching { result.hardwareBuffer.close() } }
+                        if (c.isActive) c.resume(bmp)
+                    }
+                    override fun onFailure(errorCode: Int) { if (c.isActive) c.resume(null) }
+                })
+            } catch (e: Exception) { if (c.isActive) c.resume(null) }
+        } ?: return null
+        if (SecureScreen.blocked(blank(service, shot), shot.getPixel(shot.width / 2, shot.height / 2))) return null
+        if (r.left == 0 && r.top == 0) return shot
+        // keep screen coordinates: everything read from the picture is tapped on the screen
+        val full = Bitmap.createBitmap(r.left + shot.width, r.top + shot.height, Bitmap.Config.ARGB_8888)
+        android.graphics.Canvas(full).drawBitmap(shot, r.left.toFloat(), r.top.toFloat(), null)
+        return full
+    }
+
     private suspend fun takeRaw(service: AccessibilityService): Pair<Bitmap?, Int> = com.tarx.app.assistant.Perf.span("shot.api", "takeScreenshot") { takeRawX(service) }
 
     private suspend fun takeRawX(service: AccessibilityService): Pair<Bitmap?, Int> {
@@ -326,6 +364,18 @@ object ScreenOcr {
         }
 
     /** Every recognised text line with its centre in screen pixels (reading order). */
+    /** For the hot cache: one entry per separate item on screen, not per printed row. */
+    suspend fun items(bmp: Bitmap, max: Int = 250): List<OcrLine> = suspendCancellableCoroutine { c ->
+        sharedRecognizer.process(InputImage.fromBitmap(bmp, 0))
+            .addOnSuccessListener { text ->
+                val out = text.textBlocks.flatMap { it.lines }.flatMap { l ->
+                    OcrSplit.items(l.elements.mapNotNull { e -> e.boundingBox?.let { OcrSplit.Word(e.text, it.left, it.top, it.right, it.bottom) } })
+                }
+                if (c.isActive) c.resume(out.take(max))
+            }
+            .addOnFailureListener { if (c.isActive) c.resume(emptyList()) }
+    }
+
     suspend fun lines(bmp: Bitmap, max: Int = 80): List<OcrLine> {
         val recognizer = sharedRecognizer
         return suspendCancellableCoroutine { c ->

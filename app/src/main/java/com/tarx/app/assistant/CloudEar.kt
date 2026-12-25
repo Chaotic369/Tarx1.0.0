@@ -33,7 +33,7 @@ class CloudEar(private val scope: CoroutineScope, private val key: suspend () ->
                     if (n < 0) { failed(); break }
                     if (n > 0) cleaner.process(chunk, n, if (MicFx.localSpeaking()) 0.12f else 0f)
                     if (muted()) chunk.fill(0)   // silence instead of Tarx's own voice
-                    if (n > 0) cap.send(Base64.encodeToString(chunk, 0, n, Base64.NO_WRAP))
+                    if (n > 0) { cap.send(Base64.encodeToString(chunk, 0, n, Base64.NO_WRAP)); cap.hear(chunk, n) }
                 }
             } finally { cap.close(); runCatching { rec.stop() }; rec.release(); fx.release() }
         }

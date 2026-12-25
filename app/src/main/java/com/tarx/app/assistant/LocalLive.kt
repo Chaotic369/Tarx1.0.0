@@ -583,7 +583,7 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
                             // anything but "nothing was said" means this recogniser will not take our audio
                             if (wasPiped && error != SpeechRecognizer.ERROR_NO_MATCH && error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT) noContinuous = true
                             if (!wasPiped) chime.hush()
-                            if (instantOn()) live.instant.engine.end()
+                            if (instantOn()) { live.instant.finalText(""); live.instant.engine.end() }
                             mainHandler.removeCallbacks(sttWatchdog)
                             isListening = false
                             live.micOn.value = false
@@ -667,6 +667,7 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
                             Log.i(TAG, com.tarx.app.data.Redact.text(if (stripped != rawNorm) "STT heard: $stripped (from '$text')" else "STT heard: $text"))
                             // Instant mode: whatever the stream already ran is done; only the words it did not take go on to the normal path.
                             val toHandle = if (instantOn()) {
+                                live.instant.finalText(stripped)
                                 val r = live.instant.engine.end(stripped)
                                 if (r.fired == 0) stripped else r.rest
                             } else stripped

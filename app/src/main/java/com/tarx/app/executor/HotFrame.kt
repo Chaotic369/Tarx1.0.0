@@ -12,7 +12,7 @@ object HotFrame {
     private class Frame(val bmp: Bitmap, val mark: ScreenStamp.Mark, val at: Long, val covered: Float, val own: List<Rect>)
     @Volatile private var frame: Frame? = null
     @Volatile private var lastTry = 0L
-    private val MIN_GAP_MS = if (android.os.Build.VERSION.SDK_INT >= 34) 500L else 1_100L   // Android rate-limits screenshots
+    val MIN_GAP_MS = if (android.os.Build.VERSION.SDK_INT >= 34) 360L else 1_100L   // Android rate-limits screenshots
 
     fun clear() { frame = null; ScreenIndex.ocr = OcrLayer() }
 
@@ -20,19 +20,29 @@ object HotFrame {
         val now = SystemClock.uptimeMillis()
         if (now - lastTry < MIN_GAP_MS) return
         lastTry = now
+        val started = now
         val pkg = runCatching { svc.rootInActiveWindow?.packageName?.toString() }.getOrNull().orEmpty()
         if ("[password]" in ScreenIndex.snapshot.description || VisionState.known(pkg) == true) { clear(); return }
-        val own = runCatching {
+        var own = runCatching {
             svc.windows.filter { it.root?.packageName?.toString() == svc.packageName }.map { w -> Rect().also { w.getBoundsInScreen(it) } }
         }.getOrDefault(emptyList())
         val mark = ScreenIndex.stamp.mark()
-        val bmp = ScreenOcr.quietShot(svc) ?: return
-        val lines = ScreenOcr.lines(bmp).filter { l -> own.none { it.contains(l.cx, l.cy) } }
+        val window = ScreenOcr.windowShotId(svc)
+        val bmp = if (window != null && android.os.Build.VERSION.SDK_INT >= 34) {
+            own = emptyList()   // the card is not in this picture, so nothing is hidden
+            ScreenOcr.windowShot(svc, window) ?: return
+        } else ScreenOcr.quietShot(svc) ?: return
+        val lines = ScreenOcr.items(bmp).filter { l -> own.none { it.contains(l.cx, l.cy) } }
         // the tree is read alongside the picture: if it turned out to be a password screen, keep nothing
         if ("[password]" in ScreenIndex.snapshot.description) { clear(); return }
         val area = own.sumOf { it.width().toLong() * it.height() }.toFloat() / (bmp.width.toLong() * bmp.height).coerceAtLeast(1)
         frame = Frame(bmp, mark, SystemClock.uptimeMillis(), area, own)
-        ScreenIndex.ocr = OcrLayer(lines.map { OcrHit(it.text, it.cx, it.cy) }, mark, System.currentTimeMillis())
+        // text now hidden under Tarx's card keeps what was read there before, as long as nothing has scrolled or switched
+        val before = ScreenIndex.ocr
+        val kept = if (ScreenIndex.stamp.moved(before.mark)) emptyList() else before.lines.filter { h -> own.any { it.contains(h.cx, h.cy) } }
+        ScreenIndex.ocr = OcrLayer(lines.map { OcrHit(it.text, it.cx, it.cy) } + kept, mark, System.currentTimeMillis())
+        com.tarx.app.assistant.Perf.log("hotcache.ocr", SystemClock.uptimeMillis() - started, "${lines.size} items")
+        ScreenIndex.onCache?.invoke()
     }
 
     /** Whether Tarx's own window hid this point in the latest picture. */

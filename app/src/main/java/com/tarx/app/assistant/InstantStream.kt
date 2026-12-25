@@ -83,6 +83,12 @@ class StreamEngine<S>(private val grammar: Grammar<S>, private val onStep: (S) -
 
     @Synchronized fun reset() = clear()
 
+    /** Looks at the words not yet acted on once more, after what they can refer to has changed. */
+    @Synchronized fun again(): Int = run(heard, false)
+
+    /** Everything in [full] has been acted on outside the grammar: none of it runs or goes to the AI. */
+    @Synchronized fun swallow(full: String) { heard = full; doneChars = StreamText.squash(full).length; skipped.clear(); fired++ }
+
     /**
      * A live caption: [full] is the current utterance only. The recogniser does not always send the final that ends an utterance,
      * so a [stale] engine, or text that no longer begins with what was already acted on, starts a new one. Without this the
