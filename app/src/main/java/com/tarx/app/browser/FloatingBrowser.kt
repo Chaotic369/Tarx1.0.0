@@ -125,7 +125,8 @@ object FloatingBrowser {
         val card = LinearLayout(c).apply {
             orientation = LinearLayout.VERTICAL
             val look = Skin(c)
-            background = box(look.panel, c.dp(look.radius).toFloat()).apply { if (look.style.outline) setStroke(c.dp(1), accent(c)) }
+            val glass = ColorUtils.setAlphaComponent(ColorUtils.blendARGB(Color.parseColor(look.panel), accent(c), 0.16f), Color.alpha(Color.parseColor(look.panel)))
+            background = box(String.format("#%08X", glass), c.dp(look.radius).toFloat()).apply { setStroke(c.dp(1), accent(c)) }
             clipToOutline = true; elevation = c.dp(8).toFloat()
             addView(head, -1, c.dp(44))
             addView(body, -1, -2)
@@ -266,74 +267,110 @@ object FloatingBrowser {
         orb?.liveActive = false
         web?.onPause()
         info.alpha = 0f; info.animate().alpha(1f).setDuration(450L).setInterpolator(ease).start()
-        if (data.optBoolean("research")) { research(c, data); return }
-        fun picture() = ImageView(c).apply {
-            scaleType = ImageView.ScaleType.CENTER_CROP; background = tint(c, 12); clipToOutline = true
-        }
-        val hero = picture()
-        val thumbs = LinearLayout(c)
-        val pics = LinearLayout(c).apply {
-            orientation = LinearLayout.VERTICAL; visibility = View.GONE
-            addView(hero, LinearLayout.LayoutParams(-1, 0, 1f))
-            addView(thumbs, LinearLayout.LayoutParams(-1, c.dp(30)).apply { topMargin = c.dp(4) })
-        }
-        val words = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
-        info.addView(pics, LinearLayout.LayoutParams(0, -1, 4f).apply { marginEnd = c.dp(8) })
-        info.addView(ScrollView(c).apply { addView(words); isVerticalScrollBarEnabled = false }, LinearLayout.LayoutParams(0, -1, 6f))
+        data.optJSONObject("card")?.let { special(c, it); return }
+        data.optJSONObject("weather")?.let { weather(c, it); return }
+        research(c, if (data.optBoolean("research")) data else asCard(data))
+    }
 
-        val images = data.optJSONArray("images")
-        val sources = (0 until minOf(images?.length() ?: 0, 4)).map { images!!.getString(it) }
-        if (sources.isNotEmpty()) Thread {
-            for (src in sources) {
-                val bmp = runCatching {
-                    val bytes = if (src.startsWith("data:")) Base64.decode(src.substringAfter(","), Base64.DEFAULT)
-                        else URL(src).openConnection().apply { connectTimeout = 4000; readTimeout = 4000 }
-                            .getInputStream().use { it.readNBytesCompat(3_000_000) }
-                    val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
-                    o.inSampleSize = maxOf(1, o.outHeight / c.dp(130)); o.inJustDecodeBounds = false
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
-                }.getOrNull() ?: continue
-                pics.post {
-                    if (gen != generation) return@post
-                    if (pics.visibility == View.GONE) { pics.visibility = View.VISIBLE; hero.setImageBitmap(bmp); pics.alpha = 0f; pics.animate().alpha(1f).setDuration(450L).start() }
-                    // tap a small picture to see it large
-                    thumbs.addView(picture().apply { setImageBitmap(bmp); setOnClickListener { hero.setImageBitmap(bmp) } },
-                        LinearLayout.LayoutParams(c.dp(30), -1).apply { marginEnd = c.dp(3) })
-                }
-            }
-        }.start()
-
-        fun add(v: View) = words.addView(v, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = c.dp(5) })
-        fun line(t: String, size: Float, color: String = Skin(c).ink, max: Int = 2) = text(c, t, size, color).apply {
-            maxLines = max; ellipsize = android.text.TextUtils.TruncateAt.END; setLineSpacing(0f, 1.15f)
+    /** One rich layout for price, compare, steps, news, person or place, video, calculator and currency. */
+    private fun special(c: Context, k: JSONObject) {
+        info.orientation = LinearLayout.VERTICAL
+        val kind = k.getString("kind")
+        val small = kind == "calc" || kind == "currency" || kind == "ask"
+        page.layoutParams.height = c.dp(if (small) 140 else 300); page.requestLayout()
+        later(60_000L)
+        val gen = generation
+        val list = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
+        info.addView(ScrollView(c).apply { addView(list); isVerticalScrollBarEnabled = false }, LinearLayout.LayoutParams(-1, -1))
+        fun add(v: View, height: Int = -2) = list.addView(v, LinearLayout.LayoutParams(-1, height).apply { bottomMargin = c.dp(7) })
+        fun image(src: String) = ImageView(c).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP; background = tint(c, 16); clipToOutline = true
+            val view = this
+            if (src.startsWith("https://")) Thread {
+                val bmp = runCatching { URL(src).openConnection().apply {
+                    connectTimeout = 4000; readTimeout = 4000; setRequestProperty("User-Agent", "Tarx/1.0 (Android)")
+                }.getInputStream().use { BitmapFactory.decodeStream(it) } }.getOrNull()
+                view.post { if (gen == generation && bmp != null) view.setImageBitmap(bmp) }
+            }.start()
         }
-        val answer = data.optString("answer")
-        if (answer.isNotBlank()) add(line(answer, 13f, max = 8).apply {
-            setPadding(c.dp(8), c.dp(7), c.dp(8), c.dp(7)); background = tint(c, 12)
+        fun open(url: String) = runCatching {
+            c.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)); hide()
+        }
+        val rows = k.getJSONArray("rows").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
+        add(text(c, k.getString("title"), if (small) 12f else 15f))
+        if (k.has("big")) add(text(c, k.getString("big"), 34f))
+        if (k.optString("image").startsWith("https://")) add(image(k.getString("image")), c.dp(120))
+        if (k.has("play")) add(text(c, "\u25b6  Play", 14f, "#FFFFFF").apply {
+            gravity = Gravity.CENTER; setPadding(0, c.dp(10), 0, c.dp(10)); background = box("#FF4F55C9", c.dp(16).toFloat())
+            setOnClickListener { open(k.getString("play")) }
         })
-        val results = data.optJSONArray("results")
-        for (i in 0 until minOf(results?.length() ?: 0, 3)) {
-            val r = results!!.getJSONObject(i)
+        if (kind == "compare") add(LinearLayout(c).apply {
+            rows.forEach { r ->
+                addView(LinearLayout(c).apply {
+                    orientation = LinearLayout.VERTICAL; setPadding(c.dp(7), c.dp(7), c.dp(7), c.dp(7)); background = tint(c, 14)
+                    addView(image(r.optString("image")), LinearLayout.LayoutParams(-1, c.dp(70)))
+                    addView(text(c, r.getString("top"), 12f, "#A5B4FC"))
+                    addView(text(c, r.getString("body"), 11f))
+                }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = c.dp(5) })
+            }
+        }) else rows.forEach { r ->
+            val body = text(c, r.getString("body"), if (kind == "price") 18f else 11.5f).apply { setLineSpacing(0f, 1.18f) }
             add(LinearLayout(c).apply {
-                orientation = LinearLayout.VERTICAL; setPadding(c.dp(8), c.dp(5), c.dp(8), c.dp(6)); background = tint(c, 12)
-                val site = line(android.net.Uri.parse(r.optString("url")).host.orEmpty().removePrefix("www."), 9f, max = 1)
-                site.setTextColor(accent(c)); addView(site)
-                addView(line(r.optString("title"), 11f))
-                val snippet = r.optString("snippet")
-                if (snippet.isNotBlank() && answer.isBlank()) addView(line(snippet, 10.5f, Skin(c).mute, 2))
-                setOnClickListener { go(r.optString("url")); showPage() }
+                orientation = LinearLayout.VERTICAL; setPadding(c.dp(10), c.dp(8), c.dp(10), c.dp(9)); background = tint(c, 14)
+                val top = text(c, (if (kind == "steps") "\u2610  " else "") + r.getString("top"), 10f, "#A5B4FC")
+                addView(top); addView(body)
+                if (kind == "steps") setOnClickListener {
+                    later(60_000L); isSelected = !isSelected
+                    top.text = (if (isSelected) "\u2611  " else "\u2610  ") + r.getString("top"); body.alpha = if (isSelected) 0.5f else 1f
+                } else if (r.optString("url").startsWith("http")) setOnClickListener { open(r.getString("url")) }
             })
         }
-        val more = if (answer.isBlank() && (results?.length() ?: 0) == 0) DataCard.excerpt(data, 500).ifBlank { data.optString("text").take(500) } else ""
-        if (more.isNotBlank()) add(line(more, 10.5f, max = 40).apply { setPadding(c.dp(8), c.dp(6), c.dp(8), c.dp(6)); background = tint(c, 12) })
+        k.optString("note").takeIf { it.isNotBlank() }?.let { note ->
+            add(text(c, note, 9.5f, Skin(c).mute).apply { if (kind == "currency") setOnClickListener { open("https://www.exchangerate-api.com") } })
+        }
+    }
+
+    private fun weather(c: Context, w: JSONObject) {
+        info.orientation = LinearLayout.VERTICAL
+        page.layoutParams.height = c.dp(250); page.requestLayout()
+        later(60_000L)
+        fun line(s: String, size: Float, color: String = Skin(c).ink) = text(c, s, size, color).apply { setPadding(c.dp(3), c.dp(3), 0, c.dp(3)) }
+        val (icon, words) = Weather.look(w.getInt("code"))
+        info.addView(line(w.getString("place"), 11.5f, Skin(c).mute))
+        info.addView(line("$icon  ${w.getInt("temp")}\u00b0", 34f))
+        info.addView(line("$words \u2022 mehsoos ${w.getInt("feels")}\u00b0", 12f))
+        val hours = w.getJSONArray("hours")
+        info.addView(LinearLayout(c).apply {
+            background = tint(c, 14); setPadding(0, c.dp(8), 0, c.dp(8))
+            for (i in 0 until hours.length()) {
+                val h = hours.getJSONObject(i)
+                addView(text(c, "${h.getString("time")}\n${Weather.look(h.getInt("code")).first}\n${h.getInt("temp")}\u00b0", 11f).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(0, -2, 1f))
+            }
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = c.dp(8); bottomMargin = c.dp(8) })
+        for ((label, key) in listOf("Aaj" to "today", "Kal" to "tomorrow")) {
+            val d = w.getJSONObject(key)
+            info.addView(line("$label: ${d.getInt("max")}\u00b0 / ${d.getInt("min")}\u00b0 \u2022 baarish ${d.getInt("rain")}%", 12f))
+        }
+        info.addView(line("Weather data by Open-Meteo.com", 9.5f, Skin(c).mute).apply {
+            setOnClickListener { go("https://open-meteo.com"); showPage() }
+        })
+    }
+
+    /** A page or browser result, put in the same shape as research so every search gets the same card. */
+    private fun asCard(d: JSONObject): JSONObject {
+        val url = d.optString("url")
+        val main = d.optString("answer").ifBlank { d.optString("text").take(600) }
+        val results = org.json.JSONArray()
+        if (main.isNotBlank()) results.put(JSONObject().put("url", url).put("title", d.optString("title").ifBlank { url }).put("snippet", main))
+        d.optJSONArray("results")?.let { a -> for (i in 0 until a.length()) a.optJSONObject(i)?.let { results.put(it) } }
+        return JSONObject().put("query", title.text.toString()).put("results", results).put("images", d.optJSONArray("images") ?: org.json.JSONArray())
     }
 
     /** Compact result panel: Glance / Sources / Photos tabs, with one-tap follow-ups underneath. */
     private fun research(c: Context, d: org.json.JSONObject) {
         info.orientation = LinearLayout.VERTICAL
         // taller for reading, without taking the keyboard away from the app underneath
-        page.layoutParams.height = (c.resources.displayMetrics.heightPixels * 0.5f).toInt(); page.requestLayout()
+        page.layoutParams.height = c.dp(300); page.requestLayout()
         later(60_000L)
         val gen = generation
         val query = d.optString("query")
@@ -366,7 +403,7 @@ object FloatingBrowser {
             val view = this
             Thread {
                 val bmp = runCatching {
-                    val bytes = URL(src).openConnection().apply {
+                    val bytes = if (src.startsWith("data:")) Base64.decode(src.substringAfter(","), Base64.DEFAULT) else URL(src).openConnection().apply {
                         connectTimeout = 4000; readTimeout = 4000; setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14)")
                     }.getInputStream().use { it.readNBytesCompat(3_000_000) }
                     val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -383,19 +420,52 @@ object FloatingBrowser {
             tabs.forEachIndexed { i, t -> t.alpha = if (i == tab) 1f else 0.5f }
             when (tab) {
                 0 -> {
-                    // three matching pictures side by side, then three short points; links live under Sources
-                    if (images.isNotEmpty()) content.addView(LinearLayout(c).apply {
-                        images.take(3).forEach { src ->
-                            val v = picture(src, 92); content.removeView(v)
-                            addView(v, LinearLayout.LayoutParams(0, c.dp(92), 1f).apply { marginEnd = c.dp(4) })
-                        }
-                    }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = c.dp(8) })
-                    val points = if (facts.isNotEmpty()) facts.map { it.optString("text") to it.optString("url") }
-                        else results.map { it.optString("snippet").replace('\n', ' ').take(160) to it.optString("url") }
-                    points.filter { it.first.isNotBlank() }.take(3).forEach { (words, url) -> block("", words, url, 3) }
+                    // Hero: one large picture, softly shaded, with the question over it.
+                    val radius = c.dp(18).toFloat()
+                    val hero = android.widget.FrameLayout(c).apply { background = box("#FF2A2E63", radius); clipToOutline = true }
+                    images.firstOrNull()?.let { src -> val v = picture(src, 112); content.removeView(v); v.background = null; hero.addView(v, -1, -1) }
+                    hero.addView(View(c).apply {
+                        background = android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                            intArrayOf(Color.TRANSPARENT, Color.parseColor("#D9080A18")))
+                    }, android.widget.FrameLayout.LayoutParams(-1, -1))
+                    hero.addView(text(c, query.replaceFirstChar { it.uppercase() }, 16f, "#FFFFFF").apply {
+                        maxLines = 2; setPadding(c.dp(12), 0, c.dp(12), c.dp(10))
+                    }, android.widget.FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+                    content.addView(hero, LinearLayout.LayoutParams(-1, c.dp(112)).apply { bottomMargin = c.dp(8) })
+                    // Structure: the answer, then numbered key points, then where it came from.
+                    fun sentences(t: String) = t.replace('\n', ' ').split(Regex("(?<=[.!?।])\\s+")).map { it.trim() }.filter { it.length > 25 }
+                    val first = results.firstOrNull()
+                    val lead = sentences(first?.optString("snippet").orEmpty()).take(2).joinToString(" ")
+                        .ifBlank { first?.optString("snippet").orEmpty() }.take(240)
+                    fun label(t: String) = content.addView(text(c, t, 9.5f).apply { setTextColor(accent(c)); letterSpacing = 0.08f },
+                        LinearLayout.LayoutParams(-1, -2).apply { topMargin = c.dp(4); bottomMargin = c.dp(5) })
+                    if (lead.isNotBlank()) content.addView(text(c, lead, 13f).apply { setLineSpacing(0f, 1.25f); maxLines = 5; ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(c.dp(3), 0, c.dp(3), 0)
+                        setOnClickListener { later(60_000L); maxLines = 40 } }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = c.dp(10) })
+                    val points = (facts.map { it.optString("text") to it.optString("url") } +
+                        results.drop(1).map { sentences(it.optString("snippet")).firstOrNull().orEmpty().take(180) to it.optString("url") })
+                        .filter { it.first.isNotBlank() && !lead.contains(it.first) }.distinctBy { it.first.lowercase() }.take(3)
+                    // Each point gets its own soft colour and icon.
+                    val looks = listOf(
+                        "#FBBF24" to "M12,3 L14.5,9.5 L21,12 L14.5,14.5 L12,21 L9.5,14.5 L3,12 L9.5,9.5 Z",
+                        "#67E8F9" to "M13,3 L5,14 H11 L10,21 L19,10 H13 Z",
+                        "#C4B5FD" to "M5,13 L10,18 L19,7")
+                    points.forEachIndexed { n, (words, url) ->
+                        val (colour, icon) = looks[n % looks.size]
+                        content.addView(LinearLayout(c).apply {
+                            gravity = Gravity.CENTER_VERTICAL; setPadding(c.dp(10), c.dp(9), c.dp(10), c.dp(9))
+                            background = box("#24" + colour.drop(1), c.dp(14).toFloat())
+                            addView(SvgIconView(c, icon, filled = false).apply { setColor(Color.parseColor(colour)) }, LinearLayout.LayoutParams(c.dp(16), c.dp(16)).apply { marginEnd = c.dp(9) })
+                            val body = text(c, words, 11.5f).apply { maxLines = 3; ellipsize = android.text.TextUtils.TruncateAt.END; setLineSpacing(0f, 1.18f) }
+                            addView(body, LinearLayout.LayoutParams(0, -2, 1f))
+                            setOnClickListener { later(60_000L); body.maxLines = 40 }
+                            setOnLongClickListener { go(url); showPage(); true }
+                        }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = c.dp(6) })
+                    }
+                    val hosts = results.map { host(it.optString("url")) }.filter { it.isNotBlank() }.distinct()
+                    if (hosts.isNotEmpty()) { label("SOURCES"); content.addView(text(c, hosts.take(4).joinToString("  •  "), 10f, Skin(c).mute)) }
                 }
                 1 -> results.forEach { block(host(it.optString("url")), it.optString("title"), it.optString("url"), 2) }
-                else -> images.forEach { picture(it, 150) }
+                else -> images.forEach { picture(it, 120) }
             }
         }
         listOf("Glance", "Sources ${results.size}", "Photos ${images.size}").forEachIndexed { i, name -> tabs += chip(name) { open(i) } }

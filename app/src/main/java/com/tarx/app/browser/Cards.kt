@@ -1,0 +1,132 @@
+package com.tarx.app.browser
+
+import android.text.Html
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** Special answer cards. Each returns null when it does not apply or has no data, so normal search runs. */
+object Cards {
+    private fun get(url: String): String = runCatching {
+        val c = URL(url).openConnection() as HttpURLConnection
+        c.connectTimeout = 2000; c.readTimeout = 2000
+        c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) Chrome/124.0 Mobile Safari/537.36")
+        try { c.inputStream.bufferedReader().use { r ->
+            val out = StringBuilder(); val buf = CharArray(8192)
+            while (out.length < 1_500_000) { val n = r.read(buf); if (n < 0) break; out.append(buf, 0, n) }
+            out.toString()
+        } } finally { c.disconnect() }
+    }.getOrDefault("")
+
+    private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
+    private fun plain(s: String) = Html.fromHtml(s.replace("<![CDATA[", "").replace("]]>", ""), Html.FROM_HTML_MODE_LEGACY).toString().replace(Regex("\\s+"), " ").trim()
+    private fun row(top: String, body: String, url: String = "") = JSONObject().put("top", top).put("body", body).put("url", url)
+    private fun card(kind: String, title: String, rows: List<JSONObject> = emptyList()) = JSONObject().put("kind", kind).put("title", title).put("rows", JSONArray(rows))
+    private fun strip(q: String, words: String) = q.replace(Regex("(?i)\\b($words|kya|hai|ka|ki|ke|of|the|show|dikhao|batao|me|about)\\b|[?!]"), " ").replace(Regex("\\s+"), " ").trim()
+    private fun has(q: String, words: String) = Regex("(?i)\\b($words)\\b").containsMatchIn(q)
+
+    fun find(q: String): JSONObject? = runCatching {
+        calculator(q) ?: currency(q) ?: when {
+            has(q, "video") -> video(strip(q, "video|play"))
+            has(q, "vs|versus") && !has(q, "score|match") -> compare(q)
+            has(q, "news|khabar|headlines") -> news(strip(q, "news|khabar|headlines|latest|today|aaj"))
+            has(q, "price|kimat|keemat") -> price(strip(q, "price|kimat|keemat|in|india"))
+            has(q, "how to|recipe|kaise banaye|kaise banate|steps") -> steps(q)
+            has(q, "who is|kaun hai|kaun tha|where is|kahan hai") -> about(strip(q, "who is|kaun|tha|where is|kahan"))
+            else -> null
+        }
+    }.getOrNull()
+
+    private fun calculator(q: String): JSONObject? {
+        val s = q.lowercase().replace(",", "").replace("x", "*").replace("\u00d7", "*").replace("\u00f7", "/")
+            .replace("% of", "%*").replace(Regex("what is|calculate|kitna|hota|hai|=|\\?"), "").replace(" ", "")
+        if (!Regex("[0-9.]+(%\\*|[-+*/])[0-9.]+([-+*/][0-9.]+)*").matches(s)) return null
+        var sum = 0.0
+        for (term in s.replace("%*", "/100*").replace("-", "+-").split("+")) {
+            var value = 1.0; var op = '*'
+            for (t in Regex("[*/]|-?[0-9.]+").findAll(term).map { it.value }) {
+                if (t == "*" || t == "/") op = t[0] else value = if (op == '*') value * t.toDouble() else value / t.toDouble()
+            }
+            sum += value
+        }
+        if (!sum.isFinite()) return null
+        return card("calc", q).put("big", java.math.BigDecimal(sum).round(java.math.MathContext(12)).stripTrailingZeros().toPlainString())
+    }
+
+    private fun currency(q: String): JSONObject? {
+        val m = Regex("(?i)([0-9.]+)?\\s*\\b(usd|inr|eur|gbp|aed|jpy|cad|aud|dollars?|rupees?|euros?|pounds?)\\b\\s*(?:to|in|into)\\s+\\b(usd|inr|eur|gbp|aed|jpy|cad|aud|dollars?|rupees?|euros?|pounds?)\\b").find(q) ?: return null
+        fun code(w: String) = w.lowercase().let { when { it.startsWith("dollar") -> "USD"; it.startsWith("rupee") -> "INR"; it.startsWith("euro") -> "EUR"; it.startsWith("pound") -> "GBP"; else -> it.uppercase() } }
+        val from = code(m.groupValues[2]); val to = code(m.groupValues[3])
+        val amount = m.groupValues[1].toDoubleOrNull() ?: 1.0
+        val d = JSONObject(get("https://open.er-api.com/v6/latest/$from"))
+        val value = amount * d.getJSONObject("rates").getDouble(to)
+        return card("currency", "$amount $from").put("big", String.format("%,.2f %s", value, to))
+            .put("note", "Rates By Exchange Rate API \u2022 " + d.optString("time_last_update_utc").take(16))
+    }
+
+    private fun rss(url: String) = Regex("(?s)<item>(.*?)</item>").findAll(get(url)).map { m ->
+        { tag: String -> plain(Regex("(?s)<$tag[^>]*>(.*?)</$tag>").find(m.groupValues[1])?.groupValues?.get(1).orEmpty()) }
+    }.toList()
+
+    private fun news(topic: String): JSONObject? {
+        val base = "https://news.google.com/rss" + (if (topic.isEmpty()) "?" else "/search?q=" + enc(topic) + "&")
+        val rows = rss(base + "hl=en-IN&gl=IN&ceid=IN:en").take(4).map { t -> row(t("source") + " \u2022 " + t("pubDate").take(22), t("title"), t("link")) }
+        return if (rows.isEmpty()) null else card("news", if (topic.isEmpty()) "Top headlines" else "$topic news", rows)
+    }
+
+    private fun wiki(name: String): JSONObject? {
+        if (name.isEmpty()) return null
+        val pages = JSONObject(get("https://en.wikipedia.org/w/api.php?action=query&format=json&generator=search&gsrlimit=1&gsrsearch=" + enc(name) +
+            "&prop=extracts%7Cpageimages&exintro=1&explaintext=1&exsentences=3&piprop=thumbnail&pithumbsize=600")).getJSONObject("query").getJSONObject("pages")
+        return pages.getJSONObject(pages.keys().next())
+    }
+
+    private fun about(name: String): JSONObject? {
+        val p = wiki(name) ?: return null
+        val title = p.getString("title")
+        return card("about", title, listOf(row("Wikipedia", p.getString("extract"), "https://en.wikipedia.org/wiki/" + enc(title.replace(' ', '_')))))
+            .put("image", p.optJSONObject("thumbnail")?.optString("source").orEmpty())
+    }
+
+    private fun compare(q: String): JSONObject? {
+        val sides = q.split(Regex("(?i)\\b(vs\\.?|versus)\\b")).map { strip(it, "compare") }.filter { it.isNotEmpty() }
+        if (sides.size != 2) return null
+        val rows = sides.map { val p = wiki(it) ?: return null; row(p.getString("title"), p.getString("extract")).put("image", p.optJSONObject("thumbnail")?.optString("source").orEmpty()) }
+        return card("compare", "${sides[0]} vs ${sides[1]}", rows)
+    }
+
+    private fun price(item: String): JSONObject? {
+        if (item.isEmpty()) return null
+        val amount = Regex("(?:\u20b9|Rs\\.?\\s?)\\s?[0-9][0-9,]{2,}")
+        val rows = rss("https://www.bing.com/search?format=rss&q=" + enc("$item price India")).mapNotNull { t ->
+            val found = amount.find(t("title") + " " + t("description"))?.value ?: return@mapNotNull null
+            row(URL(t("link")).host.removePrefix("www."), found, t("link"))
+        }.distinctBy { it.getString("top") }.take(4)
+        return if (rows.isEmpty()) null else card("price", item, rows)
+            .put("image", WebResearch.pictures(item).firstOrNull().orEmpty())
+            .put("note", "Search snippets se liye gaye rate, live nahi. Kharidne se pehle store par check karein.")
+    }
+
+    private fun steps(q: String): JSONObject? {
+        for (hit in rss("https://www.bing.com/search?format=rss&q=" + enc(q)).take(3)) {
+            val link = hit("link")
+            val html = get(link)
+            var found = Regex("\"@type\"\\s*:\\s*\"HowToStep\"[^}]*?\"text\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"").findAll(html).map { plain(it.groupValues[1].replace("\\n", " ").replace("\\/", "/").replace("\\\"", "\"")) }.toList()
+            if (found.size < 3) found = Regex("(?is)<ol[^>]*>(.*?)</ol>").findAll(html).map { ol ->
+                Regex("(?is)<li[^>]*>(.*?)</li>").findAll(ol.groupValues[1]).map { plain(it.groupValues[1]) }.filter { it.length in 20..300 }.toList()
+            }.firstOrNull { it.size >= 3 }.orEmpty()
+            if (found.size >= 3) return card("steps", q, found.take(8).mapIndexed { i, s -> row("Step ${i + 1}", s, link) }).put("note", URL(link).host)
+        }
+        return null
+    }
+
+    private fun video(name: String): JSONObject? {
+        if (name.isEmpty()) return null
+        val m = Regex("\"videoId\":\"([\\w-]{11})\".{0,1500}?\"title\":\\{\"runs\":\\[\\{\"text\":\"(.*?)\"\\}").find(get("https://www.youtube.com/results?search_query=" + enc(name))) ?: return null
+        val id = m.groupValues[1]
+        return card("video", m.groupValues[2].replace("\\u0026", "&").replace("\\\"", "\""))
+            .put("image", "https://i.ytimg.com/vi/$id/hqdefault.jpg").put("play", "https://www.youtube.com/watch?v=$id")
+    }
+}

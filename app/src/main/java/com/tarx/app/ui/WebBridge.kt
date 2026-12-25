@@ -140,6 +140,7 @@ class WebBridge(private val a: MainActivity) {
     @JavascriptInterface fun powerSave(): Boolean = (a.getSystemService(Context.POWER_SERVICE) as PowerManager).isPowerSaveMode
     @JavascriptInterface fun uiSource(): String = if (a.customUi.exists()) a.customUi.absolutePath else "bundled (assets/ui/index.html)"
     @JavascriptInterface fun audioLevel(): String = com.tarx.app.assistant.OrbAudio.read(a).toString()
+    @JavascriptInterface fun audioMusic(): Boolean = com.tarx.app.assistant.OrbAudio.audible()
     @JavascriptInterface fun audioDetail(): String = com.tarx.app.assistant.OrbAudio.detail.toString()
     @JavascriptInterface fun uiPoll(): String = com.tarx.app.assistant.AppVoice.takeUi()
     @JavascriptInterface fun topInsetPx(): Int = cachedTopInsetPx
@@ -346,6 +347,7 @@ class WebBridge(private val a: MainActivity) {
         P("mic", "Microphone", "Listen for commands and the wake word.", "core") { has(Manifest.permission.RECORD_AUDIO) },
         P("notifications", "Notifications", "Required to show the wake-word service notification.", "core") { Build.VERSION.SDK_INT < 33 || has(Manifest.permission.POST_NOTIFICATIONS) },
         P("battery", "Battery optimisation exemption", "Keeps the wake-word service alive in the background.", "core") { (a.getSystemService(Context.POWER_SERVICE) as PowerManager).isIgnoringBatteryOptimizations(a.packageName) },
+        P("location", "Location (weather)", "Weather for where you are. Without it Tarx asks for the city.", "ondemand") { has(Manifest.permission.ACCESS_COARSE_LOCATION) },
         P("contacts", "Contacts", "Search your contacts to create spoken shortcuts.", "ondemand") { has(Manifest.permission.READ_CONTACTS) && has(Manifest.permission.WRITE_CONTACTS) },
         P("writesettings", "Modify system settings", "Lets Live mode change brightness, rotation and screen timeout.", "ondemand") { Settings.System.canWrite(a) },
         P("dnd", "Do Not Disturb access", "Lets Live mode switch Do Not Disturb on and off.", "ondemand") { (a.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager).isNotificationPolicyAccessGranted },
@@ -387,6 +389,7 @@ class WebBridge(private val a: MainActivity) {
                 if (missing.isEmpty()) a.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${a.packageName}")))
                 else a.permsLauncher.launch(missing.toTypedArray())
             }
+            "location" -> rt(Manifest.permission.ACCESS_COARSE_LOCATION)
             "phone" -> rt(Manifest.permission.CALL_PHONE)
             "sms_send" -> rt(Manifest.permission.SEND_SMS)
             "sms_read" -> rt(Manifest.permission.READ_SMS)

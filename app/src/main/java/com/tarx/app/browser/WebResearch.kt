@@ -15,11 +15,12 @@ object WebResearch {
     class Found(val card: JSONObject, val evidence: String, val pages: Int)
 
     private val http = OkHttpClient.Builder().connectTimeout(1500, TimeUnit.MILLISECONDS).callTimeout(2500, TimeUnit.MILLISECONDS).build()
+    private val quick = http.newBuilder().callTimeout(1500, TimeUnit.MILLISECONDS).build()
     private const val AGENT = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36"
     private val NEWS = Regex("(?i)\\b(news|latest|today|yesterday|score|result|aaj|khabar)\\b|खबर|आज")
 
-    private fun get(url: String): String = runCatching {
-        http.newCall(Request.Builder().url(url).header("User-Agent", AGENT).header("Accept-Language", "en-IN,en;q=0.8,hi;q=0.6").build())
+    private fun get(url: String, client: OkHttpClient = http): String = runCatching {
+        client.newCall(Request.Builder().url(url).header("User-Agent", AGENT).header("Accept-Language", "en-IN,en;q=0.8,hi;q=0.6").build())
             .execute().use { r ->
                 val type = r.header("Content-Type").orEmpty()
                 if (!r.isSuccessful || !(type.isEmpty() || "text" in type || "xml" in type || "json" in type)) "" else r.peekBody(700_000).string()
@@ -69,7 +70,7 @@ object WebResearch {
     private val FILLER = setOf("the", "and", "for", "with", "what", "who", "how", "when", "where", "latest", "news", "today", "about", "show", "tell", "explained", "detail", "details", "kya", "hai")
 
     /** Image search thumbnails (quick to load) whose titles name what was asked; the best matches first. */
-    private fun pictures(q: String): List<String> {
+    fun pictures(q: String): List<String> {
         val words = q.lowercase().split(Regex("[^\\p{L}\\p{M}\\p{N}]+")).filter { it.length > 1 && it !in FILLER }.distinct()
         val html = get("https://www.bing.com/images/search?q=" + Uri.encode(words.joinToString(" ").ifBlank { q }))
         val all = Regex("murl&quot;:&quot;(.*?)&quot;.*?turl&quot;:&quot;(.*?)&quot;.*?&quot;t&quot;:&quot;(.*?)&quot;").findAll(html).take(20)
@@ -92,7 +93,8 @@ object WebResearch {
     }
 
     /** Null when nothing could be read, so the caller can use the real browser instead. */
-    suspend fun run(q: String, step: (String) -> Unit): Found? = coroutineScope {
+    suspend fun run(q: String, early: (JSONObject) -> Unit, step: (String) -> Unit): Found? = coroutineScope {
+        val shown = java.util.concurrent.atomic.AtomicBoolean(false)
         val words = q.lowercase().split(Regex("[^\\p{L}\\p{M}\\p{N}]+")).filter { it.length > 2 }.distinct()
         step("Searching: $q")
         val sources = mutableListOf<Pair<String, () -> List<Hit>>>(
@@ -106,7 +108,18 @@ object WebResearch {
         val found = async(Dispatchers.IO) { pictures(q) }
         val pagePictures = java.util.Collections.synchronizedList(ArrayList<String>())
         val lists = sources.map { (name, find) ->
-            async(Dispatchers.IO) { find().also { step("$name: ${it.size} results") } }
+            async(Dispatchers.IO) {
+                find().also { hits ->
+                    step("$name: ${hits.size} results")
+                    // Show the first engine's summaries at once; the pages that are read replace them.
+                    val useful = hits.filter { it.snippet.length >= 40 }.take(4)
+                    if (useful.isNotEmpty() && shown.compareAndSet(false, true)) {
+                        val list = JSONArray()
+                        useful.forEach { list.put(JSONObject().put("title", it.title).put("url", it.url).put("snippet", it.snippet)) }
+                        early(JSONObject().put("url", useful.first().url).put("results", list).put("query", q).put("research", true).put("text", ""))
+                    }
+                }
+            }
         }.awaitAll()
         val merged = LinkedHashMap<String, Hit>()
         for (list in lists) list.forEachIndexed { rank, h ->
@@ -119,7 +132,7 @@ object WebResearch {
         if (open.isNotEmpty()) step("Opening ${open.size} pages")
         val read = open.map { h ->
             async(Dispatchers.IO) {
-                val html = get(h.url)
+                val html = get(h.url, quick)
                 val body = passages(html, words)
                 if (body.isNotEmpty()) pagePicture(html)?.let { pagePictures.add(it) }
                 if (body.isNotEmpty()) step("Read " + Uri.parse(h.url).host.orEmpty().removePrefix("www."))

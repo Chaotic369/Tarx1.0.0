@@ -56,6 +56,10 @@ object OrbAudio {
     @Volatile var detail = 0f
         private set
     private var bassAvg = 0f
+    private var peak = 0.05f
+    private var soundAt = 0L
+    /** True only while real sound is coming out of the player: the orb changes colour only then. */
+    fun audible(): Boolean = SystemClock.elapsedRealtime() - soundAt < 600
     private var heardAt = 0L
 
     private fun music(now: Long): Float {
@@ -92,12 +96,15 @@ object OrbAudio {
             val beat = ((bass - bassAvg) / (bassAvg + 0.03f)).coerceIn(0f, 1f)
             bassAvg += (bass - bassAvg) * 0.12f
             detail = (edge / (rms + 0.001f) * 1.5f).coerceIn(0f, 1f) * loud
-            if (rms > 0.01f) heardAt = now
-            if (now - heardAt < 3000) return forPage((0.4f * loud * loud + 0.6f * beat * loud).coerceAtMost(0.75f))
+            if (rms > 0.01f) { heardAt = now; soundAt = now }
+            // Follow each song's own level, so quiet and loud tracks both move the orb the same amount.
+            peak = maxOf(rms, peak * 0.995f, 0.05f)
+            val level = if (rms > 0.01f) (rms / peak).coerceAtMost(1f) else 0f
+            if (now - heardAt < 3000) return forPage((0.18f * level * level + 0.42f * beat * level).coerceAtMost(0.55f))
         }
-        // Some phones refuse the output listener or hand back silence: move only slightly (not in time with the song).
+        // No real sound (paused, silent, or the phone refuses the listener): stay still, never fake movement.
         detail = 0f
-        return forPage(0.08f + 0.04f * Math.sin(now / 400.0).toFloat())
+        return 0f
     }
 
     /** The page lifts quiet levels (square root, then 1.35) to suit voices; undo that so music moves as measured here. */
