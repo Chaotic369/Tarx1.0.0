@@ -1985,7 +1985,7 @@ When you finish a task, say so in one short sentence. If the user says stop or g
                                 "tap_element" -> { val q = s("query"); val dbl = b("doubleTap"); desc = (if (dbl) "Double-tap " else "Tap ") + "\"$q\""; // an icon with no label, known by name from the hot cache: tapped through the same checks as tap_node
                                     val cached = ScreenIndex.findLocal(q)
                                     // found by one of its other names ("search bar"): the tree search below would not know it
-                                    val byAlias = cached?.takeIf { n -> n.idx >= 0 && n.aliases.any { ScreenIndex.normalizeKey(it) == ScreenIndex.normalizeKey(q) } }
+                                    val byAlias = cached?.takeIf { n -> n.idx >= 0 && (n.aliases.any { ScreenIndex.normalizeKey(it) == ScreenIndex.normalizeKey(q) } || ScreenIndex.normalizeKey(q) !in ScreenIndex.normalizeKey(n.label)) }
                                     val mapped = if (com.tarx.app.executor.LabelMatch.risky(q)) null
                                         else (byAlias ?: if (cached != null) null else ScreenMapper.find(q))?.takeIf { it.label.isBlank() || !com.tarx.app.executor.LabelMatch.risky(it.label) }
                                     act(Step(StepType.TAP, if (mapped != null) posTarget(mapped.idx) else Target(text = q, contentDesc = q), mode = if (dbl) "double" else null, timeoutMs = 6000, retries = 0)) }
@@ -3214,7 +3214,8 @@ When you finish a task, say so in one short sentence. If the user says stop or g
         songUntil = System.currentTimeMillis() + SUPPRESS_MS
         SongPlay.prefetch(app, said)
         songJob = scope.launch {
-            delay(settle)   // long enough for the rest of the song name to arrive
+            // long enough for the rest of the song name to arrive; a song played before starts at once, and a longer name replaces it
+            delay(if (SongPlay.known(app, q)) 0L else settle)
             if (!active.value) return@launch
             armSuppress(); clearPlayback(); muteTurn = true
             songUntil = System.currentTimeMillis() + SUPPRESS_MS

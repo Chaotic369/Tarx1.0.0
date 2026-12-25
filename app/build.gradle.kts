@@ -69,5 +69,7 @@ dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
     // native song player: personal build only (NewPipeExtractor is GPL-3.0)
     "personalImplementation"("androidx.media3:media3-exoplayer:1.8.0")
+    "personalImplementation"("androidx.media3:media3-datasource:1.8.0")   // saved song audio
+    "personalImplementation"("androidx.media3:media3-database:1.8.0")
     "personalImplementation"("com.github.teamnewpipe:NewPipeExtractor:v0.27.1")
 }

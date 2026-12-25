@@ -2,6 +2,7 @@ package com.tarx.app.assistant
 
 import android.content.Context
 import android.content.Intent
+import com.tarx.app.executor.NameKey
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.*
 import okhttp3.*
@@ -95,13 +96,17 @@ object SongPlay {
         val id = hit ?: lookup(ctx, q).await()
         Perf.log("song.id", android.os.SystemClock.elapsedRealtime() - t0, if (hit != null) "cached" else "searched")
         val ok = com.tarx.app.browser.TarxPlayer.play(ctx, id, q)
-        if (!ok) prefs(ctx).edit().remove(q).apply()   // never keep an id that did not play: search afresh next time
+        if (!ok) prefs(ctx).edit().remove(q).remove(songKey(q)).apply()   // never keep an id that did not play: search afresh next time
         Perf.log("song.sound", android.os.SystemClock.elapsedRealtime() - t0, if (ok) "playing" else "failed")
         return ok
     }
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("song_ids_v3", Context.MODE_PRIVATE)
-    private fun cached(ctx: Context, q: String) = prefs(ctx).getString(q, null)
+    /** One entry however the name was spaced, punctuated or scripted: "Tum Hi Ho" and "tumhiho" are the same song. */
+    private fun songKey(q: String) = NameKey.squash(NameKey.of(Roman.of(q))).ifEmpty { q }
+    private fun cached(ctx: Context, q: String): String? = prefs(ctx).let { it.getString(songKey(q), null) ?: it.getString(q, null) }
+    /** This song has been looked up before. */
+    fun known(ctx: Context, q: String): Boolean = cached(ctx, q) != null
 
     @Synchronized
     private fun lookup(ctx: Context, q: String): Deferred<String?> {
@@ -117,7 +122,7 @@ object SongPlay {
         fun source(wait: Long, find: () -> String?) = scope.launch {
             delay(wait)
             if (!out.isCompleted) runCatching(find).getOrNull()?.let {
-                prefs(ctx).edit().putString(q, it).apply()
+                prefs(ctx).edit().putString(songKey(q), it).apply()
                 out.complete(it)
             }
             if (left.decrementAndGet() == 0) out.complete(null)

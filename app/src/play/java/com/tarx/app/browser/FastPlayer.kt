@@ -6,6 +6,7 @@ import android.content.Context
 object FastPlayer {
     val active = false
     fun usable() = false
+    fun ready(id: String) = false
     fun warm(ctx: Context) {}
     fun prepare(ctx: Context, id: String) {}
     suspend fun play(ctx: Context, id: String, wanted: () -> Boolean) = false

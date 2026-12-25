@@ -182,10 +182,15 @@ return d&&d.video_id===id&&P.getPlayerState()===1&&P.getCurrentTime()>0.05?'play
         if (direct && id != null && FastPlayer.usable()) {
             val mine = ++turn
             appContext = ctx.applicationContext
-            quietWeb()
             active = true
-            PlayerService.send(ctx, PlayerService.PLAYING, query)
-            if (FastPlayer.play(ctx, id) { mine == turn }) { if (mine == turn) current = id; return@withContext true }
+            fun announce() { quietWeb(); PlayerService.send(ctx, PlayerService.PLAYING, query) }
+            // A buffered song starts first; silencing the web player and posting the notification follow.
+            val ready = FastPlayer.ready(id)
+            if (!ready) announce()
+            if (FastPlayer.play(ctx, id) { mine == turn }) {
+                if (mine == turn) { current = id; if (ready) announce() }
+                return@withContext true
+            }
             if (mine != turn) return@withContext true
         }
         FastPlayer.stop()   // the web player takes this one

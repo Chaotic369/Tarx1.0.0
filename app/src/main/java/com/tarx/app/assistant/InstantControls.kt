@@ -872,10 +872,7 @@ object InstantControls {
                     if (q.isEmpty() || noWait) return false
                     if (ScreenMapper.longer(q)) return true
                     if (com.tarx.app.executor.ScreenIndex.ocrNow().any { com.tarx.app.executor.LabelMatch.key(it.text).startsWith("$q ") }) return true
-                    return com.tarx.app.executor.ScreenIndex.snapshot.nodes.any { n ->
-                        (n.clickable || n.editable) &&
-                            com.tarx.app.executor.ScreenIndex.normalizeKey(n.label).startsWith("$q ")
-                    }
+                    return com.tarx.app.executor.ScreenIndex.snapshot.names.longer(q)
                 }
             }
 

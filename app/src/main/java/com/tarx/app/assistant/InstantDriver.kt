@@ -15,6 +15,9 @@ import kotlinx.serialization.json.put
 
 /** The longest song name the user says: once that many words are heard there is nothing left to wait for. */
 private const val SONG_WORDS = 4
+/** A button's name said alone runs once the words stop: sooner when it is a whole name that nothing on screen continues. */
+private const val BARE_SETTLE_MS = 280L
+private const val BARE_WHOLE_MS = 100L
 /** Shorter names must stop changing this long first: partial words arrive up to about half a second apart. */
 private const val SONG_SETTLE_MS = 200L
 internal fun songWait(q: String): Long = if (SongPlay.clean(q).split(' ').size >= SONG_WORDS) 0L else SONG_SETTLE_MS
@@ -80,9 +83,19 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
         val said = StreamText.words(words).dropWhile { it in InstantGrammar.SKIP }
         if (said.size !in 1..4 || engine.firedSoFar() > 0) return
         bareSettle = live.scope.launch(Dispatchers.Default) {
-            kotlinx.coroutines.delay(280L)
-            if (lexicon().bareScreenTarget(said.joinToString(" ")) != null) engine.flush()
+            val name = said.joinToString(" ")
+            kotlinx.coroutines.delay(if (wholeName(name)) BARE_WHOLE_MS else BARE_SETTLE_MS)
+            if (lexicon().bareScreenTarget(name) != null) engine.flush()
         }
+    }
+
+    /** No wait is on, [said] is a whole name on screen, and nothing on screen carries on from it. */
+    private fun wholeName(said: String): Boolean {
+        if (!InstantControls.noWait(app)) return false
+        val key = ScreenIndex.normalizeKey(said)
+        val screen = ScreenIndex.snapshot.names
+        return screen.find(said, sameNameOnly = true) >= 0 && !screen.longer(key) && !ScreenMapper.longer(key) &&
+            ScreenIndex.ocrNow().none { com.tarx.app.executor.LabelMatch.key(it.text).startsWith("$key ") }
     }
 
     private var songSettle: Job? = null
@@ -238,7 +251,7 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
         val q = s.control.args["query"] ?: return false
         if (com.tarx.app.executor.LabelMatch.risky(q) || RuleGuard.blocked(app.settings.userRulesCache, "hold_element $q") != null) return false
         val svc = TarxAccessibilityService.instance ?: return false
-        return LiveTap.longClick(svc, q)
+        return LiveTap.longClick(svc, q) || com.tarx.app.executor.HotCache.longClick(svc, q)
     }
 
     private suspend fun run(s: InstantStep): Boolean = when (s) {
@@ -262,7 +275,7 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
                             val t0 = System.currentTimeMillis()
                             var hit = ScreenIndex.findLocal(s.query) ?: ScreenMapper.find(s.query)
                             val cached = hit != null
-                            var ok = LiveTap.click(svc, s.query) || com.tarx.app.executor.HotCache.click(svc, s.query)   // a node click lands at once; a gesture has to press and lift
+                            var ok = com.tarx.app.executor.HotCache.tap(svc, s.query)   // a node click lands at once; a gesture has to press and lift
                             if (!ok) {
                                 if (hit == null) { svc.refreshNow(); hit = ScreenIndex.findLocal(s.query) ?: ScreenMapper.find(s.query) }
                                 if (hit == null) { HotFrame.capture(svc); hit = ScreenIndex.findLocal(s.query) }

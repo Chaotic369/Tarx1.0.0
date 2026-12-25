@@ -24,7 +24,10 @@ data class HotSnapshot(
     val updatedAt: Long = 0L,
     val nodes: List<IndexedNode> = emptyList(),
     val byIdx: Map<Int, IndexedNode> = emptyMap(),
-    val byLabel: Map<String, List<IndexedNode>> = emptyMap(),
+    /** Positions in [nodes] by name. */
+    val names: ElementIndex = ElementIndex(emptyList()),
+    /** Every element was listed, so a name that is unique here is unique on screen. */
+    val complete: Boolean = false,
     val description: String = "",
     val hasWebView: Boolean = false,
     val hasLoader: Boolean = false,
@@ -48,26 +51,37 @@ object ScreenIndex {
 
     /** The accessibility tree first; the screenshot text only when the tree has nothing by that name. */
     fun findLocal(rawQuery: String): IndexedNode? {
-        findInTree(rawQuery)?.let { return it }
+        val snap = snapshot
         val key = normalizeKey(rawQuery)
-        ElementNames.withoutKind(key)?.let { short -> findInTree(short)?.let { return it } }
-        // two buttons fit: do not guess. Plain text that merely mentions the word must not hide what OCR can see.
-        if (snapshot.nodes.count { (it.clickable || it.editable) && " $key " in " ${normalizeKey(it.label)} " } > 1) return null
+        // coordinates are only usable while nothing has scrolled or switched
+        val usable = snap.nodes.isNotEmpty() && !stamp.moved(snap.mark) &&
+            (!stamp.dirty(snap.mark) || System.currentTimeMillis() - snap.updatedAt <= TREE_MAX_AGE_MS)
+        if (usable) {
+            val at = snap.names.find(rawQuery)
+            if (at >= 0) return snap.nodes[at]
+            if (at == ElementIndex.AMBIGUOUS) return null   // two different elements fit: do not guess
+        } else if (snap.names.countHolding(key) > 1) return null
         val lines = ocrNow()
-        val exact = LabelMatch.pick(lines.map { it.text }, rawQuery)
-        if (exact == null) {
+        // Text that IS the name beats a button that only contains its letters ("play" against "Playlists").
+        var line = lines.indices.filter { key.length >= 2 && normalizeKey(lines[it].text) == key }.singleOrNull()
+        if (line == null && usable) snap.names.partial(rawQuery).let { if (it >= 0) return snap.nodes[it] }
+        if (line == null) line = LabelMatch.pick(lines.map { it.text }, rawQuery)
+        if (line == null) {
             // the word was said a little differently from what is written
-            val snap = snapshot
-            if (!stamp.moved(snap.mark)) {
-                val tappable = snap.nodes.filter { it.clickable || it.editable }
-                LabelMatch.loose(tappable.map { it.label }, rawQuery)?.let { return tappable[it] }
-            }
+            if (!stamp.moved(snap.mark)) snap.names.loose(rawQuery).let { if (it >= 0) return snap.nodes[it] }
+            line = looseLine(lines, rawQuery) ?: return null
         }
-        val hit = lines[exact ?: LabelMatch.loose(lines.map { it.text }, rawQuery) ?: return null]
+        val hit = lines[line]
         return IndexedNode(-1, Target(text = hit.text), hit.cx, hit.cy, hit.text, false, clickable = true)
     }
-    private val NON_WORD = Regex("[^\\p{L}\\p{N} ]")
-    private val SPACES = Regex("\\s+")
+    private const val TREE_MAX_AGE_MS = 2_500L
+    @Volatile private var preparedLines: Pair<List<OcrHit>, LabelMatch.Loose>? = null
+    private fun looseLine(lines: List<OcrHit>, query: String): Int? {
+        if (lines.isEmpty()) return null
+        val ready = preparedLines?.takeIf { it.first === lines }
+            ?: (lines to LabelMatch.Loose(lines.map { it.text })).also { preparedLines = it }
+        return ready.second.find(query)
+    }
 
     @Volatile var last: List<IndexedNode> = emptyList()
     @Volatile var hasWebView: Boolean = false
@@ -83,48 +97,12 @@ object ScreenIndex {
     /** Told about every screen read (app package + its numbered elements). Tarx uses it to learn each app's nodes for the task editor search. */
     @Volatile var onRead: ((String, List<IndexedNode>) -> Unit)? = null
 
-    fun normalizeKey(s: String?): String =
-        (s ?: "").lowercase().replace(NON_WORD, " ").replace(SPACES, " ").trim()
+    fun normalizeKey(s: String?): String = NameKey.of(s)
 
     fun invalidate(moved: Boolean = false) { stamp.touch(moved) }
 
     /** O(1) lookup by #index for tap_node / drag_node. */
     fun get(i: Int): IndexedNode? = snapshot.byIdx[i] ?: last.firstOrNull { it.idx == i }
-
-    /**
-     * Sub-millisecond RAM lookup for Local Instant taps ("tap send", "click allow").
-     * Returns null when stale or ambiguous (2+ clickable matches), so Gemini Live can handle it safely.
-     */
-    private fun findInTree(rawQuery: String, maxAgeMs: Long = 2_500L): IndexedNode? {
-        val snap = snapshot
-        if (snap.nodes.isEmpty() || (stamp.dirty(snap.mark) && System.currentTimeMillis() - snap.updatedAt > maxAgeMs)) return null
-        if (stamp.moved(snap.mark)) return null   // switched window or scrolled since: those coordinates are wrong
-        val key = normalizeKey(rawQuery)
-        if (key.length < 2) return null
-
-        // 1. Exact O(1) match on label, contentDesc, or viewId
-        snap.byLabel[key]?.let { hits ->
-            if (hits.size == 1) return hits[0]
-            val taps = hits.filter { it.clickable || it.editable }
-            if (taps.size == 1) return taps[0]
-            return null // Ambiguous: hand off to Gemini Live
-        }
-
-        // 2. Single unambiguous partial/word match among interactive nodes only
-        val interactive = snap.nodes.filter { it.clickable || it.editable }
-        val wordHits = interactive.filter { n ->
-            val k = normalizeKey(n.label)
-            k.isNotEmpty() && (k.startsWith("$key ") || k.endsWith(" $key") || k.contains(" $key "))
-        }
-        if (wordHits.size == 1) return wordHits[0]
-        if (wordHits.size > 1) return null
-
-        if (key.length >= 4) {
-            val subHits = interactive.filter { normalizeKey(it.label).contains(key) }
-            if (subHits.size == 1) return subHits[0]
-        }
-        return null
-    }
 
     internal fun publish(
         pkg: String,
@@ -133,31 +111,22 @@ object ScreenIndex {
         webFound: Boolean,
         loaderFound: Boolean,
         mark: ScreenStamp.Mark,
+        complete: Boolean = false,
     ) {
         if (mark.content < snapshot.mark.content) return   // a slower, older read must not replace a newer one
         val byIdx = HashMap<Int, IndexedNode>(nodes.size * 2)
-        val byLabel = HashMap<String, MutableList<IndexedNode>>(nodes.size * 2)
-        fun indexKey(raw: String?, node: IndexedNode) {
-            val k = normalizeKey(raw)
-            if (k.isNotEmpty()) {
-                val list = byLabel.getOrPut(k) { ArrayList(2) }
-                if (list.none { it.idx == node.idx }) list.add(node)
-            }
-        }
-        for (n in nodes) {
+        val named = nodes.map { n ->
             byIdx[n.idx] = n
-            indexKey(n.label, n)
-            indexKey(n.target.text, n)
-            indexKey(n.target.contentDesc, n)
-            n.target.viewId?.substringAfter(":id/")?.replace('_', ' ')?.let { indexKey(it, n) }
-            n.aliases.forEach { indexKey(it, n) }
+            val id = n.target.viewId?.substringAfter(":id/")?.replace('_', ' ')
+            Named(n.label, listOfNotNull(n.label, n.target.text, n.target.contentDesc, id) + n.aliases, n.clickable || n.editable, n.bounds)
         }
         snapshot = HotSnapshot(
             pkg = pkg,
             updatedAt = System.currentTimeMillis(),
             nodes = nodes,
             byIdx = byIdx,
-            byLabel = byLabel,
+            names = ElementIndex(named),
+            complete = complete,
             description = description,
             hasWebView = webFound,
             hasLoader = loaderFound,
@@ -182,7 +151,14 @@ object ScreenReader {
     private const val MAX_CHARS = 12000
     private const val CACHE_FRESH_MS = 450L
 
-    private fun clean(s: String?) = (s ?: "").replace(Regex("\\s+"), " ").trim()
+    private val WHITESPACE = Regex("\\s+")
+    private fun clean(s: String?) = if (s.isNullOrEmpty()) "" else s.replace(WHITESPACE, " ").trim()
+    /** A 0..1 screen fraction with two decimals; String.format is slow when called for every element. */
+    private fun frac(v: Float): String {
+        val c = Math.round(v * 100f)
+        val rest = c % 100
+        return "${c / 100}." + (if (rest < 10) "0$rest" else "$rest")
+    }
     private fun own(n: UiNode): String {
         val t = clean(n.text)
         val d = clean(n.contentDesc)
@@ -195,11 +171,11 @@ object ScreenReader {
         }
     }
 
-    private fun isLoaderNode(n: UiNode, cls: String): Boolean {
+    private fun isLoaderNode(n: UiNode, cls: String, label: String): Boolean {
         if (cls.contains("Seek", true) || cls.contains("Slider", true)) return false
         if (cls.contains("ProgressBar", true)) return true
         if (!n.editable && !n.clickable) {
-            val l = own(n).lowercase()
+            val l = label.lowercase()
             if (l == "loading" || l == "loading..." || l == "please wait" || l == "please wait..." || l == "searching..." || l == "fetching...") return true
         }
         return false
@@ -314,14 +290,14 @@ object ScreenReader {
             val interactive = n.clickable || n.longClickable || n.editable || n.scrollable || n.checked != null
             val rawB = n.bounds
             val onScreen = rawB.r > rawB.l && rawB.b > rawB.t && rawB.r > 0 && rawB.l < w && rawB.b > 0 && rawB.t < h
-            if (onScreen && isLoaderNode(n, cls)) loaderFound = true
+            if (onScreen && isLoaderNode(n, cls, label)) loaderFound = true
             val b = if (onScreen) rawB.clip(w, h) else rawB
             val dupKey = if (!n.editable && label.isNotEmpty()) "${b.l / 4},${b.t / 4},${b.r / 4},${b.b / 4}|${label.lowercase()}" else null
             val skipDup = dupKey != null && !seen.add(dupKey)
             if (!skipDup && (label.isNotEmpty() || interactive || (isImg && b.area >= 3600)) && onScreen) {
                 if (out.size >= maxOut) omitted++ else {
                     val idx = out.size + 1
-                    val nx = "%.2f".format(b.cx.toFloat() / w); val ny = "%.2f".format(b.cy.toFloat() / h)
+                    val nx = frac(b.cx.toFloat() / w); val ny = frac(b.cy.toFloat() / h)
                     val id = n.viewId?.substringAfter(":id/")
                     val flags = buildList {
                         if (n.focused) { add("focused"); if (n.editable) focusLabel = label.ifEmpty { "input" } }
@@ -343,7 +319,7 @@ object ScreenReader {
                     sb.append(" @$nx,$ny")
                     val showSize = (isImg && b.area >= 12000) || (webFound && b.area >= 30000 && b.area < (w.toLong() * h.toLong() * 0.80).toLong())
                     if (showSize) {
-                        sb.append(" %.2fx%.2f".format((b.r - b.l).toFloat() / w, (b.b - b.t).toFloat() / h))
+                        sb.append(' ').append(frac((b.r - b.l).toFloat() / w)).append('x').append(frac((b.b - b.t).toFloat() / h))
                     }
                     if (flags.isNotEmpty()) sb.append(" ").append(flags.joinToString(","))
                     sb.append('\n')
@@ -384,7 +360,8 @@ object ScreenReader {
         val rawText = head + extraHead + "\n" + sb + foot
         val finalText = if (rawText.length <= MAX_CHARS) rawText else rawText.take(MAX_CHARS) + "\n(truncated)"
 
-        ScreenIndex.publish(pkg, out, finalText, webFound, loaderFound, mark)
+        ScreenIndex.publish(pkg, out, finalText, webFound, loaderFound, mark,
+            complete = omitted == 0 && visited <= MAX_VISIT && rawVisited <= MAX_VISIT * 2)
         if (learn) ScreenIndex.onRead?.let { cb -> val snap = out.toList(); runCatching { cb(pkg, snap) } }
         return finalText
     }
