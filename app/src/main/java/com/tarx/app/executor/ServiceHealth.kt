@@ -18,10 +18,6 @@ import java.util.Locale
  */
 interface HealthStore { fun read(): String; fun write(text: String) }
 
-class MemoryHealthStore(var text: String = "") : HealthStore {
-    override fun read() = text
-    override fun write(text: String) { this.text = text }
-}
 
 class ServiceHealth(private val store: HealthStore, private val clock: () -> Long = { System.currentTimeMillis() }) {
 

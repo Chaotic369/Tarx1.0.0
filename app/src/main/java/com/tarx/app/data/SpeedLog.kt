@@ -96,7 +96,6 @@ object SpeedLog {
     fun setScreen(s: String) = synchronized(lock) { screen = s }
     fun setAction(id: Long) = synchronized(lock) { action = id }
     fun nextStep() = synchronized(lock) { step++ }
-    fun currentRun(): String = synchronized(lock) { runId }
 
     /** F19: formats one compact per-step line, e.g. `#1 TAP fast 112ms OK`. */
     fun formatStepLine(

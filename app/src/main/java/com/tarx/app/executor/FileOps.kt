@@ -729,7 +729,6 @@ class FileOps(val root: File, val trash: File, private val indexCache: File? = n
 
 /** A search sentence split into plain words and filters: type:images, ext:pdf, >5mb, <200kb, older:30d, new:7d (or new:today), is:folder, is:file. */
 class SmartQuery(val words: String, val exts: Set<String>?, val minBytes: Long, val maxBytes: Long, val olderDays: Int, val newerDays: Int, val dirsOnly: Boolean, val filesOnly: Boolean) {
-    val hasFilters: Boolean get() = exts != null || minBytes > 0 || maxBytes > 0 || olderDays > 0 || newerDays > 0 || dirsOnly || filesOnly
 
     companion object {
         private val SIZE = Regex("^([<>])(\\d+(?:\\.\\d+)?)\\s*(b|kb|k|mb|m|gb|g)?$", RegexOption.IGNORE_CASE)

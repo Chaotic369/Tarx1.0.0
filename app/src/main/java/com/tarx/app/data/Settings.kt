@@ -54,20 +54,13 @@ val LIVE_MODELS = listOf(
 data class Prefs(
     val silenceSec: Float = 0.8f,
     val model: String = DEFAULT_CHAT_MODEL,
-    val wakeEnabled: Boolean = false,
-    val wakeSensitivity: Float = 0.6f,
     val volumeDoubleDown: Boolean = true,
     val volumeUpDown: Boolean = false,
     val floatingButton: Boolean = false,
     val confirmRisky: Boolean = true,
     val hasGeminiKey: Boolean = false,
-    val hasPicoKey: Boolean = false,
-    val wakeModelPath: String = "",
         val externalTriggers: Boolean = false,
             val liveModel: String = DEFAULT_LIVE_MODEL,
-    /** "porcupine" (Picovoice, needs AccessKey + .ppn) or "oww" (openWakeWord, free, TFLite files in assets/oww). */
-    val wakeEngine: String = "porcupine",
-    val owwThreshold: Float = 0.5f,
     /** Live-mode overlay look (Settings > Overlay). */
     val overlayOpacity: Int = 96,
     val overlayBg: String = "auto",
@@ -114,7 +107,7 @@ data class Prefs(
         /** Gemini instant mode: "live" (Gemini 4 Live thinks) or "transcribe" (3.5 Transcribe Live, the app acts). */
         val instantModel: String = "live",
         /** Gemini Live prebuilt voice name. */
-        val liveVoice: String = "Buddy",
+        val liveVoice: String = "Puck",
         /** Humour setting in percent, 0 (off) to 100 (extreme), see Humour.kt. */
         val humour: Int = 25,
     )
@@ -138,9 +131,8 @@ class SettingsRepo(private val ctx: Context) {
         val volDD = booleanPreferencesKey("voldd"); val volUD = booleanPreferencesKey("volud")
         val float = booleanPreferencesKey("float"); val confirm = booleanPreferencesKey("confirm")
         val gKey = stringPreferencesKey("gemini_key_enc"); val pKey = stringPreferencesKey("pico_key_enc")
-        val wakeModel = stringPreferencesKey("wake_model"); val liveModel = stringPreferencesKey("live_model_v3")
+        val liveModel = stringPreferencesKey("live_model_v3")
                 val ext = booleanPreferencesKey("ext_triggers")
-        val wakeEngine = stringPreferencesKey("wake_engine"); val owwThr = floatPreferencesKey("oww_threshold")
         val oOpacity = intPreferencesKey("ov_opacity_v2"); val oBg = stringPreferencesKey("ov_bg_v3"); val oText = floatPreferencesKey("ov_text")
         val oRadius = intPreferencesKey("ov_radius"); val oOrb = intPreferencesKey("ov_orb"); val oOutline = booleanPreferencesKey("ov_outline"); val voiceOut = stringPreferencesKey("voice_output"); val autoSave = booleanPreferencesKey("auto_save_tasks"); val accent = stringPreferencesKey("accent_v3"); val oWidth = intPreferencesKey("ov_width")
         val tarxFirst = booleanPreferencesKey("tarx_first"); val smartTranscribe = booleanPreferencesKey("smart_transcribe"); val turbo = booleanPreferencesKey("turbo_steps")
@@ -161,13 +153,12 @@ class SettingsRepo(private val ctx: Context) {
         val ap = p[K.autoPinPay] ?: false
         autoPinPayNow = ap
         userRulesCache = rules
-        Prefs(p[K.silence] ?: 0.8f, p[K.model] ?: DEFAULT_CHAT_MODEL, p[K.wake] ?: false, p[K.sens] ?: 0.6f,
+        Prefs(p[K.silence] ?: 0.8f, p[K.model] ?: DEFAULT_CHAT_MODEL, 
             p[K.volDD] ?: true, p[K.volUD] ?: false, p[K.float] ?: false, p[K.confirm] ?: true,
-            p[K.gKey] != null, p[K.pKey] != null, p[K.wakeModel] ?: "", p[K.ext] ?: false, p[K.liveModel] ?: DEFAULT_LIVE_MODEL,
-            p[K.wakeEngine] ?: "porcupine", p[K.owwThr] ?: 0.5f,
+            p[K.gKey] != null, p[K.ext] ?: false, p[K.liveModel] ?: DEFAULT_LIVE_MODEL,
             p[K.oOpacity] ?: 96, cleanBg(p[K.oBg] ?: p[stringPreferencesKey("ov_bg_v2")]?.takeIf { it.lowercase() !in setOf("#000000", "#ffffff", "#061a10") } ?: "auto"), p[K.oText] ?: 14.5f, p[K.oRadius] ?: 20, p[K.oOrb] ?: 60, p[K.oOutline] ?: false, p[K.voiceOut] ?: "speaker", p[K.autoSave] ?: true, p[K.accent] ?: p[stringPreferencesKey("accent_v2")]?.takeIf { it != "#18181B" } ?: "#6C72F5", p[K.oWidth] ?: 180,
             (p[K.liveEngine]?.let { if (it == "system") "local" else it } ?: "cloud"), p[K.localSpeak] ?: true, p[K.localOffline] ?: false, p[K.localTranscribe] ?: false, p[K.askSend] ?: false, p[K.autoRead] ?: true, p[K.searchBrowser] ?: "chrome", p[K.tarxFirst] ?: true, p[K.smartTranscribe] ?: true, p[K.turbo] ?: true,
-            ap, p[K.vaultPw] != null, rules, darkWidgets(p[K.widgets] ?: "{}"), p[K.instantModel] ?: "live", "Buddy", (p[K.humourPct] ?: p[K.humour]?.let { com.tarx.app.assistant.Humour.fromLegacy(it) } ?: 25).coerceIn(0, 100))
+            ap, p[K.vaultPw] != null, rules, darkWidgets(p[K.widgets] ?: "{}"), p[K.instantModel] ?: "live", com.tarx.app.assistant.Voices.clean(p[K.liveVoice]), (p[K.humourPct] ?: p[K.humour]?.let { com.tarx.app.assistant.Humour.fromLegacy(it) } ?: 25).coerceIn(0, 100))
     }
     suspend fun edit(f: (MutablePreferences) -> Unit) { ctx.store.edit { f(it) } }
     suspend fun setSilence(v: Float) = edit { it[K.silence] = v.coerceIn(0f, 10f) }
@@ -190,29 +181,22 @@ class SettingsRepo(private val ctx: Context) {
     suspend fun setLocalOffline(v: Boolean) = edit { it[K.localOffline] = v }
     suspend fun setLocalTranscribe(v: Boolean) = edit { it[K.localTranscribe] = v }
     suspend fun setSmartTranscribe(v: Boolean) = edit { it[K.smartTranscribe] = v }
-    suspend fun setLiveVoice(v: String) = edit { it[K.liveVoice] = "Buddy" }   // Tarx has one voice only
+    suspend fun setLiveVoice(v: String) = edit { it[K.liveVoice] = v.trim() }
     suspend fun setHumour(v: Int) = edit { it[K.humourPct] = v.coerceIn(0, 100) }
     suspend fun setInstantModel(v: String) = edit { it[K.instantModel] = if (v == "transcribe") "transcribe" else "live" }
     suspend fun setWidgets(v: String) = edit { it[K.widgets] = v.take(2000) }
     suspend fun setAskBeforeSend(v: Boolean) = edit { it[K.askSend] = v }
     suspend fun setAutoReadScreen(v: Boolean) = edit { it[K.autoRead] = v }
     suspend fun setSearchBrowser(v: String) = edit { it[K.searchBrowser] = if (v == "default") "default" else "chrome" }
-    suspend fun setWake(v: Boolean) = edit { it[K.wake] = v }
-    suspend fun setWakeEngine(v: String) = edit { it[K.wakeEngine] = if (v == "oww") "oww" else "porcupine" }
-    suspend fun setOwwThreshold(v: Float) = edit { it[K.owwThr] = v.coerceIn(0.1f, 0.95f) }
-    suspend fun setSens(v: Float) = edit { it[K.sens] = v }
     suspend fun setVolDD(v: Boolean) = edit { it[K.volDD] = v }
     suspend fun setVolUD(v: Boolean) = edit { it[K.volUD] = v }
     suspend fun setFloat(v: Boolean) = edit { it[K.float] = v }
     suspend fun setConfirm(v: Boolean) = edit { it[K.confirm] = v }
     suspend fun setTarxFirst(v: Boolean) = edit { it[K.tarxFirst] = v }
     suspend fun setTurbo(v: Boolean) = edit { it[K.turbo] = v }
-    suspend fun setWakeModel(v: String) = edit { it[K.wakeModel] = v }
         suspend fun setExternal(v: Boolean) = edit { it[K.ext] = v }
     suspend fun saveGeminiKey(k: String) = edit { it[K.gKey] = SecretBox.encrypt(k.trim()) }
-    suspend fun savePicoKey(k: String) = edit { it[K.pKey] = SecretBox.encrypt(k.trim()) }
     suspend fun geminiKey(): String? = ctx.store.data.first()[K.gKey]?.let(SecretBox::decrypt)
-    suspend fun picoKey(): String? = ctx.store.data.first()[K.pKey]?.let(SecretBox::decrypt)
     suspend fun savePassword(pw: String) {
         require(GitToken.find(pw) == null) { "That is a GitHub token, not a PIN or password." }
         edit { it[K.vaultPw] = SecretBox.encrypt(pw.trim()) }

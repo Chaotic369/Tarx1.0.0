@@ -1,5 +1,8 @@
 package com.tarx.app.assistant
 
+import com.tarx.app.executor.showPill
+import com.tarx.app.executor.showFloatingButton
+import com.tarx.app.executor.refreshAccent
 import android.content.Context
 import android.content.Intent
 import com.tarx.app.TarxApp
@@ -47,8 +50,6 @@ object AppVoice {
         val l = ArrayList<Pair<String, Any>>()
         fun r(s: Any, vararg n: String) { n.forEach { l.add(it to s) } }
         r(Num("silenceSec", 0.0, 10.0, false, false, " seconds", "Silence"), "silence before action", "silence time", "silence", "wait time")
-        r(Num("wakeSensitivity", 0.0, 1.0, false, false, "", "Wake sensitivity"), "wake word sensitivity", "wake sensitivity", "sensitivity")
-        r(Num("owwThreshold", 0.1, 0.95, false, false, "", "Wake threshold"), "wake word threshold", "wake threshold", "threshold")
         r(Num("overlayOpacity", 0.0, 100.0, true, false, " percent", "Overlay opacity"), "overlay background opacity", "overlay opacity", "caption opacity")
         r(Num("overlayText", 10.0, 34.0, false, false, "", "Overlay text size"), "overlay text size", "overlay font size", "caption text size")
         r(Num("overlayRadius", 0.0, 34.0, true, false, "", "Overlay corners"), "overlay corner radius", "overlay corners", "overlay radius", "caption corners")
@@ -60,7 +61,6 @@ object AppVoice {
         r(Num("dim", 40.0, 100.0, true, true, " percent", "Blackout darkness"), "blackout darkness", "darkness")
         r(Num("mop", 0.0, 60.0, true, true, " percent", "Music card opacity"), "music card opacity", "card opacity")
         r(Num("mrad", 0.0, 32.0, true, true, "", "Music card corners"), "music card corners", "card corners")
-        r(Tog("wakeEnabled", false, "Wake word"), "wake word listening", "wake word")
         r(Tog("turboSteps", false, "Turbo steps"), "turbo steps", "turbo mode", "turbo")
         r(Tog("tarxFirst", false, "Tarx first"), "only act when i say tarx", "only act when i say tars", "tarx first mode", "tars first mode", "tarx first", "tars first")
         r(Tog("confirmRisky", false, "Confirm risky actions"), "confirm risky actions", "risky action confirmation", "confirm risky")
@@ -157,8 +157,6 @@ object AppVoice {
 
     private fun pnum(p: com.tarx.app.data.Prefs, k: String): Double = when (k) {
         "silenceSec" -> p.silenceSec.toDouble()
-        "wakeSensitivity" -> p.wakeSensitivity.toDouble()
-        "owwThreshold" -> p.owwThreshold.toDouble()
         "overlayOpacity" -> p.overlayOpacity.toDouble()
         "overlayText" -> p.overlayText.toDouble()
         "overlayRadius" -> p.overlayRadius.toDouble()
@@ -168,7 +166,6 @@ object AppVoice {
     }
 
     private fun ptog(a: TarxApp, p: com.tarx.app.data.Prefs, k: String): Boolean = when (k) {
-        "wakeEnabled" -> p.wakeEnabled
         "turboSteps" -> p.turboSteps
         "tarxFirst" -> p.tarxFirst
         "confirmRisky" -> p.confirmRisky
@@ -274,8 +271,6 @@ object AppVoice {
             if (sp.w) s.setWidgets(setWidget(p.widgets, sp.key, if (sp.whole) JsonPrimitive(ri(v)) else JsonPrimitive(v)))
             else when (sp.key) {
                 "silenceSec" -> s.setSilence(v.toFloat())
-                "wakeSensitivity" -> s.setSens(v.toFloat())
-                "owwThreshold" -> s.setOwwThreshold(v.toFloat())
                 "overlayOpacity" -> s.setOverlayOpacity(ri(v))
                 "overlayText" -> s.setOverlayText(v.toFloat())
                 "overlayRadius" -> s.setOverlayRadius(ri(v))
@@ -297,7 +292,6 @@ object AppVoice {
             val v = want ?: !(if (sp.w) (wget(p.widgets, sp.key)?.booleanOrNull ?: true) else ptog(a, p, sp.key))
             if (sp.w) s.setWidgets(setWidget(p.widgets, sp.key, JsonPrimitive(v)))
             else when (sp.key) {
-                "wakeEnabled" -> { s.setWake(v); if (v) WakeControl.start(a, p.wakeEngine) else WakeControl.stop(a) }
                 "turboSteps" -> s.setTurbo(v)
                 "tarxFirst" -> s.setTarxFirst(v)
                 "confirmRisky" -> s.setConfirm(v)

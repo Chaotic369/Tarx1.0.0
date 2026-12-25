@@ -131,10 +131,6 @@ return d&&d.video_id===id&&P.getPlayerState()===1&&P.getCurrentTime()>0.05?'play
         return false
     }
 
-    private fun quietWeb() {
-        ghost?.let { if (embedded) it.evaluateJavascript("window.tarxStop&&tarxStop()", null) else loadShell(it) }
-        BrowserVoice.space?.player?.js("var v=document.querySelector('video');if(v)v.pause()") {}
-    }
 
     private const val START = """(function(){
         var v=document.querySelector('video');

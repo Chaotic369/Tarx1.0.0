@@ -56,13 +56,6 @@ interface LaneStore {
     fun clear()
 }
 
-class MemoryLaneStore(initial: Map<String, LaneState> = emptyMap()) : LaneStore {
-    private val lock = Any()
-    private var data: Map<String, LaneState> = initial
-    override fun loadAll(): Map<String, LaneState> = synchronized(lock) { data }
-    override fun saveAll(map: Map<String, LaneState>) = synchronized(lock) { data = map }
-    override fun clear() = synchronized(lock) { data = emptyMap() }
-}
 
 class FileLaneStore(private val file: File) : LaneStore {
     private val lock = Any()

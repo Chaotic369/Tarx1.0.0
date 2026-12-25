@@ -1,5 +1,8 @@
 package com.tarx.app.ui
 
+import com.tarx.app.executor.themeChanged
+import com.tarx.app.executor.showRecorder
+import com.tarx.app.executor.showFloatingButton
 import android.Manifest
 import android.app.ActivityManager
 import android.app.AppOpsManager
@@ -33,8 +36,6 @@ import com.tarx.app.BuildConfig
 import com.tarx.app.TarxApp
 import com.tarx.app.assistant.AssistantState
 import com.tarx.app.assistant.Lanes
-import com.tarx.app.assistant.WakeControl
-import com.tarx.app.assistant.WakeWordService
 import com.tarx.app.assistant.LiveHistory
 import com.tarx.app.assistant.SkillQuality
 import com.tarx.app.assistant.SkillStore
@@ -91,15 +92,7 @@ class WebBridge(private val a: MainActivity) {
         web.postDelayed({ updateInsetsAndPush(force = false) }, 250L)
     }
 
-    private fun statusBarFallbackPx(): Int {
-        val id = a.resources.getIdentifier("status_bar_height", "dimen", "android")
-        return if (id > 0) a.resources.getDimensionPixelSize(id) else 0
-    }
 
-    private fun navBarFallbackPx(): Int {
-        val id = a.resources.getIdentifier("navigation_bar_height", "dimen", "android")
-        return if (id > 0) a.resources.getDimensionPixelSize(id) else 0
-    }
 
     /** MainActivity already keeps the page clear of the system bars: the page must add nothing. */
     private fun measureTopInsetPx(): Int = 0
@@ -184,12 +177,11 @@ class WebBridge(private val a: MainActivity) {
 
     // ---------- JSON builders ----------
     private fun prefsJson(p: Prefs) = buildJsonObject {
-        put("perfLog", com.tarx.app.assistant.Perf.enabled); put("screenStream", com.tarx.app.assistant.ScreenStream.active); put("silenceSec", p.silenceSec); put("model", p.model); put("wakeEnabled", p.wakeEnabled); put("wakeSensitivity", p.wakeSensitivity)
+        put("perfLog", com.tarx.app.assistant.Perf.enabled); put("screenStream", com.tarx.app.assistant.ScreenStream.active); put("silenceSec", p.silenceSec); put("model", p.model)
         put("volumeDoubleDown", p.volumeDoubleDown); put("volumeUpDown", p.volumeUpDown); put("floatingButton", p.floatingButton); put("coachEnabled", com.tarx.app.executor.CoachMode.enabled(app))
-        put("confirmRisky", p.confirmRisky); put("tarxFirst", p.tarxFirst); put("turboSteps", p.turboSteps); put("smartTranscribe", p.smartTranscribe); put("hasGeminiKey", p.hasGeminiKey); put("hasPicoKey", p.hasPicoKey); put("hasWakeModel", p.wakeModelPath.isNotBlank())
-        put("externalTriggers", p.externalTriggers); put("liveModel", p.liveModel); put("instantModel", p.instantModel); put("liveVoice", p.liveVoice); put("humour", p.humour)
+        put("confirmRisky", p.confirmRisky); put("tarxFirst", p.tarxFirst); put("turboSteps", p.turboSteps); put("smartTranscribe", p.smartTranscribe); put("hasGeminiKey", p.hasGeminiKey)
+        put("externalTriggers", p.externalTriggers); put("liveModel", p.liveModel); put("instantModel", p.instantModel); put("liveVoice", p.liveVoice); put("voices", buildJsonArray { com.tarx.app.assistant.Voices.STANDARD.forEach { add(JsonPrimitive(it)) } }); put("humour", p.humour)
         put("songPlayer", com.tarx.app.assistant.SongPlay.player(app)); put("overlayOpacity", p.overlayOpacity); put("overlayBg", p.overlayBg); put("overlayText", p.overlayText); put("overlayRadius", p.overlayRadius); put("overlayOrb", p.overlayOrb); put("overlayOutline", p.overlayOutline); put("overlayWidth", p.overlayWidth); put("voiceOutput", p.voiceOutput); put("autoSaveTasks", p.autoSaveTasks); put("accent", p.accent); put("widgets", p.widgets); put("theme", com.tarx.app.data.ThemeMode.get(app))
-        put("wakeEngine", p.wakeEngine); put("owwThreshold", p.owwThreshold); put("owwReady", WakeControl.owwReady(app))
         put("liveEngine", p.liveEngine); put("noWait", com.tarx.app.assistant.InstantControls.noWait(app)); put("aiFirst", com.tarx.app.assistant.Shortcuts.aiFirst(app)); put("localSpeak", p.localSpeak); put("localOffline", p.localOffline); put("localTranscribe", p.localTranscribe); put("askBeforeSend", p.askBeforeSend); put("autoReadScreen", p.autoReadScreen); put("searchBrowser", p.searchBrowser)
         put("autoPinPay", p.autoPinPay); put("hasSavedPin", p.hasSavedPin); put("userRules", buildJsonArray { p.userRules.forEach { add(it) } })
         put("liveModels", buildJsonArray { LIVE_MODELS.forEach { (id, d) -> addJsonObject { put("id", id); put("desc", d) } } })
@@ -719,8 +711,6 @@ class WebBridge(private val a: MainActivity) {
         "cloudSignIn" -> JsonPrimitive(com.tarx.app.data.CloudSync.signIn(app, q.str("email"), q.str("password")))
         "cloudSignOut" -> JsonPrimitive(com.tarx.app.data.CloudSync.signOut(app))
         "models" -> modelsJson(app.gemini.listModels())
-        "savePico" -> { app.settings.savePicoKey(q.str("key")); prefsJson(app.settings.prefs.first()) }
-        "importPpn" -> { a.ppnLauncher.launch(arrayOf("*/*")); JsonNull }
         "export" -> { a.exportLauncher.launch("tarx-export.json"); JsonNull }
         "import" -> { a.importLauncher.launch(arrayOf("application/json", "text/plain")); JsonNull }
         "clearRuns" -> { app.repo.clearRuns(); JsonNull }
@@ -740,7 +730,6 @@ class WebBridge(private val a: MainActivity) {
             "perfLog" -> com.tarx.app.assistant.Perf.setEnabled(app, v.boolean)
             "screenStream" -> if (v.boolean) a.requestProjection() else com.tarx.app.assistant.ScreenStreamService.stop(app)
             "silenceSec" -> s.setSilence(v.float)
-            "wakeSensitivity" -> s.setSens(v.float)
             "volumeDoubleDown" -> s.setVolDD(v.boolean)
             "volumeUpDown" -> s.setVolUD(v.boolean)
             "confirmRisky" -> s.setConfirm(v.boolean)
@@ -773,9 +762,6 @@ class WebBridge(private val a: MainActivity) {
             "aiFirst" -> com.tarx.app.assistant.Shortcuts.setAiFirst(app, v.boolean)
             "autoSaveTasks" -> s.setAutoSaveTasks(v.boolean)
             "accent" -> { s.setAccent(v.content); app.overlay.applyPrefs(s.prefs.first()) }
-            "wakeEnabled" -> { s.setWake(v.boolean); if (v.boolean) WakeControl.start(a, s.prefs.first().wakeEngine) else WakeControl.stop(a) }
-            "wakeEngine" -> { s.setWakeEngine(v.content); val p = s.prefs.first(); if (p.wakeEnabled) WakeControl.start(a, p.wakeEngine) }
-            "owwThreshold" -> s.setOwwThreshold(v.float)
             "liveEngine" -> s.setLiveEngine(v.content)
             "noWait" -> com.tarx.app.assistant.InstantControls.setNoWait(app, v.boolean)
             "askBeforeSend" -> s.setAskBeforeSend(v.boolean)
@@ -847,10 +833,6 @@ class WebBridge(private val a: MainActivity) {
     }
 
     // ---------- file picker results ----------
-    fun onPpn(u: Uri) { a.lifecycleScope.launch { runCatching {
-        val f = File(a.filesDir, "tarx_wake.ppn"); a.contentResolver.openInputStream(u)!!.use { i -> f.outputStream().use { o -> i.copyTo(o) } }
-        app.settings.setWakeModel(f.absolutePath); emit("toast", JsonPrimitive("Wake word file imported.")); emit("resume", JsonNull)
-    }.onFailure { emit("toast", JsonPrimitive("Import failed: ${it.message}")) } } }
     fun onExport(u: Uri) { a.lifecycleScope.launch { runCatching {
         val t = app.repo.exportJson(); a.contentResolver.openOutputStream(u)!!.use { it.write(t.toByteArray()) }; emit("toast", JsonPrimitive("Exported."))
     }.onFailure { emit("toast", JsonPrimitive("Export failed: ${it.message}")) } } }

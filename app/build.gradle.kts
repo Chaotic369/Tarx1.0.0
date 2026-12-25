@@ -61,8 +61,6 @@ dependencies {
     implementation(libs.coroutines)
     implementation(libs.serialization)
     implementation(libs.okhttp)
-    implementation(libs.porcupine)
-    implementation(libs.tflite)
     implementation(libs.mlkit.text)
     implementation("com.google.mlkit:text-recognition-devanagari:16.0.1")
     implementation(libs.mediapipe.genai)

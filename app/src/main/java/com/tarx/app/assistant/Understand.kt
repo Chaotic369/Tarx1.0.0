@@ -611,7 +611,6 @@ object Understand {
         /** Every meaningful word of the sentence is one of [allowed] (numbers excepted when [nums] is false). */
         fun only(allowed: Set<String>, numbers: Boolean = false): Boolean =
             core.all { it in allowed || (numbers && it.all(Char::isDigit)) }
-        val surfCore: List<String> get() = toks.filter { !it.stop }.map { it.surf }
     }
 
     // =====================================================================================================

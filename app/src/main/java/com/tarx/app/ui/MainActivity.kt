@@ -47,7 +47,6 @@ class MainActivity : ComponentActivity() {
     }
     private fun openAppInfo() = startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:$packageName")))
     val permsLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { bridge.emit("resume", JsonNull) }
-    val ppnLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { u -> if (u != null) bridge.onPpn(u) }
     val exportLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { u -> if (u != null) bridge.onExport(u) }
     private var fileCallback: android.webkit.ValueCallback<Array<android.net.Uri>>? = null
     private val imageLauncher = registerForActivityResult(ActivityResultContracts.GetContent()) { u ->

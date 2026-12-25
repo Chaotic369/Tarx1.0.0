@@ -29,14 +29,13 @@ class Controller(private val ctx: Context, private val repo: Repo, private val s
     private val handler = CoroutineExceptionHandler { _, e ->
         android.util.Log.e("Tarx", "Controller error", e)
         _state.update { it.copy(listening = false, thinking = false, running = false, status = "Idle", error = "Internal error: ${e.javaClass.simpleName}: ${e.message}") }
-        onStatus?.invoke(null); onWakeResume?.invoke()
+        onStatus?.invoke(null)
     }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + handler)
     private val speech = Speech(ctx)
     private val _state = MutableStateFlow(AssistantState())
     val state: StateFlow<AssistantState> = _state
     private var runJob: Job? = null
-    var onWakeResume: (() -> Unit)? = null     // lets WakeWordService re-open the mic afterwards
     var onWakePause: (() -> Unit)? = null
     var onStatus: ((String?) -> Unit)? = null  // floating pill
 
@@ -54,12 +53,12 @@ class Controller(private val ctx: Context, private val repo: Repo, private val s
             speech.start(silence, object : Speech.Cb {
                 override fun onPartial(text: String) = set { it.copy(heard = text) }
                 override fun onLevel(rms: Float) { OrbAudio.voice(rms / 10f); set { it.copy(level = rms) } }
-                override fun onFinal(text: String) { set { it.copy(listening = false, heard = text) }; onWakeResume?.invoke(); handle(text) }
-                override fun onError(msg: String) { set { it.copy(listening = false, error = msg, status = "Idle") }; onStatus?.invoke(null); onWakeResume?.invoke() }
+                override fun onFinal(text: String) { set { it.copy(listening = false, heard = text) }; handle(text) }
+                override fun onError(msg: String) { set { it.copy(listening = false, error = msg, status = "Idle") }; onStatus?.invoke(null) }
             })
         }
     }
-    fun cancelListening() { speech.stop(); set { it.copy(listening = false, status = "Idle") }; onStatus?.invoke(null); onWakeResume?.invoke() }
+    fun cancelListening() { speech.stop(); set { it.copy(listening = false, status = "Idle") }; onStatus?.invoke(null) }
 
     /** Entry point for voice and typed commands. Local first; Gemini only when nothing local matches. */
     fun handle(command: String) {

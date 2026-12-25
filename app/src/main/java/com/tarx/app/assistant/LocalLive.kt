@@ -1,5 +1,7 @@
 package com.tarx.app.assistant
 
+import com.tarx.app.executor.updateLive
+import com.tarx.app.executor.setLiveMode
 import android.accessibilityservice.AccessibilityService
 import android.content.Intent
 import android.media.AudioAttributes
@@ -39,23 +41,23 @@ import kotlin.math.abs
  *    repair; optional Gemini text+tools when Offline-only is OFF and an API key is saved (auto-falls back to model.task).
  *  - Mouth: Google TTS (com.google.android.tts).
  */
-class LocalLive(private val app: TarxApp, private val live: LiveSession) {
+class LocalLive(internal val app: TarxApp, internal val live: LiveSession) {
     companion object {
-        private const val TAG = "TarxLocalLLM"
+        internal const val TAG = "TarxLocalLLM"
         private const val MAX_GEMINI_STEPS = 60
         private const val KEEP_TURNS = 20
         private const val TASK_RESUME_MS = 180_000L
         private const val MAX_FAIL_STREAK = 4
         private const val DEFAULT_MODEL_PATH = "/sdcard/Download/model.task"
-        private const val ERR_LANG_UNSUPPORTED = 12
-        private const val ERR_LANG_UNAVAILABLE = 13
+        internal const val ERR_LANG_UNSUPPORTED = 12
+        internal const val ERR_LANG_UNAVAILABLE = 13
 
-        private val STOP = Regex(
+        internal val STOP = Regex(
             "^(stop|stop talking|cancel|never ?mind|enough|quiet|be quiet|shut up|chup|shant|ruko|band karo)[.!]?$",
             RegexOption.IGNORE_CASE,
         )
         // Exclude 2-word prefix stems (flash/torch/wifi/bluetooth/brightness/volume) so "flash off" never cuts off early.
-        private val SINGLE_WORD_FAST = setOf(
+        internal val SINGLE_WORD_FAST = setOf(
             "battery", "time", "date", "mute", "unmute", "silent", "vibrate",
             "back", "home", "recents", "screenshot", "camera", "calculator",
         )
@@ -76,11 +78,11 @@ class LocalLive(private val app: TarxApp, private val live: LiveSession) {
             "^(?:google|search(?:\\s+google|\\s+the\\s+web)?\\s+(?:for\\s+)?)(.+)$",
             RegexOption.IGNORE_CASE,
         )
-        private val MATH_PCT_RX = Regex(
+        internal val MATH_PCT_RX = Regex(
             "^(?:what\\s+is\\s+|calculate\\s+)?(-?\\d+(?:\\.\\d+)?)\\s*(?:%|percent)\\s+of\\s+(-?\\d+(?:\\.\\d+)?)$",
             RegexOption.IGNORE_CASE,
         )
-        private val MATH_BIN_RX = Regex(
+        internal val MATH_BIN_RX = Regex(
             "^(?:what\\s+is\\s+|calculate\\s+)?(-?\\d+(?:\\.\\d+)?)\\s*(plus|\\+|add|minus|-|times|x|\\*|multiplied\\s+by|into|divided\\s+by|divide\\s+by|/|over)\\s*(-?\\d+(?:\\.\\d+)?)$",
             RegexOption.IGNORE_CASE,
         )
@@ -102,37 +104,37 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
 5. Never repeat a tool call that just failed or gave the same result. Try a different target once, then stop and say what happened."""
     }
 
-    private val mainHandler = Handler(Looper.getMainLooper())
+    internal val mainHandler = Handler(Looper.getMainLooper())
 
-    @Volatile private var active = false
-    @Volatile private var ready = false
-    @Volatile private var wantMic = false
-    @Volatile private var isListening = false
-    @Volatile private var partialHandled = false
-    @Volatile private var isSpeaking = false
-    @Volatile private var turnSeq = 0
+    @Volatile internal var active = false
+    @Volatile internal var ready = false
+    @Volatile internal var wantMic = false
+    @Volatile internal var isListening = false
+    @Volatile internal var partialHandled = false
+    @Volatile internal var isSpeaking = false
+    @Volatile internal var turnSeq = 0
     @Volatile private var sessionToken = 0
 
     // Automatic Soda locale fallback ladder (always direct-mic AMBIENT_ONESHOT):
     // 0 = en-IN offline | 1 = en-US offline | 2 = device default offline | 3 = en-IN online fallback
-    @Volatile private var sttTier = 0
-    @Volatile private var downloadTriggered = false
+    @Volatile internal var sttTier = 0
+    @Volatile internal var downloadTriggered = false
 
-    @Volatile private var currentSpeakingText = ""
-    @Volatile private var lastSpokenText = ""
-    @Volatile private var lastSpokenEndMs = 0L
+    @Volatile internal var currentSpeakingText = ""
+    @Volatile internal var lastSpokenText = ""
+    @Volatile internal var lastSpokenEndMs = 0L
 
     /** Room echo and buffered audio outlast onDone by a moment. */
-    private val echoTailMs = 600L
+    internal val echoTailMs = 600L
 
-    private fun micBlocked(): Boolean =
+    internal fun micBlocked(): Boolean =
         (isSpeaking || System.currentTimeMillis() - lastSpokenEndMs < echoTailMs) && !AudioRoute.headphones(app)
 
     init { MicFx.localSpeaking = { isSpeaking && !AudioRoute.headphones(app) } }   // lets the mic cleaner gate Tarx's own voice
 
-    private var recognizer: SpeechRecognizer? = null
-    private var tts: TextToSpeech? = null
-    @Volatile private var ttsReady = false
+    internal var recognizer: SpeechRecognizer? = null
+    internal var tts: TextToSpeech? = null
+    @Volatile internal var ttsReady = false
 
     @Volatile private var llm: LlmInference? = null
     private var llmKey = ""
@@ -146,11 +148,11 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
     }
     @Volatile private var llmLoading = false
     private var llmInitJob: Job? = null
-    private var turnJob: Job? = null
+    internal var turnJob: Job? = null
     /** A turn is running or Tarx is speaking: the Tarx-first window must not close under it. */
     internal fun isBusy(): Boolean = turnJob?.isActive == true || isSpeaking
 
-    private var speakOn = true
+    internal var speakOn = true
     private var offlineOnly = false
     private var model = ""
     private var system = ""
@@ -280,12 +282,12 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
     // ---------------------------------------------------------------- v181 echo filter + smart phonetic/Hinglish rescue
     private fun pretty(raw: String) = raw.trim().replace(Regex("\\s+"), " ")
 
-    private fun normalizeCmd(s: String): String = s.lowercase(Locale.US)
+    internal fun normalizeCmd(s: String): String = s.lowercase(Locale.US)
         .replace(Regex("[^a-z0-9\\s%+\\-*/.]"), " ")
         .replace(Regex("\\s+"), " ")
         .trim()
 
-    private fun echoNormalize(s: String): String = s.lowercase(Locale.US)
+    internal fun echoNormalize(s: String): String = s.lowercase(Locale.US)
         .replace("p.m.", "pm").replace("a.m.", "am")
         .replace("p. m.", "pm").replace("a. m.", "am")
         .replace(Regex("[^a-z0-9\\s]"), " ")
@@ -336,7 +338,7 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
         return false
     }
 
-    private fun isSelfEcho(heardRaw: String, isFinal: Boolean = false): Boolean {
+    internal fun isSelfEcho(heardRaw: String, isFinal: Boolean = false): Boolean {
         val heard = echoNormalize(heardRaw)
         if (heard.isEmpty()) return false
         val activeSpoken = activeSpokenForEcho(isFinal)
@@ -353,7 +355,7 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
         return matched == heardWords.size || (heardWords.size >= 3 && matched * 10 >= heardWords.size * 6)
     }
 
-    private fun stripEchoPrefix(heardRaw: String, isFinal: Boolean = false): String {
+    internal fun stripEchoPrefix(heardRaw: String, isFinal: Boolean = false): String {
         val activeSpoken = activeSpokenForEcho(isFinal)
         if (activeSpoken.isEmpty()) return heardRaw
         val normSpoken = echoNormalize(activeSpoken)
@@ -367,7 +369,7 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
         return if (idx in 1 until words.size) words.drop(idx).joinToString(" ") else heardRaw
     }
 
-    private fun rescueFastCommand(norm: String): String = norm
+    internal fun rescueFastCommand(norm: String): String = norm
         .replace(Regex("\\b(clash|flush|flesh|plush|splash)\\s+(on|off|of)\\b")) {
             val state = if (it.groupValues[2] == "on") "on" else "off"
             "flash $state"
@@ -394,20 +396,20 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
 
     // ---------------------------------------------------------------- Direct-mic Google Soda (AMBIENT_ONESHOT)
     /** Instant mode: the recogniser is re-armed with no delay of our own, so the gap between phrases is only what Android itself needs. */
-    private val STOP_ALL = Regex("(?:(?:tarx|tars|tarz) )?(?:stop|cancel|ruko|ruk jao|bas)(?: it| all| everything| karo| sab)?")
-    private fun instantOn() = live.instant.on()
-    private val chime by lazy { ChimeMute(app) }
+    internal val STOP_ALL = Regex("(?:(?:tarx|tars|tarz) )?(?:stop|cancel|ruko|ruk jao|bas)(?: it| all| everything| karo| sab)?")
+    internal fun instantOn() = live.instant.on()
+    internal val chime by lazy { ChimeMute(app) }
 
     // ---- one open session with no restarts (Android 13+); falls back to restart-per-phrase when unsupported ----
-    @Volatile private var noContinuous = false
-    @Volatile private var piped = false          // the running session is fed by our own silent mic
-    @Volatile private var pipeProven = false     // it has returned words here, so it works: never fall back again
-    @Volatile private var pipeFails = 0
+    @Volatile internal var noContinuous = false
+    @Volatile internal var piped = false          // the running session is fed by our own silent mic
+    @Volatile internal var pipeProven = false     // it has returned words here, so it works: never fall back again
+    @Volatile internal var pipeFails = 0
 
     // On-device recognition skips the network round trip. If it will not work on this phone, the usual recogniser takes over.
-    private var noOnDevice = false
-    private var onDevice = false
-    private fun makeRecognizer(): SpeechRecognizer {
+    internal var noOnDevice = false
+    internal var onDevice = false
+    internal fun makeRecognizer(): SpeechRecognizer {
         if (Build.VERSION.SDK_INT >= 31 && !noOnDevice && sttTier < 3 && SpeechRecognizer.isOnDeviceRecognitionAvailable(app)) {
             onDevice = true
             return SpeechRecognizer.createOnDeviceSpeechRecognizer(app)
@@ -415,13 +417,13 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
         onDevice = false
         return Recognizers.create(app)
     }
-    private var segment = false
-    private val continuous: ContinuousMic? by lazy {
+    internal var segment = false
+    internal val continuous: ContinuousMic? by lazy {
         if (Build.VERSION.SDK_INT < 33) null
         else ContinuousMic({ micBlocked() }, { app.overlay.pushLiveLevel(it) }, { musicPlaying() }) { mainHandler.post { if (!pipeProven) dropContinuous() } }
     }
     private fun musicPlaying() = (app.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager).isMusicActive
-    private fun closeContinuous() { if (Build.VERSION.SDK_INT >= 33) continuous?.stop() }
+    internal fun closeContinuous() { if (Build.VERSION.SDK_INT >= 33) continuous?.stop() }
     private fun dropContinuous() {
         Log.w(TAG, "Continuous session not supported here; restarting per phrase")
         noContinuous = true; piped = false; closeContinuous()
@@ -432,7 +434,7 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
         scheduleListen(0L)
     }
 
-    private fun scheduleListen(delayMs: Long) {
+    internal fun scheduleListen(delayMs: Long) {
         mainHandler.postDelayed({
             if (active && ready && wantMic && !isListening) {
                 partialHandled = false
@@ -441,29 +443,7 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
         }, if (instantOn()) 0L else delayMs)
     }
 
-    private fun buildSttIntent(tier: Int): Intent {
-        val (lang, preferOffline) = when (tier) {
-            0 -> "en-IN" to true
-            1 -> "en-US" to true
-            2 -> Locale.getDefault().toLanguageTag().ifBlank { "en-US" } to true
-            else -> "en-IN" to false
-        }
-        // Base request: one phrase from the mic. On Android 13+ ContinuousMic turns it into one open session.
-        return Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, lang)
-            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
-            if (preferOffline) putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-            run {   // end of speech as soon as the recogniser allows (many ignore it, none is slowed down by it)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 150L)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 150L)
-            }
-        }
-    }
-
-    private val sttWatchdog = Runnable {
+    internal val sttWatchdog = Runnable {
         if (!active || !ready || !wantMic) return@Runnable
         Log.w(TAG, "STT watchdog resetting hung recognizer (isListening=$isListening)")
         closeContinuous()
@@ -486,949 +466,15 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
     }
 
     // ---------------------------------------------------------------- cloud ear (instant mode, Gemini transcribe)
-    private var cloudEar: CloudEar? = null
+    internal var cloudEar: CloudEar? = null
 
-    private fun startEar(): Boolean {
-        val p0 = app.latestPrefs
-        if (p0.liveEngine == "cloud" && p0.instantModel == "transcribe") {
-            val c = cloudEar ?: CloudEar(live.scope, { app.settings.geminiKey() },
-                { t -> WordTimer.heard(t); mainHandler.post { earPartial(t) } }, { t -> WordTimer.segmentEnd(); mainHandler.post { earEnd(t) } },
-                { mainHandler.post { app.overlay.updateLive("Transcribe model could not start.") } },
-                { micBlocked() }).also { cloudEar = it }
-            WordTimer.sink = { line -> mainHandler.post { live.addEntry("info", line) } }
-            c.start()
-            return true
-        }
-        return false   // the on-device streaming ear was removed: fall back to Android's recogniser
-    }
-
-    private fun earClean(text: String): String? {
+    internal fun earClean(text: String): String? {
         if (text.isBlank() || micBlocked() || isSelfEcho(text, false)) return null
         return rescueFastCommand(normalizeCmd(stripEchoPrefix(text, false))).ifEmpty { null }
     }
 
-    private fun earPartial(text: String) {
-        if (!active || !ready || !wantMic || live.standby) return
-        val cleaned = earClean(text) ?: return
-        com.tarx.app.executor.SystemControl.torchHeard(app, "local", text)
-        val inBlackout = com.tarx.app.executor.BlackoutOverlay.black
-        val isStop = STOP.matches(cleaned)
-        val gatePassed = inBlackout || !app.latestPrefs.tarxFirst || TarxGate.strip(cleaned) != null || live.windowOpen()
-        if (isSpeaking && (isStop || TarxGate.strip(cleaned) != null)) {
-            mainHandler.removeCallbacks(ttsWatchdog)
-            lastSpokenText = currentSpeakingText; lastSpokenEndMs = System.currentTimeMillis()
-            runCatching { tts?.stop() }
-            isSpeaking = false; currentSpeakingText = ""
-        }
-        if (isStop) {
-            cancelTurn(); live.instant.engine.reset()
-            live.speechReplace("you", cleaned); app.overlay.updateLive("Stopped."); app.overlay.setLiveMode(OverlayManager.ORB_LISTENING)
-            return
-        }
-        if (turnJob?.isActive != true) live.speechReplace("you", cleaned)
-        if (!gatePassed) return
-        val effective = if (app.latestPrefs.tarxFirst && !inBlackout) { TarxGate.strip(cleaned)?.ifBlank { return } ?: cleaned } else { TarxGate.strip(cleaned)?.ifBlank { cleaned } ?: cleaned }
-        live.instant.partial(effective)
-    }
-
-    private fun earEnd(text: String) {
-        if (!active || !ready) return
-        val cleaned = earClean(text) ?: run { TorchReflex.end("local"); live.instant.engine.reset(); return }
-        if (STOP_ALL.matches(cleaned.lowercase().trim().trimEnd('.', '!'))) RunQueue.clear()
-        if (!live.standby) com.tarx.app.executor.SystemControl.torchHeard(app, "local", text)
-        TorchReflex.end("local")
-        if (live.standby && Standby.wakeRest(cleaned) == null && Standby.command(cleaned) != Standby.Cmd.END) { live.instant.engine.reset(); return }
-        val inBlackout = com.tarx.app.executor.BlackoutOverlay.black
-        val gatePassed = inBlackout || !app.latestPrefs.tarxFirst || TarxGate.strip(cleaned) != null || live.windowOpen()
-        val r = if (gatePassed) live.instant.engine.end(TarxGate.strip(cleaned)?.takeIf { it.isNotBlank() } ?: cleaned) else { live.instant.engine.reset(); Ended(0, "") }
-        val toHandle = if (r.fired == 0) cleaned else r.rest
-        live.speechReplace("you", cleaned); live.flushSpeech()
-        if (toHandle.isBlank()) { app.overlay.setLiveMode(OverlayManager.ORB_LISTENING); return }
-        val mySeq = ++turnSeq
-        turnJob?.cancel()
-        turnJob = live.scope.launch {
-            try { handleVoiceUtterance(toHandle, mySeq, typed = false) }
-            catch (e: CancellationException) { throw e }
-            catch (t: Throwable) { Log.e(TAG, "handleVoiceUtterance failed (ear): ${t.message}", t) }
-        }
-    }
-
-    private fun startListening() {
-        if (isListening || !active || !ready || !wantMic) return
-        if (micBlocked() && cloudEar == null) return   // onDone / the watchdog re-open it
-        if (instantOn() && startEar()) { isListening = true; live.micOn.value = true; app.overlay.setLiveMode(OverlayManager.ORB_LISTENING); return }
-        isListening = true
-        mainHandler.post {
-            if (!active || !ready || !wantMic || micBlocked()) {
-                isListening = false
-                return@post
-            }
-            if (recognizer == null) {
-                recognizer = makeRecognizer().apply {
-                    setRecognitionListener(object : RecognitionListener {
-                        override fun onReadyForSpeech(params: Bundle?) {
-                            SongPlay.warm(app)
-                            mainHandler.removeCallbacks(sttWatchdog)
-                            live.micOn.value = true
-                            if (!isSpeaking) {
-                                app.overlay.setLiveMode(OverlayManager.ORB_LISTENING)
-                            }
-                        }
-
-                        override fun onBeginningOfSpeech() {
-                            mainHandler.removeCallbacks(sttWatchdog)
-                        }
-
-                        override fun onRmsChanged(rmsdB: Float) {
-                            val lvl = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f)
-                            app.overlay.pushLiveLevel(lvl)
-                        }
-
-                        override fun onBufferReceived(buffer: ByteArray?) {}
-
-                        override fun onEndOfSpeech() {
-                            if (piped) { if (instantOn()) live.instant.engine.flush(); return }
-                            chime.hush()
-                            if (instantOn()) live.instant.engine.flush()   // open steps (a search whose words ended) run now, not after the final result
-                            live.micOn.value = false
-                            mainHandler.removeCallbacks(sttWatchdog)
-                            mainHandler.postDelayed(sttWatchdog, 6000L)
-                        }
-
-                        override fun onError(error: Int) {
-                            TorchReflex.end("local")
-                            val wasPiped = piped
-                            piped = false
-                            closeContinuous()
-                            // anything but "nothing was said" means this recogniser will not take our audio
-                            if (wasPiped && !pipeProven && error != SpeechRecognizer.ERROR_NO_MATCH && error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT &&
-                                error != SpeechRecognizer.ERROR_RECOGNIZER_BUSY && ++pipeFails >= 3) {
-                                noContinuous = true; pipeFails = 0
-                                mainHandler.postDelayed({ noContinuous = false }, 60_000L)
-                            }
-                            if (!wasPiped) chime.hush()
-                            if (instantOn()) { live.instant.finalText(""); live.instant.engine.end() }
-                            mainHandler.removeCallbacks(sttWatchdog)
-                            isListening = false
-                            live.micOn.value = false
-
-                            val noLanguage = error == ERR_LANG_UNSUPPORTED || error == ERR_LANG_UNAVAILABLE
-                            val ordinary = error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT ||
-                                error == SpeechRecognizer.ERROR_CLIENT || error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY ||
-                                error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS
-                            if (onDevice && !ordinary && (!wasPiped || noLanguage)) {
-                                noOnDevice = true
-                                runCatching { recognizer?.destroy() }
-                                recognizer = null
-                                if (active && wantMic) scheduleListen(0L)
-                                return
-                            }
-
-                            if (noLanguage && sttTier < 3) {
-                                if (!downloadTriggered && Build.VERSION.SDK_INT >= 33) {
-                                    downloadTriggered = true
-                                    runCatching {
-                                        val dl = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                                            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN")
-                                        }
-                                        recognizer?.triggerModelDownload(dl)
-                                        Log.i(TAG, "Triggered background Soda en-IN pack download")
-                                    }
-                                }
-                                sttTier++
-                                Log.w(TAG, "SpeechRecognizer error=$error -> falling back to sttTier=$sttTier")
-                                runCatching { recognizer?.destroy() }
-                                recognizer = null
-                                if (active && wantMic) scheduleListen(80L)
-                                return
-                            }
-
-                            if (error == SpeechRecognizer.ERROR_CLIENT || error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY || error == SpeechRecognizer.ERROR_AUDIO) {
-                                runCatching { recognizer?.destroy() }
-                                recognizer = null
-                            }
-                            if (partialHandled) return
-                            Log.w(TAG, "SpeechRecognizer error=$error (tier=$sttTier)")
-                            val delayMs = if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) 0L else 250L
-                            if (active && wantMic) scheduleListen(delayMs)
-                        }
-
-                        /** One finished phrase of the open session: handled like a result, but the mic stays on. */
-                        override fun onSegmentResults(segmentResults: Bundle) {
-                            if (Build.VERSION.SDK_INT >= 33) continuous?.heard()
-                            pipeProven = true; pipeFails = 0
-                            segment = true
-                            try { onResults(segmentResults) } finally { segment = false; partialHandled = false }
-                        }
-
-                        override fun onEndOfSegmentedSession() {
-                            closeContinuous()
-                            mainHandler.removeCallbacks(sttWatchdog)
-                            isListening = false
-                            live.micOn.value = false
-                            if (active && wantMic) scheduleListen(0L)
-                        }
-
-                        override fun onResults(results: Bundle?) {
-                            val heardNow = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
-                            if (active && ready && !live.standby && !micBlocked() && !isSelfEcho(heardNow, isFinal = true))
-                                com.tarx.app.executor.SystemControl.torchHeard(app, "local", heardNow)
-                            TorchReflex.end("local")
-                            mainHandler.removeCallbacks(sttWatchdog)
-                            if (!segment) {
-                                closeContinuous()
-                                isListening = false
-                                live.micOn.value = false
-                            }
-                            if (partialHandled) return
-                            val alts = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                                .orEmpty().map { it.trim() }.filter { it.isNotEmpty() }
-                            val text = bestAlt(alts)
-                            val rawNorm = normalizeCmd(text)
-                            if (text.isEmpty() || micBlocked() || isSelfEcho(text, isFinal = true)) {
-                                if (text.isNotEmpty()) Log.i(TAG, com.tarx.app.data.Redact.text("Echo ignored (final): '$text'"))
-                                if (active && wantMic) scheduleListen(40L)
-                                return
-                            }
-                            val stripped = rescueFastCommand(normalizeCmd(stripEchoPrefix(text, isFinal = true)))
-                            if (stripped.isEmpty() || echoNormalize(stripped).matches(Regex("^[0-9\\s]+(?:am|pm)?$"))) {
-                                Log.i(TAG, com.tarx.app.data.Redact.text("Noise ignored (final): '$text'"))
-                                if (active && wantMic) scheduleListen(40L)
-                                return
-                            }
-                            if (live.standby && Standby.wakeRest(stripped) == null && Standby.command(stripped) != Standby.Cmd.END) {
-                                live.instant.engine.reset()
-                                if (active && wantMic) scheduleListen(40L)
-                                return
-                            }
-                            Log.i(TAG, com.tarx.app.data.Redact.text(if (stripped != rawNorm) "STT heard: $stripped (from '$text')" else "STT heard: $text"))
-                            // Instant mode: whatever the stream already ran is done; only the words it did not take go on to the normal path.
-                            val toHandle = if (instantOn()) {
-                                live.instant.finalText(stripped)
-                                val r = live.instant.engine.end(stripped)
-                                if (r.fired == 0) stripped else r.rest
-                            } else stripped
-                            if (toHandle.isBlank()) {
-                                live.speechReplace("you", stripped); live.flushSpeech()
-                                app.overlay.setLiveMode(OverlayManager.ORB_LISTENING)
-                                if (active && wantMic) scheduleListen(0L)
-                                return
-                            }
-                            val mySeq = ++turnSeq
-                            turnJob?.cancel()
-                            if (instantOn() && active && wantMic) scheduleListen(0L)   // keep hearing while the command runs
-                            turnJob = live.scope.launch {
-                                try {
-                                    live.speechReplace("you", stripped)
-                                    live.flushSpeech()
-                                    handleVoiceUtterance(toHandle, mySeq, typed = false)
-                                } catch (e: CancellationException) {
-                                    throw e
-                                } catch (t: Throwable) {
-                                    Log.e(TAG, "handleVoiceUtterance failed (final): ${t.message}", t)
-                                    app.overlay.updateLive("ERR: ${t.message?.take(80) ?: t.javaClass.simpleName}")
-                                    app.overlay.setLiveMode(OverlayManager.ORB_LISTENING)
-                                } finally {
-                                    if (active && wantMic && !isListening && mySeq == turnSeq) scheduleListen(30L)
-                                }
-                            }
-                        }
-
-                        override fun onPartialResults(partialResults: Bundle?) {
-                            if (!active || !ready || partialHandled || live.standby) return
-                            val text = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                                ?.firstOrNull()?.trim().orEmpty()
-                            if (text.isEmpty()) return
-                            if (Build.VERSION.SDK_INT >= 33) continuous?.heard()
-                            if (piped) { pipeProven = true; pipeFails = 0 }
-
-                            if (micBlocked() || isSelfEcho(text, isFinal = false)) return
-                            com.tarx.app.executor.SystemControl.torchHeard(app, "local", text)
-
-                            val cleaned = rescueFastCommand(normalizeCmd(stripEchoPrefix(text, isFinal = false)))
-                            if (cleaned.isEmpty()) return
-
-                            if (!isSpeaking && (!app.latestPrefs.tarxFirst || TarxGate.strip(cleaned) != null)) {
-                                SongPlay.prefetch(app, TarxGate.strip(cleaned) ?: cleaned)
-                            }
-
-                            val inBlackout = com.tarx.app.executor.BlackoutOverlay.black
-                            val isStop = STOP.matches(cleaned)
-                            val gatePassed = inBlackout || !app.latestPrefs.tarxFirst ||
-                                TarxGate.strip(cleaned) != null ||
-                                live.windowOpen()
-
-                            if (isSpeaking && (isStop || TarxGate.strip(cleaned) != null)) {
-                                Log.i(TAG, com.tarx.app.data.Redact.text("Barge-in cut: '$cleaned'"))
-                                live.addEntry("info", com.tarx.app.data.Redact.text("Speech cut by: '$cleaned'"))   // so a reply that stops mid-sentence shows what cut it
-                                mainHandler.removeCallbacks(ttsWatchdog)
-                                lastSpokenText = currentSpeakingText
-                                lastSpokenEndMs = System.currentTimeMillis()
-                                runCatching { tts?.stop() }
-                                isSpeaking = false
-                                currentSpeakingText = ""
-                            }
-
-                            if (isStop) {
-                                partialHandled = true
-                                turnSeq++
-                                turnJob?.cancel()
-                                live.speechReplace("you", cleaned)
-                                app.overlay.updateLive("Stopped.")
-                                app.overlay.setLiveMode(OverlayManager.ORB_LISTENING)
-                                closeContinuous()
-                                runCatching { recognizer?.cancel() }
-                                isListening = false
-                                scheduleListen(0L)
-                                return
-                            }
-
-                            if (turnJob?.isActive != true) {
-                                live.speechReplace("you", cleaned)
-                            }
-
-                            if (!gatePassed) return
-
-                            val effective = if (app.latestPrefs.tarxFirst && !inBlackout) {
-                                TarxGate.strip(cleaned)?.ifBlank { return } ?: cleaned
-                            } else {
-                                TarxGate.strip(cleaned)?.ifBlank { cleaned } ?: cleaned
-                            }
-
-                            // Instant mode: the stream runs every command the moment it is complete and the recogniser keeps listening.
-                            if (instantOn()) { live.instant.partial(effective); return }
-
-                            if (effective.endsWith(" and") || effective.endsWith(" then") || effective.contains(" and ") || effective.contains(" then ")) {
-                                return
-                            }
-
-                            if (isPartialFastHit(effective)) {
-                                partialHandled = true
-                                val mySeq = ++turnSeq
-                                turnJob?.cancel()
-                                Log.i(TAG, com.tarx.app.data.Redact.text("Partial fast-path hit: $effective"))
-                                runCatching { recognizer?.cancel() }
-                                isListening = false
-                                turnJob = live.scope.launch {
-                                    try {
-                                        live.speechReplace("you", effective)
-                                        live.flushSpeech()
-                                        handleVoiceUtterance(effective, mySeq, typed = false)
-                                    } catch (e: CancellationException) {
-                                        throw e
-                                    } catch (t: Throwable) {
-                                        Log.e(TAG, "handleVoiceUtterance failed (partial): ${t.message}", t)
-                                        app.overlay.updateLive("ERR: ${t.message?.take(80) ?: t.javaClass.simpleName}")
-                                        app.overlay.setLiveMode(OverlayManager.ORB_LISTENING)
-                                    } finally {
-                                        if (active && wantMic && !isListening && mySeq == turnSeq) scheduleListen(30L)
-                                    }
-                                }
-                            }
-                        }
-
-                        override fun onEvent(eventType: Int, params: Bundle?) {}
-                    })
-                }
-            }
-            val intent = buildSttIntent(sttTier)
-            piped = Build.VERSION.SDK_INT >= 33 && !noContinuous && continuous?.attach(intent) == true
-            partialHandled = false
-            mainHandler.removeCallbacks(sttWatchdog)
-            mainHandler.postDelayed(sttWatchdog, 5500L)
-            Log.i(TAG, "STT listening (tier=$sttTier)...")
-            if (!piped) chime.hush()
-            runCatching { recognizer?.startListening(intent) }.onFailure {
-                mainHandler.removeCallbacks(sttWatchdog)
-                isListening = false
-                Log.w(TAG, "startListening failed: ${it.message}")
-                scheduleListen(200L)
-            }
-        }
-    }
-    private fun bestAlt(alts: List<String>): String {
-        if (alts.size < 2) return alts.firstOrNull().orEmpty()
-        val m = app.repo.matcherNow()
-        val known = app.repo.appsNow()
-        val acts = app.repo.actionsNow()
-        fun isKnown(s: String): Boolean {
-            val c = rescueFastCommand(normalizeCmd(s))
-            if (c.isBlank()) return false
-            return runCatching {
-                InstantControls.find(app, c, known, actions = acts) != null ||
-                    (m != null && m.match(c) !is LocalIntent.None)
-            }.getOrDefault(false)
-        }
-        return alts.firstOrNull { isKnown(it) } ?: alts.first()
-    }
-
-    private fun isFastClose(norm: String): Boolean =
+    internal fun isFastClose(norm: String): Boolean =
         norm.contains("off karo") || norm.contains("band karo") || norm.startsWith("close ")
-
-    private fun isPartialFastHit(cleaned: String): Boolean {
-        if (isFastClose(cleaned)) return true
-        val apps = app.repo.appsNow()
-        val acts = app.repo.actionsNow()
-        val ins = runCatching { InstantControls.find(app, cleaned, apps, actions = acts) }.getOrNull()
-        if (ins != null && ins.waitMs == 0L) {
-            return when (ins) {
-                is InstantControls.Hit.Open -> true
-                is InstantControls.Hit.Action -> !ins.action.risky
-                is InstantControls.Hit.Ctl -> {
-                    val words = cleaned.split(' ').size
-                    (words >= 2 || cleaned in SINGLE_WORD_FAST) &&
-                        LocalControls.earlyDelayMs(cleaned, ins.control) != null
-                }
-            }
-        }
-        val m = app.repo.matcherNow()?.match(cleaned)
-        if (m is LocalIntent.Control) {
-            val words = cleaned.split(' ').size
-            return (words >= 2 || cleaned in SINGLE_WORD_FAST) &&
-                LocalControls.earlyDelayMs(cleaned, m) != null
-        }
-        return false
-    }
-
-    // ---------------------------------------------------------------- Instant Live mode switching & Tarx settings
-    private suspend fun tryTimerOrBlackoutCommand(norm: String): Boolean {
-        suspend fun runTimer(op: String, sec: Long = 0L, lbl: String = ""): Boolean {
-            val (_, note) = live.runLocalTool("tarx_timer", buildJsonObject {
-                put("op", op)
-                if (sec > 0L) put("seconds", sec.toString())
-                if (lbl.isNotBlank()) put("label", lbl)
-            })
-            val clean = note.replace(Regex("^(VERIFIED|UNCONFIRMED|FAILED|ALREADY):\\s*"), "")
-            Log.i(TAG, "Fast-path tarx_timer($op, sec=$sec, lbl='$lbl'): $clean")
-            say(clean)
-            return true
-        }
-
-        // 1. Blackout / Black mode OFF
-        if (Regex("\\b(exit|close|stop|leave|turn off|disable|end|quit)\\b.*\\b(black\\s*out|black\\s*mode)\\b").containsMatchIn(norm) ||
-            Regex("\\b(black\\s*out|black\\s*mode)\\s+(off|stop|close|band)\\b").containsMatchIn(norm) || (com.tarx.app.executor.BlackoutOverlay.black && Regex("\\b(normal\\s+mode|exit\\s+black|back\\s+to\\s+normal)\\b").containsMatchIn(norm))) {
-            return runTimer("blackout_off")
-        }
-
-        // 1b. Blackout theme toggle (white / black)
-        val inBlk = com.tarx.app.executor.BlackoutOverlay.black
-        val wholeTheme = Regex("\\btheme\\b").containsMatchIn(norm) && !Regex("\\bblack\\s*(out|mode)\\b").containsMatchIn(norm)   // "change theme to white" is overlay + blackout + app, even while blackout is on
-        if (!wholeTheme && (Regex("\\b(black\\s*out|black\\s*mode)\\b").containsMatchIn(norm) || inBlk)) {
-            if (Regex("\\b(white|light)\\b").containsMatchIn(norm) && Regex("\\b(black\\s*out|make|set|switch|change|turn|theme|mode|screen)\\b").containsMatchIn(norm)) {
-                return runTimer("blackout_white")
-            }
-            if (Regex("\\b(dark|black)\\b").containsMatchIn(norm) && Regex("\\b(make|set|switch|change|turn)\\b").containsMatchIn(norm) &&
-                (Regex("\\b(black\\s*out|theme|screen)\\b").containsMatchIn(norm) || inBlk)) {
-                return runTimer("blackout_black")
-            }
-        }
-
-        // 2. Blackout / overlay item controls: solo timer, keep-only, hide/show everything, and per-module/sub-element toggles
-        fun extractBlackoutModules(src: String): LinkedHashSet<String> {
-            val out = LinkedHashSet<String>()
-            var rem = " $src "
-            fun take(rx: Regex, vararg keys: String) {
-                if (rx.containsMatchIn(rem)) {
-                    keys.forEach { out.add(it) }
-                    rem = rx.replace(rem, " ")
-                }
-            }
-            // Specific task header sub-parts first so they don't collapse into whole 'notes' or 'hud'
-            take(Regex("\\b(?:both\\s+)?(?:the\\s+)?(?:(?:tasks?|to\\s*dos?|notes?|checklist)\\s+)?(?:list\\s+)?(?:name|title|heading|header)\\s*(?:and|&|\\+)\\s*(?:the\\s+)?(?:(?:tasks?|to\\s*dos?|notes?)\\s+)?(?:list\\s+)?date\\b"), "task_title", "task_date")
-            take(Regex("\\b(?:both\\s+)?(?:the\\s+)?(?:(?:tasks?|to\\s*dos?|notes?|checklist)\\s+)?(?:list\\s+)?date\\s*(?:and|&|\\+)\\s*(?:the\\s+)?(?:(?:tasks?|to\\s*dos?|notes?)\\s+)?(?:list\\s+)?(?:name|title|heading|header)\\b"), "task_title", "task_date")
-            take(Regex("\\b(?:the\\s+)?(?:tasks?|to\\s*dos?|notes?|checklist)\\s+(?:list\\s+)?(?:header|top)\\b"), "task_title", "task_date")
-            take(Regex("\\b(?:the\\s+)?(?:(?:tasks?|to\\s*dos?|notes?|checklist)\\s+(?:list\\s+)?(?:name|title|heading)|list\\s+(?:name|title)|my\\s+everyday(?:\\s+(?:title|name|heading))?)\\b"), "task_title")
-            take(Regex("\\b(?:the\\s+)?(?:tasks?|to\\s*dos?|notes?|checklist)\\s+(?:list\\s+)?date\\b"), "task_date")
-            // Individual device-info tiles before whole stats card
-            take(Regex("\\b(?:screen\\s*time|screentime)(?:\\s+(?:tile|card|info|stat|stats))?\\b"), "screentime")
-            take(Regex("\\b(?:battery)(?:\\s+(?:tile|card|info|stat|stats|bar|level))?\\b"), "battery")
-            take(Regex("\\b(?:storage)(?:\\s+(?:tile|card|info|stat|stats|bar))?\\b"), "storage")
-            take(Regex("\\b(?:ram|memory)(?:\\s+(?:tile|card|info|stat|stats|bar))?\\b"), "ram")
-            // Whole cards & top-level modules
-            take(Regex("\\b(?:(?:device|system|phone|hardware)\\s+(?:info(?:rmation)?|stats?|status|card|view|module|model)|stats?\\s+(?:card|view|module|model)|info\\s+(?:card|view)|stats?)\\b"), "stats")
-            take(Regex("\\b(?:(?:tasks?|to\\s*dos?|notes?|checklist)\\s+(?:view|card|list|panel|widget|module|model|section|box)|notes?|to\\s*dos?|tasks?|checklist)\\b"), "notes")
-            take(Regex("\\b(?:(?:music|media|song)\\s+(?:card|player|bar|view|widget|module|model|panel)|now\\s+playing|music|media|player|song)\\b"), "music")
-            take(Regex("\\b(?:(?:ai|tarx|tars|particle)\\s+)?orb(?:\\s+(?:overlay|view|widget|module|model))?\\b"), "orb")
-            take(Regex("\\b(?:captions?|transcript(?:ion)?s?|subtitles?)(?:\\s+(?:view|box|module|model))?\\b"), "caption")
-            take(Regex("\\b(?:timer|countdown|stopwatch)(?:\\s+(?:view|card|widget|overlay|module|model))?\\b"), "timer")
-            take(Regex("\\b(?:clock|hud|top\\s+clock|time\\s+display)\\b"), "hud")
-            take(Regex("\\b(?:date)\\b"), "task_date")
-            return out
-        }
-
-        if (Regex("\\b(solo\\s+(?:the\\s+)?timer|timer\\s+solo|only\\s+show\\s+(?:the\\s+)?timer|show\\s+only\\s+(?:the\\s+)?timer|timer\\s+only|focus\\s+(?:on\\s+)?(?:the\\s+)?timer)\\b").containsMatchIn(norm) ||
-            (inBlk && Regex("\\b(hide|remove|fade\\s+out)\\s+(?:everything|all)\\s+else\\b").containsMatchIn(norm))) {
-            return runTimer("solo_timer")
-        }
-
-        val blkContext = inBlk || norm.contains("blackout") || norm.contains("black mode")
-        if (blkContext) {
-            // "remove everything except X", "hide all except X and Y"
-            val exceptMatch = Regex("\\b(?:hide|remove|clear)\\s+(?:everything|all(?:\\s+(?:items|cards|modules|models|widgets))?)\\s+(?:except|but|other\\s+than)\\s+(.+)$").find(norm)
-            if (exceptMatch != null) {
-                val keepMods = extractBlackoutModules(exceptMatch.groupValues[1])
-                if (keepMods.isNotEmpty()) return runTimer("keep_only", lbl = keepMods.joinToString(","))
-            }
-            // "keep only X and Y", "show only X", "keep X"
-            if (Regex("\\b(keep\\s+only|only\\s+keep|show\\s+only|only\\s+show|keep\\s+just|just\\s+keep|just\\s+show)\\b|^keep\\s+").containsMatchIn(norm)) {
-                val keepMods = extractBlackoutModules(norm)
-                if (keepMods.isNotEmpty()) return runTimer("keep_only", lbl = keepMods.joinToString(","))
-            }
-            // "remove all", "hide everything", "blank screen"
-            if (Regex("\\b(hide|remove|clear)\\s+(?:everything|all(?:\\s+(?:items|cards|modules|models|widgets|views))?|the\\s+screen)\\b|\\bblank\\s+screen\\b").containsMatchIn(norm)) {
-                return runTimer("hide_all")
-            }
-            // "show all", "restore everything", "bring everything back"
-            if (Regex("\\b(show\\s+(?:everything|all(?:\\s+(?:items|cards|modules|models|widgets|views))?)|unsolo|exit\\s+solo|bring\\s+(?:everything|all)\\s+back|restore\\s+(?:everything|all|screen)|reset\\s+black\\s*out)\\b").containsMatchIn(norm)) {
-                return runTimer("show_all")
-            }
-            val isSpecificTodoDelete = Regex("\\bremove\\s+(?:the\\s+)?(?:task|to\\s*do|note)\\s+(?!view\\b|card\\b|list\\b|title\\b|name\\b|date\\b|header\\b|panel\\b|widget\\b|box\\b|module\\b|model\\b|from\\b|in\\b|on\\b|and\\b|black\\s*out\\b)[a-z0-9]+").containsMatchIn(norm)
-            val wantsHide = !isSpecificTodoDelete && Regex("\\b(hide|remove|dismiss|clear|turn\\s+off|disable|drop)\\b").containsMatchIn(norm)
-            val wantsShow = Regex("\\b(show|display|bring\\s+back|restore|turn\\s+on|enable|add\\s+back|unhide)\\b").containsMatchIn(norm)
-            if (wantsHide || wantsShow) {
-                val mods = extractBlackoutModules(norm)
-                if (mods.isNotEmpty()) {
-                    return runTimer(if (wantsHide) "hide_items" else "show_items", lbl = mods.joinToString(","))
-                }
-            }
-        }
-        if (Regex("\\b(show|switch\\s+to|open|display|bring\\s+back)\\s+(?:the\\s+)?(?:ai\\s+|tarx\\s+|tars\\s+|particle\\s+)?orb(?:\\s+overlay)?\\b").containsMatchIn(norm)) {
-            return runTimer("show_orb")
-        }
-        if (Regex("\\b(hide|remove|dismiss|clear)\\s+(?:the\\s+)?(?:ai\\s+|tarx\\s+|tars\\s+|particle\\s+)?orb(?:\\s+overlay)?\\b").containsMatchIn(norm)) {
-            return runTimer("hide_orb")
-        }
-        if (Regex("\\b(show|switch\\s+to|back\\s+to|display|bring\\s+back)\\s+(?:the\\s+)?(?:timer|countdown|stopwatch)(?:\\s+overlay)?\\b").containsMatchIn(norm)) {
-            return runTimer("show_timer")
-        }
-
-        // 2c. Blackout / Black mode ON
-        if (Regex("\\b(black\\s*out|black\\s*mode)\\b").containsMatchIn(norm) &&
-            !Regex("\\b(darkness|dim|opacity|glow)\\b").containsMatchIn(norm)) {
-            return runTimer("blackout")
-        }
-
-        // 2d. Add or subtract time on the running timer: "add 30 seconds", "30 more seconds", "make it a minute longer", "take off 10 seconds"
-        val durSec = TimerWords.durationSec(norm)
-        if (durSec > 0L) {
-            val activeTimer = com.tarx.app.executor.BlackoutOverlay.hasTimer
-            TimerWords.adjust(norm, activeTimer)?.let { (op, sec) -> return runTimer(op, sec = sec) }
-        }
-
-        // 3. Stop / Cancel / Pause / Resume / Restart timer or stopwatch
-        if (Regex("\\b(stop|cancel|close|end|dismiss|delete|clear|remove)\\b.*\\b(timer|countdown|stopwatch)\\b").containsMatchIn(norm)) {
-            return runTimer("cancel")
-        }
-        if (Regex("\\b(pause)\\b.*\\b(timer|countdown|stopwatch)\\b").containsMatchIn(norm)) {
-            return runTimer("pause")
-        }
-        if (Regex("\\b(resume|continue|unpause)\\b.*\\b(timer|countdown|stopwatch)\\b").containsMatchIn(norm)) {
-            return runTimer("resume")
-        }
-        if (Regex("\\b(restart|reset)\\b.*\\b(timer|countdown|stopwatch)\\b").containsMatchIn(norm)) {
-            return runTimer("restart")
-        }
-
-        // 4. Label timer
-        Regex("\\b(?:label|rename|name)\\s+(?:the\\s+)?(?:timer|stopwatch|countdown)\\s+(?:as\\s+|to\\s+)?(.+)$").find(norm)?.let { m ->
-            return runTimer("label", lbl = m.groupValues[1].trim())
-        }
-
-        // 5. Stopwatch
-        if (Regex("\\bstopwatch\\b").containsMatchIn(norm) && !Regex("\\b(stop|cancel|pause|resume|restart)\\b").containsMatchIn(norm)) {
-            val lbl = Regex("\\b(?:for|called|named|labeled)\\s+(.+)$").find(norm)?.groupValues?.get(1)?.trim().orEmpty()
-            return runTimer("stopwatch", lbl = lbl)
-        }
-
-        // 6. Countdown / Timer with duration (hours / minutes / seconds)
-        if (Regex("\\b(timer|countdown)\\b").containsMatchIn(norm)) {
-            if (durSec > 0L) {
-                val lbl = Regex("\\b(?:called|named|labeled)\\s+(.+)$").find(norm)?.groupValues?.get(1)?.trim().orEmpty()
-                return runTimer("timer", sec = durSec, lbl = lbl)
-            }
-        }
-        return false
-    }
-
-    private suspend fun tryTodoCommand(norm: String, rawText: String): Boolean {
-        HomeCards.parse(norm)?.let { (key, on) ->
-            say(live.handleTarxSetting("set", key, on.toString()))
-            return true
-        }
-        suspend fun runTodo(op: String, title: String = "", list: String = "", time: String = "", target: String = "", day: String = ""): Boolean {
-            val (_, note) = live.runLocalTool("tarx_todo", buildJsonObject {
-                put("op", op)
-                if (title.isNotBlank()) put("title", title)
-                if (list.isNotBlank()) put("list", list)
-                if (time.isNotBlank()) put("time", time)
-                if (target.isNotBlank()) put("target", target)
-                if (day.isNotBlank()) put("day", day)
-            })
-            val clean = note.replace(Regex("^(VERIFIED|UNCONFIRMED|FAILED|ALREADY):\\s*"), "")
-            Log.i(TAG, "Fast-path tarx_todo($op, title='$title', list='$list', day='$day', time='$time'): $clean")
-            say(clean)
-            return true
-        }
-
-        fun splitDayAndTime(s: String): Triple<String, String, String> {
-            var body = s.trim()
-            var tm = ""
-            var dy = ""
-            Regex("(?i)\\s+(?:at|by)\\s+(\\d{1,2}(?::\\d{2})?\\s*(?:a\\.?m\\.?|p\\.?m\\.?)|\\d{1,2}:\\d{2}|noon|midnight)\\s*$").find(body)?.let { m ->
-                tm = m.groupValues[1].trim()
-                body = body.substring(0, m.range.first).trim()
-            }
-            if (tm.isEmpty()) {
-                Regex("(?i)\\s+(in\\s+\\d+\\s*(?:minutes?|mins?|hours?|hrs?)|in\\s+the\\s+(?:morning|afternoon|evening)|at\\s+night)\\s*$").find(body)?.let { m ->
-                    tm = m.groupValues[1].trim()
-                    body = body.substring(0, m.range.first).trim()
-                }
-            }
-            Regex("(?i)\\s+(?:on\\s+|for\\s+)?(today|tomorrow|tonight|this\\s+weekend|weekend|every\\s*day|daily|next\\s+week|(?:next\\s+|this\\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday))\\s*$").find(body)?.let { m ->
-                dy = m.groupValues[1].trim()
-                body = body.substring(0, m.range.first).trim()
-            }
-            if (tm.isEmpty()) {
-                Regex("(?i)\\s+(?:at|by)\\s+(\\d{1,2}(?::\\d{2})?\\s*(?:a\\.?m\\.?|p\\.?m\\.?)|\\d{1,2}:\\d{2})\\s*$").find(body)?.let { m ->
-                    tm = m.groupValues[1].trim()
-                    body = body.substring(0, m.range.first).trim()
-                }
-            }
-            return Triple(body.ifBlank { s.trim() }, dy, tm)
-        }
-
-        // 1. Create / delete custom list
-        Regex("^(?:create|add|make|new)\\s+(?:a\\s+)?(?:new\\s+)?(?:to\\s*do\\s+|task\\s+)?list\\s+(?:called\\s+|named\\s+)?(.+)$").find(norm)?.let { m ->
-            return runTodo("add_list", list = m.groupValues[1].trim())
-        }
-        Regex("^(?:delete|remove)\\s+(?:the\\s+)?(.+?)\\s+list$").find(norm)?.let { m ->
-            return runTodo("delete_list", list = m.groupValues[1].trim())
-        }
-
-        // 2. Clear completed tasks
-        if (Regex("\\b(clear|delete|remove)\\b.*\\b(completed|done|finished)\\s+(?:to\\s*dos?|tasks?|plans?)").containsMatchIn(norm)) {
-            val listHint = Regex("\\b(?:from|in)\\s+(?:my\\s+)?(.+)$").find(norm)?.groupValues?.get(1)?.trim().orEmpty()
-            return runTodo("clear_done", list = listHint)
-        }
-
-        // 3. Mark done / undone
-        Regex("^(?:mark|check|tick|complete|finish)\\s+(?:task\\s+|to\\s*do\\s+)?(.+?)(?:\\s+as\\s+(?:done|completed|finished)|\\s+done|\\s+off)?$").find(norm)?.let { m ->
-            val q = m.groupValues[1].trim()
-            if (q.isNotEmpty() && (norm.contains("done") || norm.contains("complete") || norm.contains("finish") || norm.startsWith("check off ") || norm.startsWith("tick ") || norm.startsWith("mark "))) {
-                if (norm.contains("undone") || norm.contains("not done")) return runTodo("undone", title = q)
-                return runTodo("done", title = q)
-            }
-        }
-        Regex("^(?:uncheck|untick|reopen)\\s+(?:task\\s+|to\\s*do\\s+)?(.+)$").find(norm)?.let { m ->
-            return runTodo("undone", title = m.groupValues[1].trim())
-        }
-
-        // 4. Move task to another list
-        Regex("^move\\s+(?:task\\s+)?(.+?)\\s+to\\s+(?:my\\s+)?(.+?)(?:\\s+(?:list|tasks?|plans?))?$").find(norm)?.let { m ->
-            if (Regex("\\b(everyday|today|weekend|long\\s*term|list|tasks?|plans?)\\b").containsMatchIn(norm)) {
-                return runTodo("move", title = m.groupValues[1].trim(), target = m.groupValues[2].trim())
-            }
-        }
-
-        // 5. Delete / remove task
-        Regex("^(?:delete|remove)\\s+(?:the\\s+)?(?:task|to\\s*do|plan)\\s+(.+?)(?:\\s+(?:from|in)\\s+(?:my\\s+)?(.+))?$").find(norm)?.let { m ->
-            return runTodo("delete", title = m.groupValues[1].trim(), list = m.groupValues[2].trim())
-        }
-        Regex("^(?:delete|remove)\\s+(.+?)\\s+(?:from|in)\\s+(?:my\\s+)?(everyday|today|weekend|long\\s*term|to\\s*do|tasks?|.+?\\s+list)$").find(norm)?.let { m ->
-            return runTodo("delete", title = m.groupValues[1].trim(), list = m.groupValues[2].trim())
-        }
-
-        // 6. Add task to a named list or built-in bucket
-        Regex("^(?:add|put)\\s+(.+?)\\s+(?:to|in|into|under)\\s+(?:my\\s+)?(.+?)(?:\\s+(?:list|tasks?|plans?))?$").find(norm)?.let { m ->
-            val dest = m.groupValues[2].trim()
-            if (Regex("\\b(to\\s*do|tasks?|everyday|today|day|weekend|long\\s*term|plans?|goals?|list)\\b").containsMatchIn(norm)) {
-                val (t, dy, tm) = splitDayAndTime(m.groupValues[1])
-                return runTodo("add", title = t, list = dest, time = tm, day = dy)
-            }
-        }
-        Regex("^(?:add|new|create)\\s+(?:a\\s+)?(everyday|today|day|weekend|long\\s*term|to\\s*do)\\s+(?:plan|task|item|goal)?\\s*(?:to\\s+|for\\s+)?(.+)$").find(norm)?.let { m ->
-            val (t, dy, tm) = splitDayAndTime(m.groupValues[2])
-            return runTodo("add", title = t, list = m.groupValues[1].trim(), time = tm, day = dy)
-        }
-        Regex("^(?:add|new)\\s+(?:a\\s+)?(?:task|to\\s*do)\\s+(.+)$").find(norm)?.let { m ->
-            val (t, dy, tm) = splitDayAndTime(m.groupValues[1])
-            return runTodo("add", title = t, list = "", time = tm, day = dy)
-        }
-
-        // 7. Read / list tasks
-        if (Regex("\\b(what\\s+are|read|show|list|tell\\s+me)\\b.*\\b(to\\s*dos?|everyday|weekend\\s+plans?|long\\s*term\\s+tasks?|day\\s+tasks?|today\\s*s?\\s+tasks?|my\\s+tasks?)\\b").containsMatchIn(norm) &&
-            !norm.contains("earlier") && !norm.contains("recent") && !norm.contains("saved")) {
-            val l = when {
-                norm.contains("weekend") -> "weekend"
-                norm.contains("long term") || norm.contains("longterm") -> "longterm"
-                norm.contains("all") -> "all"
-                else -> "everyday"
-            }
-            return runTodo("list", list = l)
-        }
-        return false
-    }
-
-    private suspend fun tryWindowCommand(norm: String): Boolean {
-        suspend fun runWin(action: String, app1: String = "", app2: String = "", pos: String = "", name: String = ""): Boolean {
-            val (_, note) = live.runLocalTool("window_manage", buildJsonObject {
-                put("action", action)
-                if (app1.isNotBlank()) put("app1", app1)
-                if (app2.isNotBlank()) put("app2", app2)
-                if (pos.isNotBlank()) put("position", pos)
-                if (name.isNotBlank()) put("name", name)
-            })
-            val clean = note.replace(Regex("^(VERIFIED|UNCONFIRMED|FAILED|ALREADY):\\s*"), "")
-            Log.i(TAG, "Fast-path window_manage($action): $clean")
-            say(clean)
-            return true
-        }
-
-        // 1. Save split pair: "save split youtube and notes [as study]" or "save this split as study"
-        Regex("^save\\s+(?:this\\s+|current\\s+)?split(?:\\s+(?:screen|mode|pair))?(?:\\s+as\\s+(.+))?$").find(norm)?.let { m ->
-            return runWin("save_split", name = m.groupValues[1].trim())
-        }
-        Regex("^save\\s+(?:split\\s+)?(.+?)\\s+(?:and|with|\\+)\\s+(.+?)(?:\\s+in\\s+split(?:\\s+(?:screen|mode))?)?(?:\\s+as\\s+(.+))?$").find(norm)?.let { m ->
-            if (norm.contains("split")) {
-                return runWin("save_split", app1 = m.groupValues[1].trim(), app2 = m.groupValues[2].trim(), name = m.groupValues[3].trim())
-            }
-        }
-
-        // 2. List / Delete / Open saved split pairs
-        if (Regex("\\b(list|show)\\b.*\\bsaved\\s+split").containsMatchIn(norm)) {
-            return runWin("list_splits")
-        }
-        Regex("^(?:delete|remove|forget)\\s+(?:saved\\s+)?split(?:\\s+pair)?\\s+(.+)$").find(norm)?.let { m ->
-            return runWin("delete_split", name = m.groupValues[1].trim())
-        }
-        Regex("^(?:open|launch|start)\\s+saved\\s+split(?:\\s+pair)?\\s+(.+)$").find(norm)?.let { m ->
-            return runWin("open_saved_split", name = m.groupValues[1].trim())
-        }
-
-        // 3. Replace split app in its position
-        Regex("^replace\\s+(top|upper|above|bottom|lower|below)(?:\\s+(?:split|app|window))?\\s+(?:with|by)\\s+(.+)$").find(norm)?.let { m ->
-            return runWin("replace", app2 = m.groupValues[2].trim(), pos = m.groupValues[1].trim())
-        }
-        Regex("^replace\\s+(.+?)\\s+(?:with|by)\\s+(.+?)(?:\\s+in\\s+(?:its\\s+)?(?:position|split|place))?$").find(norm)?.let { m ->
-            return runWin("replace", app1 = m.groupValues[1].trim(), app2 = m.groupValues[2].trim())
-        }
-
-        // 4. Swap or shift above / below
-        if (Regex("\\b(swap|flip|switch)\\b.*\\b(split|top and bottom|bottom and top|apps|above and below)\\b").containsMatchIn(norm)) {
-            return runWin("swap")
-        }
-        Regex("^(?:shift|move|put|send)\\s+(.+?)\\s+(?:to\\s+(?:the\\s+)?)?(above|top|up|upper|below|bottom|down|lower)(?:\\s+(?:split|half|side))?$").find(norm)?.let { m ->
-            return runWin("shift", app1 = m.groupValues[1].trim(), pos = m.groupValues[2].trim())
-        }
-
-        // 5. Open app in bottom split
-        Regex("^(?:open|launch|put|add)\\s+(.+?)\\s+(?:in|on|at)\\s+(?:the\\s+)?(?:current\\s+split\\s+(?:screen\\s+)?)?(?:bottom|below|lower)(?:\\s+split(?:\\s+screen)?)?$").find(norm)?.let { m ->
-            return runWin("open_bottom", app1 = m.groupValues[1].trim())
-        }
-        Regex("^(?:open|launch)\\s+(.+?)\\s+(?:in\\s+)?split(?:\\s+screen)?\\s+(?:at\\s+(?:the\\s+)?)?(?:bottom|below)$").find(norm)?.let { m ->
-            return runWin("open_bottom", app1 = m.groupValues[1].trim())
-        }
-
-        // 6. Open any app directly in floating mode
-        Regex("^(?:open|launch|start)\\s+(.+?)\\s+(?:in|as|on)\\s+(?:a\\s+)?(?:floating|float|freeform|popup|pop up)(?:\\s+(?:mode|window))?$").find(norm)?.let { m ->
-            return runWin("open_floating", app1 = m.groupValues[1].trim())
-        }
-        Regex("^(?:float|floating)\\s+(.+)$").find(norm)?.let { m ->
-            return runWin("open_floating", app1 = m.groupValues[1].trim())
-        }
-
-        // 7. Open two apps directly in split mode
-        Regex("^(?:open|launch|start|split)\\s+(.+?)\\s+(?:and|with|\\+)\\s+(.+?)\\s+(?:in\\s+)?split(?:\\s+(?:screen|mode))?$").find(norm)?.let { m ->
-            return runWin("open_split", app1 = m.groupValues[1].trim(), app2 = m.groupValues[2].trim())
-        }
-        Regex("^split\\s+(?:screen\\s+)?(.+?)\\s+(?:and|with|\\+)\\s+(.+)$").find(norm)?.let { m ->
-            return runWin("open_split", app1 = m.groupValues[1].trim(), app2 = m.groupValues[2].trim())
-        }
-
-        return false
-    }
-
-    private suspend fun tryTarxModeOrSetting(norm: String): Boolean {
-        suspend fun applySetting(key: String, value: String): Boolean {
-            val res = live.handleTarxSetting("set", key, value)
-            Log.i(TAG, "Fast-path Tarx setting: $key=$value -> $res")
-            say(res)
-            return true
-        }
-
-        // "humour extreme", "more humour", "be serious", "no jokes": works with no Gemini and no wake delay.
-        Humour.answerIfAsked(norm, app.latestPrefs.humour)?.let { say(it); return true }
-        Humour.detect(norm)?.let { hv ->
-            val res = live.handleTarxSetting("set", "humour", hv)
-            Log.i(TAG, "Fast-path humour: $hv -> $res")
-            say(if (res.startsWith("Humour set")) Humour.ack(app.latestPrefs.humour) else res)
-            return true
-        }
-
-        val wantsSwitch = Regex("\\b(switch|change|go|use|enable|turn on|start|set)\\b").containsMatchIn(norm) ||
-            norm in setOf("gemini", "gemini mode", "gemini live", "intelligence mode", "intelligence", "fastest mode", "fastest local", "fast mode", "local mode", "fast local")
-
-        if (wantsSwitch) {
-            if (Regex("\\b(intelligence|gemini(?:\\s+live|\\s+mode)?|cloud\\s+mode)\\b").containsMatchIn(norm)) {
-                Log.i(TAG, "Fast-path mode switch -> Gemini Live (cloud): $norm")
-                say("Switching to Gemini intelligence mode.")
-                delay(120L)
-                live.switchEngine("cloud")
-                return true
-            }
-            if (Regex("\\b(fastest(?:\\s+local|\\s+mode)?|fast\\s+local|fast\\s+mode|local\\s+mode)\\b").containsMatchIn(norm)) {
-                Log.i(TAG, "Fast-path mode switch -> Fastest (local): $norm")
-                confirmQuietly("Already in fastest local mode.")
-                return true
-            }
-        }
-
-        // Reset overlay / widgets
-        if (Regex("\\breset\\b.*\\boverlay\\b").containsMatchIn(norm)) return applySetting("resetOverlay", "true")
-        if (Regex("\\breset\\b.*\\bwidget").containsMatchIn(norm)) return applySetting("resetWidgets", "true")
-
-        // Color & theme changes for timer text, label, transcription/caption, overlay bg/theme, app theme, or accent
-        val colorWords = listOf(
-            "purple", "blue", "cyan", "teal", "green", "gold", "yellow", "orange", "red", "pink",
-            "violet", "indigo", "sky", "lime", "magenta", "crimson", "maroon", "brown", "lavender",
-            "mint", "aqua", "turquoise", "navy", "coral", "peach", "salmon", "rose", "amber",
-            "silver", "white", "black", "gray", "grey", "dark", "light", "default"
-        )
-        val hexMatch = Regex("#[0-9a-f]{6}\\b").find(norm)?.value
-        val colorHit = hexMatch ?: colorWords.firstOrNull { Regex("\\b$it\\b").containsMatchIn(norm) }
-        val wantsColor = Regex("\\b(colou?r|theme|accent|tint|paint|surface)\\b").containsMatchIn(norm) ||
-            (colorHit != null && Regex("\\b(change|set|make|turn|switch)\\b").containsMatchIn(norm) &&
-                Regex("\\b(timer|countdown|stopwatch|clock|label|transcription|transcript|caption|subtitle|text|overlay|background|bg|card|orb|theme|accent|app|tarx|tars)\\b").containsMatchIn(norm))
-        if (colorHit != null && wantsColor && !Regex("\\bblack\\s*(out|mode)\\b").containsMatchIn(norm)) {
-            val targetKey = when {
-                Regex("\\blabel\\b").containsMatchIn(norm) -> "timerLabelColor"
-                Regex("\\b(timer|countdown|stopwatch|clock)\\b").containsMatchIn(norm) -> "timerColor"
-                Regex("\\b(transcription|transcript|caption|captions|subtitle|subtitles)\\b").containsMatchIn(norm) -> "captionColor"
-                Regex("\\b(overlay|background|bg|card\\s*colou?r|surface)\\b").containsMatchIn(norm) && !Regex("\\baccent\\b").containsMatchIn(norm) -> "overlayBg"
-                Regex("\\bapp\\b").containsMatchIn(norm) && colorHit in setOf("dark", "light", "black", "white") -> "appTheme"
-                Regex("\\btheme\\b").containsMatchIn(norm) && colorHit in setOf("dark", "light", "black", "white") && !Regex("\\baccent\\b").containsMatchIn(norm) -> "theme"
-                Regex("\\btext\\b").containsMatchIn(norm) -> "captionColor"
-                else -> "accent"
-            }
-            return applySetting(targetKey, colorHit)
-        }
-
-        // Corners / radius (round / pixel / square / sharp / number)
-        if (Regex("\\b(corners?|radius)\\b").containsMatchIn(norm)) {
-            val valStr = when {
-                Regex("\\b(pixel|square|sharp|flat)\\b").containsMatchIn(norm) -> "pixel"
-                Regex("\\bround(ed)?\\b").containsMatchIn(norm) -> "round"
-                else -> Regex("\\d+").find(norm)?.value
-            }
-            if (valStr != null) {
-                val k = if (norm.contains("music")) "musicRadius" else "overlayRadius"
-                return applySetting(k, valStr)
-            }
-        }
-
-        // Numeric or relative size/opacity/width/darkness/silence controls
-        fun sizeVal(s: String): String? = when {
-            Regex("\\b(bigger|larger|increase|up|more|wider|darker)\\b").containsMatchIn(s) -> "bigger"
-            Regex("\\b(smaller|decrease|down|less|narrower|lighter)\\b").containsMatchIn(s) -> "smaller"
-            Regex("\\b(small|tiny|minimum)\\b").containsMatchIn(s) -> "small"
-            Regex("\\b(medium|normal|default)\\b").containsMatchIn(s) -> "medium"
-            Regex("\\b(large|big|maximum)\\b").containsMatchIn(s) -> "large"
-            Regex("\\binstant\\b").containsMatchIn(s) -> "instant"
-            else -> Regex("\\d+(?:\\.\\d+)?").find(s)?.value
-        }
-
-        if (Regex("\\b(orb|ord|or)\\s*(size|side|site)\\b").containsMatchIn(norm) ||
-            (Regex("\\b(orb|ord)\\b").containsMatchIn(norm) && Regex("\\b(bigger|smaller|larger|small|medium|large|size|side)\\b").containsMatchIn(norm))) {
-            sizeVal(norm)?.let { return applySetting("overlayOrb", it) }
-        }
-        if (Regex("\\b(timer|countdown|stopwatch|clock)\\b").containsMatchIn(norm) &&
-            Regex("\\b(size|font|bigger|smaller|larger|small|medium|large)\\b").containsMatchIn(norm)) {
-            sizeVal(norm)?.let { return applySetting("timerSize", it) }
-        }
-        if (Regex("\\b(transcription|transcript|caption|overlay)\\b").containsMatchIn(norm) &&
-            Regex("\\b(text\\s*size|font|size|bigger|smaller|larger)\\b").containsMatchIn(norm) && !norm.contains("width")) {
-            sizeVal(norm)?.let { return applySetting("overlayText", it) }
-        }
-        if (Regex("\\b(overlay|caption|card)\\b").containsMatchIn(norm) &&
-            Regex("\\b(width|wider|narrower)\\b").containsMatchIn(norm)) {
-            sizeVal(norm)?.let { return applySetting("overlayWidth", it) }
-        }
-        if (Regex("\\b(opacity|transparency)\\b").containsMatchIn(norm)) {
-            sizeVal(norm)?.let { return applySetting(if (norm.contains("music")) "musicOpacity" else "overlayOpacity", it) }
-        }
-        if (Regex("\\b(black\\s*out|black\\s*mode)\\b").containsMatchIn(norm) &&
-            Regex("\\b(darkness|dim|opacity)\\b").containsMatchIn(norm)) {
-            sizeVal(norm)?.let { return applySetting("blackoutDim", it) }
-        }
-        if (Regex("\\bsilence\\b").containsMatchIn(norm) && Regex("\\b(set|change|make|instant|\\d)\\b").containsMatchIn(norm)) {
-            sizeVal(norm)?.let { return applySetting("silenceSec", it) }
-        }
-
-        // Boolean toggles (all app + overlay + blackout + widget toggles)
-        val on = Regex("\\b(turn on|enable|switch on|show|on karo|set .* on|set .* true)\\b").containsMatchIn(norm)
-        val off = Regex("\\b(turn off|disable|switch off|hide|off karo|band karo|set .* off|set .* false)\\b").containsMatchIn(norm)
-        if (on || off) {
-            val v = if (on && !off) "true" else "false"
-            val key = when {
-                norm.contains("offline") -> "localOffline"
-                norm.contains("speak replies") || norm.contains("voice replies") || norm.contains("tts") -> "localSpeak"
-                norm.contains("tarx first") || norm.contains("tars first") || norm.contains("always on") -> "tarxFirst"
-                norm.contains("read screen") || norm.contains("auto read") -> "autoReadScreen"
-                norm.contains("ask before send") -> "askBeforeSend"
-                norm.contains("auto save") -> "autoSaveTasks"
-                norm.contains("auto pin") || norm.contains("auto pay") -> "autoPinPay"
-                norm.contains("confirm risky") -> "confirmRisky"
-                norm.contains("turbo") -> "turboSteps"
-                norm.contains("floating button") -> "floatingButton"
-                norm.contains("wake word") -> "wakeEnabled"
-                norm.contains("outline") || norm.contains("overlay border") -> "overlayOutline"
-                norm.contains("blackout orb") || norm.contains("black mode orb") -> "blackoutOrb"
-                norm.contains("edge glow") || norm.contains("blackout glow") -> "edgeGlow"
-                norm.contains("music card") || norm.contains("music widget") -> "musicCard"
-                norm.contains("music pulse") || norm.contains("color pulse") -> "musicPulse"
-                norm.contains("external trigger") -> "externalTriggers"
-                norm.contains("volume double") -> "volumeDoubleDown"
-                norm.contains("volume up") -> "volumeUpDown"
-                else -> null
-            }
-            if (key != null) return applySetting(key, v)
-        }
-
-        if (Regex("\\b(earpiece|ear speaker)\\b").containsMatchIn(norm) && Regex("\\b(switch|use|change|set|output|voice)\\b").containsMatchIn(norm)) {
-            return applySetting("voiceOutput", "earpiece")
-        }
-        if (Regex("\\b(loudspeaker|speaker mode|voice output speaker)\\b").containsMatchIn(norm)) {
-            return applySetting("voiceOutput", "speaker")
-        }
-        if (Regex("\\b(default browser|chrome)\\b").containsMatchIn(norm) && Regex("\\b(search|browser)\\b").containsMatchIn(norm) && Regex("\\b(use|set|switch|change)\\b").containsMatchIn(norm)) {
-            return applySetting("searchBrowser", if (norm.contains("default")) "default" else "chrome")
-        }
-        return false
-    }
-    // ---------------------------------------------------------------- Smart local intelligence helpers
-    private fun tryLocalMath(norm: String): String? {
-        val df = DecimalFormat("#.####")
-        Maths.eval(norm)?.let { return "That's ${df.format(it)}." }
-        MATH_PCT_RX.matchEntire(norm)?.let { m ->
-            val p = m.groupValues[1].toDoubleOrNull() ?: return null
-            val b = m.groupValues[2].toDoubleOrNull() ?: return null
-            return "${df.format(p)} percent of ${df.format(b)} is ${df.format(p * b / 100.0)}."
-        }
-        MATH_BIN_RX.matchEntire(norm)?.let { m ->
-            val a = m.groupValues[1].toDoubleOrNull() ?: return null
-            val op = m.groupValues[2].lowercase(Locale.US).replace(Regex("\\s+"), " ")
-            val b = m.groupValues[3].toDoubleOrNull() ?: return null
-            val res = when (op) {
-                "plus", "+", "add" -> a + b
-                "minus", "-" -> a - b
-                "times", "x", "*", "multiplied by", "into" -> a * b
-                "divided by", "divide by", "/", "over" -> if (b == 0.0) return "Cannot divide by zero." else a / b
-                else -> return null
-            }
-            return "That's ${df.format(res)}."
-        }
-        return null
-    }
 
     private fun resolveFuzzyApp(norm: String): Pair<String, String>? {
         val candidate = norm
@@ -1521,12 +567,9 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
         }
     }
 
-    private var heard = ""
+    internal var heard = ""
     private var lastDone = ""
     private var lastCommand: String? = null
-    private val TAP_RX = Regex("(?:tap|click|press)(?: on)? (.+)")
-    private val URL_RX = Regex("(?:open|go to|visit) ((?:[a-z0-9-]+\\.)+[a-z]{2,}(?:/\\S*)?)")
-    private val READ_RX = Regex("read(?: the| my| this)? (?:screen|page)")
 
     private val MSG_RX = Regex("^(?:(?:open )?whats ?app(?: and| then)? |and |then )?(?:text|message|msg) (.+)$", RegexOption.IGNORE_CASE)
 
@@ -1711,13 +754,13 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
         return true
     }
 
-    private fun cancelTurn() {
+    internal fun cancelTurn() {
         turnSeq++
         turnJob?.cancel(); turnJob = null
         stopSpeaking()
     }
 
-    private suspend fun handleVoiceUtterance(rawText: String, mySeq: Int, typed: Boolean = false) {
+    internal suspend fun handleVoiceUtterance(rawText: String, mySeq: Int, typed: Boolean = false) {
         if (!active || mySeq != turnSeq) return
         var text = rawText.trim()
         val inBlackout = com.tarx.app.executor.BlackoutOverlay.black
@@ -1801,8 +844,6 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
         }
         lastDone = norm
 
-
-
         // Self patch commands, then commands for the browser inside Tarx.
         if (com.tarx.app.dev.DevVoice.handle(app, text) { confirmQuietly(it) }) return
         if (kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { com.tarx.app.browser.BrowserVoice.handle(text) { confirmQuietly(it) } }) return
@@ -1829,7 +870,6 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
         if (tryWindowCommand(norm)) return
         if (tryTimerOrBlackoutCommand(norm)) return
         if (tryTodoCommand(norm, text)) return
-
 
         // The answer to "which app?", and "always play songs in X".
         Defaults.answer(app, norm)?.let { (song, player) ->
@@ -2253,55 +1293,14 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
 
     private fun spoken(note: String, max: Int) = note.trim().replace(Regex("^(?:VERIFIED|UNCONFIRMED|FAILED):\\s*"), "").take(max)
 
-    private fun confirmQuietly(text: String, rearm: Boolean = true) {
-        val t = text.trim()
-        if (RuleGuard.quietFor(app.settings.userRulesCache, heard)) { app.overlay.setLiveMode(OverlayManager.ORB_LISTENING); if (rearm) scheduleListen(120L); return }
-        if (t.isNotEmpty()) {
-            live.addEntry("tarx", t, true)
-            app.overlay.updateLive(t.take(110))
-        }
-        app.overlay.setLiveMode(OverlayManager.ORB_LISTENING)
-        Beep.ack(live.scope)
-        if (rearm) scheduleListen(120L)
-    }
-
-    private var lastSayNorm = ""
-    private var lastSayAt = 0L
-    private var lastSaySeq = -1
-
-    /** True when [t] says again what was just said: identical within a few seconds, or nearly the same words in the same request. */
-    private fun repeatOfLastSay(t: String): Boolean {
-        val n = t.lowercase().replace(Regex("[^a-z0-9 ]+"), " ").replace(Regex("\\s+"), " ").trim()
-        val now = System.currentTimeMillis()
-        val words = n.split(' ').filter { it.isNotEmpty() }
-        val prev = lastSayNorm.split(' ').filter { it.isNotEmpty() }.toSet()
-        val recent = lastSayNorm.isNotEmpty() && now - lastSayAt < 25_000L
-        val sameTurn = lastSaySeq == turnSeq
-        val dup = recent && ((n == lastSayNorm && (sameTurn || now - lastSayAt < 8_000L)) ||
-            (sameTurn && words.size >= 6 && words.count { it in prev } * 100 >= words.size * 80))
-        if (!dup) { lastSayNorm = n; lastSayAt = now; lastSaySeq = turnSeq }
-        return dup
-    }
+    internal var lastSayNorm = ""
+    internal var lastSayAt = 0L
+    internal var lastSaySeq = -1
 
     /** Speaks what the last web fetch found; [otherwise] when the search happened inside an app. */
     internal fun sayFetched(otherwise: String = "") {
         val found = com.tarx.app.browser.WebData.takeSpoken()
         if (found.isNotBlank()) say(found) else if (otherwise.isNotBlank()) confirmQuietly(otherwise)
-    }
-
-    private fun say(text: String, ok: Boolean = true) {
-        val t = text.trim()
-        if (t.isEmpty()) {
-            scheduleListen(120L)
-            return
-        }
-        if (ok && !t.endsWith("?") && RuleGuard.quietFor(app.settings.userRulesCache, heard)) { scheduleListen(120L); return }
-        if (ok && repeatOfLastSay(t)) { Log.i(TAG, "Dropped a repeated reply"); live.addEntry("info", "Dropped a repeated reply", true); scheduleListen(120L); return }
-        if (t.endsWith("?")) live.askedAt = System.currentTimeMillis()
-        live.addEntry("tarx", t, ok)
-        app.overlay.setLiveMode(OverlayManager.ORB_SPEAKING)
-        app.overlay.updateLive("Tarx: " + t.takeLast(110))
-        speak(t)
     }
 
     private fun dialNow(a: com.tarx.app.data.ContactAlias) {
@@ -2361,38 +1360,7 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
         }
     }
 
-    // ---------------------------------------------------------------- Google TTS + 120ms full-duplex barge-in
-    private fun initTts(voiceOut: String) {
-        if (tts != null) return
-        ttsReady = false
-        var engine: TextToSpeech? = null
-        engine = TextToSpeech(app) { status ->
-            val e = engine
-            if (status == TextToSpeech.SUCCESS && e != null) {
-                runCatching {
-                    e.setAudioAttributes(
-                        AudioAttributes.Builder()
-                            .setUsage(if (voiceOut == "earpiece") AudioAttributes.USAGE_VOICE_COMMUNICATION else AudioAttributes.USAGE_MEDIA)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                            .build(),
-                    )
-                    val loc = listOf(Locale("en", "IN"), Locale.US, Locale.ENGLISH)
-                        .firstOrNull { e.isLanguageAvailable(it) >= TextToSpeech.LANG_AVAILABLE }
-                    if (loc != null) e.setLanguage(loc)
-                }
-                ttsReady = true
-            } else {
-                live.scope.launch { live.addEntry("info", "Text-to-speech is not available; replies are shown as text only.", false) }
-            }
-        }
-        tts = engine
-    }
-
-    private fun cleanForSpeech(t: String) = t
-        .replace(Regex("\\[([^\\]]*)]\\([^)]*\\)"), "$1").replace(Regex("https?://\\S+"), "")
-        .replace(Regex("[*_`#>~|]+"), " ").replace(Regex("\\s+"), " ").trim()
-
-    private val ttsWatchdog = Runnable {
+    internal val ttsWatchdog = Runnable {
         if (!isSpeaking) return@Runnable
         if (tts?.isSpeaking == true) { rearmTtsWatchdog(); return@Runnable }   // long reply, still talking
         Log.w(TAG, "TTS watchdog cleared stuck speaking state")
@@ -2405,85 +1373,6 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
     }
 
     private fun rearmTtsWatchdog() { mainHandler.postDelayed(ttsWatchdog, 2000L) }
-
-    private fun speak(text: String) {
-        val clean = cleanForSpeech(text)
-        speakOn = app.latestPrefs.localSpeak
-        if (!speakOn || !ttsReady || clean.isEmpty()) {
-            if (speakOn && tts == null) initTts(app.latestPrefs.voiceOutput)
-            app.overlay.setLiveMode(OverlayManager.ORB_LISTENING)
-            scheduleListen(30L)
-            return
-        }
-        val e = tts ?: run { scheduleListen(30L); return }
-        val uttId = "tarx_${System.currentTimeMillis()}"
-        isSpeaking = true
-        currentSpeakingText = clean
-        e.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-            override fun onStart(id: String?) {}
-            override fun onDone(id: String?) {
-                if (id != uttId) return
-                mainHandler.removeCallbacks(ttsWatchdog)
-                lastSpokenText = currentSpeakingText
-                lastSpokenEndMs = System.currentTimeMillis()
-                isSpeaking = false
-                currentSpeakingText = ""
-                mainHandler.post { if (active) app.overlay.setLiveMode(OverlayManager.ORB_LISTENING) }
-                mainHandler.postDelayed({
-                    if (active && ready && wantMic && !isListening) {
-                        partialHandled = false
-                        startListening()
-                    }
-                }, echoTailMs + 50L)
-            }
-
-            @Deprecated("Deprecated in Java")
-            override fun onError(id: String?) {
-                if (id != uttId) return
-                mainHandler.removeCallbacks(ttsWatchdog)
-                lastSpokenText = currentSpeakingText
-                lastSpokenEndMs = System.currentTimeMillis()
-                isSpeaking = false
-                currentSpeakingText = ""
-                mainHandler.post { if (active) app.overlay.setLiveMode(OverlayManager.ORB_LISTENING) }
-                mainHandler.postDelayed({
-                    if (active && ready && wantMic && !isListening) {
-                        partialHandled = false
-                        startListening()
-                    }
-                }, echoTailMs + 50L)
-            }
-        })
-        Log.i(TAG, "TTS speak: $clean")
-        chime.restore()   // a reply must never start on a muted stream
-        val rc = runCatching { e.speak(Pronounce.forSpeech(clean.take(3000)), TextToSpeech.QUEUE_FLUSH, null, uttId) }.getOrDefault(TextToSpeech.ERROR)
-        if (rc != TextToSpeech.SUCCESS) {
-            mainHandler.removeCallbacks(ttsWatchdog)
-            isSpeaking = false
-            currentSpeakingText = ""
-            app.overlay.setLiveMode(OverlayManager.ORB_LISTENING)
-            scheduleListen(30L)
-            return
-        }
-        mainHandler.removeCallbacks(ttsWatchdog)
-        mainHandler.postDelayed(ttsWatchdog, maxOf(6000L, clean.length * 110L).coerceAtMost(25_000L))
-        // Speaker: close the recogniser so it cannot hear this reply. Headphones: keep voice barge-in.
-        if (micBlocked()) {
-            if (cloudEar == null) {
-                mainHandler.post {
-                    mainHandler.removeCallbacks(sttWatchdog)
-                    runCatching { recognizer?.cancel() }
-                    isListening = false
-                    live.micOn.value = false
-                }
-            }
-        } else mainHandler.postDelayed({
-            if (active && ready && wantMic && isSpeaking && !isListening) {
-                partialHandled = false
-                startListening()
-            }
-        }, 120L)
-    }
 
     private fun stopSpeaking() {
         mainHandler.removeCallbacks(ttsWatchdog)

@@ -633,7 +633,7 @@
         },
         "key": {
           "type": "STRING",
-          "description": "Setting key: homeTodo and homeStats (true/false: show the to-do card / device status bar on Home; both hidden unless the user asks to see them), liveEngine, localOffline, localSpeak, voiceOutput, silenceSec, tarxFirst, autoReadScreen, askBeforeSend, autoSaveTasks, autoPinPay, confirmRisky, turboSteps, floatingButton, wakeEnabled, wakeEngine, volumeDoubleDown, volumeUpDown, searchBrowser, humour (off, mild, funny, very funny, extreme, or 0-4, more, less), accent, theme, appTheme, blackoutTheme, overlayTheme, overlayBg, overlayOpacity, overlayText, overlayRadius, overlayOrb, overlayOutline, model, liveModel"
+          "description": "Setting key: homeTodo and homeStats (true/false: show the to-do card / device status bar on Home; both hidden unless the user asks to see them), liveEngine, localOffline, localSpeak, voiceOutput, silenceSec, tarxFirst, autoReadScreen, askBeforeSend, autoSaveTasks, autoPinPay, confirmRisky, turboSteps, floatingButton, volumeDoubleDown, volumeUpDown, searchBrowser, humour (off, mild, funny, very funny, extreme, or 0-4, more, less), accent, theme, appTheme, blackoutTheme, overlayTheme, overlayBg, overlayOpacity, overlayText, overlayRadius, overlayOrb, overlayOutline, model, liveModel"
         },
         "value": {
           "type": "STRING",

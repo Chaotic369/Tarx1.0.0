@@ -5,7 +5,7 @@ import com.tarx.app.data.StepType
 
 /*
  * Round 18 - fewer model round trips. Everything here is pure Kotlin (no Android), so it is unit-tested on a JVM.
- *  - EarlyFire / Segmenter : Local mode ends a segment after a very short silence, runs what it recognises at once,
+ *  - EarlyFire             : Local mode ends a segment after a very short silence, runs what it recognises at once,
  *                            and holds anything else for ~0.5 s so a sentence split by a short pause is merged.
  *  - ScreenNeed            : the screen is only pre-read when the request points at the screen.
  *  - DeepLinks             : "play X on Spotify", "search X on Amazon" ... open the right page directly (no agent loop).
@@ -70,34 +70,6 @@ object EarlyFire {
         ok && !note.trimStart().startsWith("UNCONFIRMED") && !answersByVoice(c) && LocalControls.earlyDelayMs(text, c) != null
 }
 
-/**
- * Local mode hands each VAD segment to [onSegment]. It either says "run this now" or "hold it, more may follow".
- * A held text is merged with the next segment; [expire] releases it when nothing else arrived within the hold time.
- */
-class Segmenter(private val holdMs: Long) {
-    sealed interface Out {
-        data class Fire(val text: String) : Out
-        data class Hold(val text: String, val ms: Long) : Out
-    }
-
-    private var pending = ""
-
-    @Synchronized fun onSegment(raw: String, match: (String) -> LocalIntent): Out? {
-        val t = raw.trim()
-        if (t.isEmpty()) return null
-        val merged = if (pending.isEmpty()) t else "$pending $t"
-        val plan = EarlyFire.plan(merged, match(merged.trimEnd('.', '!', '?', ',', ' ')))
-        return when (plan) {
-            EarlyFire.Plan.Now -> { pending = ""; Out.Fire(merged) }
-            is EarlyFire.Plan.Hold -> { pending = merged; Out.Hold(merged, if (holdMs == 0L) 0L else (plan.ms ?: holdMs)) }
-        }
-    }
-
-    /** The held text once its hold time ran out (null when nothing is held, or a newer segment already took it). */
-    @Synchronized fun expire(): String? { val p = pending; pending = ""; return p.ifEmpty { null } }
-    @Synchronized fun cancel() { pending = "" }
-    @Synchronized fun holding() = pending.isNotEmpty()
-}
 
 object ScreenNeed {
     private val pointsAtScreen = Regex(

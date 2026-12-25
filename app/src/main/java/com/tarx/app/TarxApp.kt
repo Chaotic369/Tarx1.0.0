@@ -1,5 +1,7 @@
 package com.tarx.app
 
+import com.tarx.app.executor.themeChanged
+import com.tarx.app.executor.showPill
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -51,12 +53,10 @@ class TarxApp : Application() {
         }
         com.tarx.app.executor.ScreenIndex.onRead = { pkg, nodes -> CoroutineScope(Dispatchers.IO).launch { runCatching { com.tarx.app.assistant.AppCatalog.learn(this@TarxApp, pkg, nodes) } } }   // node search in the task editor   // "ON <text> => TAP <label>" rules, enforced by the step executor
         CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
-                    var wakeStarted = false
                     settings.prefs.collect {
                         latestPrefs = it
                         android.os.Handler(mainLooper).post { com.tarx.app.browser.TarxPlayer.warm(this@TarxApp) }
                         // Keep Tarx always listening (also with the screen off) when the wake word is enabled.
-                        if (it.wakeEnabled && !wakeStarted) { wakeStarted = true; runCatching { WakeControl.start(this@TarxApp, it.wakeEngine) } }
                     }
                 }
         CoroutineScope(SupervisorJob() + Dispatchers.Default).launch { com.tarx.app.assistant.Understand.warmUp() }   // Hindi / Hinglish vocabulary + regexes, started first so no spoken command waits for it

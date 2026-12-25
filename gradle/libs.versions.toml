@@ -10,8 +10,6 @@ okhttp = "4.12.0"
 lifecycle = "2.8.7"
 activity = "1.9.3"
 coreKtx = "1.15.0"
-porcupine = "3.0.2"
-tflite = "2.16.1"
 mlkitText = "16.0.1"
 jgit = "5.13.5.202508271544-r"
 
@@ -29,8 +27,6 @@ coroutines = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", vers
 serialization = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "serialization" }
 okhttp = { module = "com.squareup.okhttp3:okhttp", version.ref = "okhttp" }
 mlkit-text = { module = "com.google.mlkit:text-recognition", version.ref = "mlkitText" }
-porcupine = { module = "ai.picovoice:porcupine-android", version.ref = "porcupine" }
-tflite = { module = "org.tensorflow:tensorflow-lite", version.ref = "tflite" }
 jgit = { module = "org.eclipse.jgit:org.eclipse.jgit", version.ref = "jgit" }
 
 [plugins]
