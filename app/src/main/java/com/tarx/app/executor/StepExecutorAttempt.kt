@@ -190,9 +190,11 @@ internal suspend fun StepExecutor.attemptStep(
             else -> "Searched the web for \"$q\" (screen did not visibly change - NOT confirmed: do not invent search results; check the attached screen)"
         }
     }
-    StepType.SET_TEXT -> {
+    StepType.SET_TEXT -> run typing@{
         val value = step.value ?: ""
         val append = step.mode.equals("append", true)
+        // A calculator is typed on its own buttons, all in one go, instead of one AI call per button.
+        tapCalculator(value, append)?.let { return@typing it }
         var used: UiNode? = null
         var tappedFocus = false
         var activatedWrapper = false
@@ -277,7 +279,9 @@ internal suspend fun StepExecutor.attemptStep(
                     if (f.showingHint) return@any false
                     val cur = Guards.norm(f.text)
                     if (cur.isEmpty()) return@any false
-                    cur == wantNorm || (append && cur.contains(valNorm)) || (valNorm.length >= 2 && cur.contains(valNorm) && cur.length <= wantNorm.length + 4)
+                    cur == wantNorm || (append && cur.contains(valNorm)) ||
+                        // The address bar adds its own autocomplete after what was typed.
+                        (Guards.AddressBar.matches(f) && cur.startsWith(wantNorm)) || (valNorm.length >= 2 && cur.contains(valNorm) && cur.length <= wantNorm.length + 4)
                 }
             }
             val setOk = targetNode.setText(full)
@@ -384,4 +388,36 @@ internal suspend fun StepExecutor.attemptStep(
         settleWait()
         "AI_STEP completed: $goal"
     }
+}
+
+private val CALC_KEYS = mapOf(
+    '+' to setOf("+", "plus", "add", "addition"),
+    '-' to setOf("-", "\u2212", "minus", "subtract", "subtraction"),
+    '*' to setOf("*", "\u00d7", "x", "multiply", "times", "multiplication"),
+    '/' to setOf("/", "\u00f7", "divide", "division"),
+    '.' to setOf(".", "point", "decimal", "decimal point", "dot"),
+    '=' to setOf("=", "equals", "equal"),
+    '%' to setOf("%", "percent", "percentage"),
+)
+
+/** Taps [value] on a calculator's buttons. Null (nothing tapped) when this is not a calculator or any key is missing. */
+internal suspend fun StepExecutor.tapCalculator(value: String, append: Boolean): String? {
+    if (driver.currentPackage()?.contains("calc", true) != true) return null
+    val expr = value.filterNot { it.isWhitespace() || it == ',' }
+        .replace('\u00d7', '*').replace('\u00f7', '/').replace('\u2212', '-')
+    if (expr.isEmpty() || expr.any { !it.isDigit() && it !in CALC_KEYS }) return null
+    val root = driver.root() ?: return null
+    val buttons = root.walk().filter { it.visible && it.enabled && it.clickable }.toList()
+    fun key(names: Set<String>) = buttons.firstOrNull { b ->
+        listOfNotNull(b.text, b.contentDesc).any { it.trim().lowercase() in names }
+    }
+    val keys = expr.map { ch -> key(CALC_KEYS[ch] ?: setOf(ch.toString())) ?: return null }
+    val size = driver.screenSize()
+    val clear = if (append) null else key(setOf("ac", "c", "clr", "clear", "all clear"))
+    for (k in listOfNotNull(clear) + keys) {
+        val c = k.bounds.clip(size.first, size.second)
+        if (!(driver.tapAt(c.cx, c.cy) || k.click())) throw StepFailure("A calculator button could not be tapped; the entry is incomplete", true)
+        driver.pause(50)
+    }
+    return "Tapped $expr on the calculator buttons; read the display to confirm the result"
 }

@@ -313,7 +313,7 @@ object FloatingBrowser {
             setPadding(c.dp(8), c.dp(7), c.dp(8), c.dp(7)); background = tint(c, 12)
         })
         val results = data.optJSONArray("results")
-        for (i in 0 until minOf(results?.length() ?: 0, 5)) {
+        for (i in 0 until minOf(results?.length() ?: 0, 3)) {
             val r = results!!.getJSONObject(i)
             add(LinearLayout(c).apply {
                 orientation = LinearLayout.VERTICAL; setPadding(c.dp(8), c.dp(5), c.dp(8), c.dp(6)); background = tint(c, 12)
@@ -321,11 +321,11 @@ object FloatingBrowser {
                 site.setTextColor(accent(c)); addView(site)
                 addView(line(r.optString("title"), 11f))
                 val snippet = r.optString("snippet")
-                if (snippet.isNotBlank()) addView(line(snippet, 10.5f, Skin(c).mute, 5))
+                if (snippet.isNotBlank() && answer.isBlank()) addView(line(snippet, 10.5f, Skin(c).mute, 2))
                 setOnClickListener { go(r.optString("url")); showPage() }
             })
         }
-        val more = DataCard.excerpt(data, 900).ifBlank { if (answer.isBlank() && (results?.length() ?: 0) == 0) data.optString("text").take(900) else "" }
+        val more = if (answer.isBlank() && (results?.length() ?: 0) == 0) DataCard.excerpt(data, 500).ifBlank { data.optString("text").take(500) } else ""
         if (more.isNotBlank()) add(line(more, 10.5f, max = 40).apply { setPadding(c.dp(8), c.dp(6), c.dp(8), c.dp(6)); background = tint(c, 12) })
     }
 
@@ -352,10 +352,10 @@ object FloatingBrowser {
             isHorizontalScrollBarEnabled = false
             addView(LinearLayout(c).apply { chips.forEach { addView(it, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = c.dp(6) }) } })
         }
-        fun block(top: String, body: String, url: String) = content.addView(LinearLayout(c).apply {
+        fun block(top: String, body: String, url: String, lines: Int) = content.addView(LinearLayout(c).apply {
             orientation = LinearLayout.VERTICAL; setPadding(c.dp(9), c.dp(7), c.dp(9), c.dp(8)); background = tint(c, 12)
             if (top.isNotBlank()) addView(text(c, top, 9.5f).apply { setTextColor(accent(c)); maxLines = 1 })
-            addView(text(c, body, 11.5f).apply { setLineSpacing(0f, 1.18f); maxLines = 6; ellipsize = android.text.TextUtils.TruncateAt.END })
+            addView(text(c, body, 11.5f).apply { setLineSpacing(0f, 1.18f); maxLines = lines; ellipsize = android.text.TextUtils.TruncateAt.END })
             // tap expands, long press opens the page
             setOnClickListener { later(60_000L); (getChildAt(childCount - 1) as TextView).maxLines = 40 }
             setOnLongClickListener { go(url); showPage(); true }
@@ -383,11 +383,18 @@ object FloatingBrowser {
             tabs.forEachIndexed { i, t -> t.alpha = if (i == tab) 1f else 0.5f }
             when (tab) {
                 0 -> {
-                    images.firstOrNull()?.let { picture(it, 110) }
-                    if (facts.isNotEmpty()) facts.forEach { block(host(it.optString("url")), it.optString("text"), it.optString("url")) }
-                    else results.take(3).forEach { block(host(it.optString("url")), it.optString("snippet"), it.optString("url")) }
+                    // three matching pictures side by side, then three short points; links live under Sources
+                    if (images.isNotEmpty()) content.addView(LinearLayout(c).apply {
+                        images.take(3).forEach { src ->
+                            val v = picture(src, 92); content.removeView(v)
+                            addView(v, LinearLayout.LayoutParams(0, c.dp(92), 1f).apply { marginEnd = c.dp(4) })
+                        }
+                    }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = c.dp(8) })
+                    val points = if (facts.isNotEmpty()) facts.map { it.optString("text") to it.optString("url") }
+                        else results.map { it.optString("snippet").replace('\n', ' ').take(160) to it.optString("url") }
+                    points.filter { it.first.isNotBlank() }.take(3).forEach { (words, url) -> block("", words, url, 3) }
                 }
-                1 -> results.forEach { block(host(it.optString("url")), it.optString("title") + "\n" + it.optString("snippet"), it.optString("url")) }
+                1 -> results.forEach { block(host(it.optString("url")), it.optString("title"), it.optString("url"), 2) }
                 else -> images.forEach { picture(it, 150) }
             }
         }

@@ -14,7 +14,7 @@ object WebResearch {
     private class Hit(val title: String, val url: String, val snippet: String, val from: String) { var score = 0.0 }
     class Found(val card: JSONObject, val evidence: String, val pages: Int)
 
-    private val http = OkHttpClient.Builder().connectTimeout(3, TimeUnit.SECONDS).callTimeout(4, TimeUnit.SECONDS).build()
+    private val http = OkHttpClient.Builder().connectTimeout(1500, TimeUnit.MILLISECONDS).callTimeout(2500, TimeUnit.MILLISECONDS).build()
     private const val AGENT = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36"
     private val NEWS = Regex("(?i)\\b(news|latest|today|yesterday|score|result|aaj|khabar)\\b|खबर|आज")
 
@@ -66,10 +66,19 @@ object WebResearch {
             ?.let { Regex("(?i)content=[\"']([^\"']+)").find(it)?.groupValues?.get(1) }
             ?.replace("&amp;", "&")?.takeIf { usablePicture(it) }
 
-    /** Image search results for the words themselves. */
-    private fun pictures(q: String): List<String> =
-        Regex("murl&quot;:&quot;(.*?)&quot;").findAll(get("https://www.bing.com/images/search?q=" + Uri.encode(q)))
-            .map { it.groupValues[1].replace("&amp;", "&") }.filter { usablePicture(it) }.take(6).toList()
+    private val FILLER = setOf("the", "and", "for", "with", "what", "who", "how", "when", "where", "latest", "news", "today", "about", "show", "tell", "explained", "detail", "details", "kya", "hai")
+
+    /** Image search thumbnails (quick to load) whose titles name what was asked; the best matches first. */
+    private fun pictures(q: String): List<String> {
+        val words = q.lowercase().split(Regex("[^\\p{L}\\p{M}\\p{N}]+")).filter { it.length > 1 && it !in FILLER }.distinct()
+        val html = get("https://www.bing.com/images/search?q=" + Uri.encode(words.joinToString(" ").ifBlank { q }))
+        val all = Regex("murl&quot;:&quot;(.*?)&quot;.*?turl&quot;:&quot;(.*?)&quot;.*?&quot;t&quot;:&quot;(.*?)&quot;").findAll(html).take(20)
+            .map { m -> Triple(m.groupValues[1], m.groupValues[2].replace("&amp;", "&"), m.groupValues[3].lowercase()) }
+            .filter { usablePicture(it.first) && usablePicture(it.second) }.toList()
+        val matched = all.map { it to words.count { w -> w in it.third } }.filter { it.second * 2 >= words.size && it.second > 0 }
+            .sortedByDescending { it.second }.map { it.first }
+        return matched.ifEmpty { all }.map { it.second }.distinct().take(6)
+    }
 
     /** The passages of a page that mention the most asked words, in page order. */
     private fun passages(html: String, words: List<String>): String {
@@ -106,7 +115,7 @@ object WebResearch {
         }
         val best = merged.values.sortedByDescending { h -> h.score + 0.1 * words.count { h.title.contains(it, true) } }
         // Google News links are redirect pages with no text of their own.
-        val open = best.filter { "news.google.com" !in it.url && "youtube.com" !in it.url }.take(8)
+        val open = best.filter { "news.google.com" !in it.url && "youtube.com" !in it.url }.take(5)
         if (open.isNotEmpty()) step("Opening ${open.size} pages")
         val read = open.map { h ->
             async(Dispatchers.IO) {
@@ -135,8 +144,8 @@ object WebResearch {
             .distinctBy { it.first.lowercase() }
             .sortedByDescending { (s, _) -> words.count { s.contains(it, true) } }
             .take(5).forEach { (s, h) -> facts.put(JSONObject().put("text", s).put("url", h.url)) }
-        // Image search matches the words best, so it leads; the pages' own pictures fill in.
-        val images = JSONArray((found.await() + pagePictures.toList()).distinct().take(4))
+        // Only matched image search results; a page's own picture is often an advert or a banner, so it is a last resort.
+        val images = JSONArray(found.await().ifEmpty { pagePictures.toList() }.distinct().take(6))
         Found(JSONObject().put("url", (read.firstOrNull()?.first ?: news.first()).url).put("results", results).put("images", images).put("facts", facts).put("query", q).put("research", true).put("text", ""), evidence.toString(), read.size)
     }
 }

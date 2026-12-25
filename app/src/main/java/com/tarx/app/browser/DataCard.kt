@@ -148,34 +148,52 @@ class DataCard(private val a: Activity, private val onFull: (String) -> Unit, pr
             setPadding(dp(14), dp(12), dp(14), dp(12))
             background = round(soft(k.accent, 0x1C), 16)
         })
+        val images = d.optJSONArray("images")
+        if (images != null && images.length() > 0) pictures((0 until minOf(images.length(), 3)).map { images.getString(it) })
+        val facts = d.optJSONArray("facts")
+        if (facts != null) for (i in 0 until minOf(facts.length(), 3)) add(label(13.5f, k.ink).apply {
+            text = "\u2022 " + facts.getJSONObject(i).optString("text"); maxLines = 3; ellipsize = TextUtils.TruncateAt.END
+        })
         val results = d.optJSONArray("results")
         if (results != null && results.length() > 0) {
-            for (i in 0 until minOf(results.length(), 6)) {
+            // short rows: the title and the site; a tap opens the page
+            for (i in 0 until minOf(results.length(), 3)) {
                 val r = results.getJSONObject(i)
                 val link = r.optString("url")
                 val item = LinearLayout(a).apply {
                     orientation = LinearLayout.VERTICAL
-                    setPadding(dp(14), dp(10), dp(14), dp(11))
+                    setPadding(dp(14), dp(8), dp(14), dp(9))
                     background = round(color(k.pill), 16)
                     setOnClickListener { onFull(link) }
                 }
+                item.addView(label(13f, k.ink, true).apply { text = r.optString("title"); maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
                 val site = host(link)
-                if (site.isNotEmpty()) item.addView(label(11f, k.accent, true).apply { text = site; maxLines = 1 })
-                item.addView(label(13.5f, k.ink, true).apply { text = r.optString("title"); maxLines = 2; ellipsize = TextUtils.TruncateAt.END })
-                val snippet = r.optString("snippet")
-                if (snippet.isNotBlank()) item.addView(label(12.5f, k.mute).apply { text = snippet; maxLines = 6; ellipsize = TextUtils.TruncateAt.END })
-                add(item)
-            }
-            val more = excerpt(d, 1200)
-            if (more.isNotBlank()) {
-                add(label(11.5f, k.accent, true).apply { text = "From the page" }, 14)
-                add(label(13f, k.ink).apply { text = more; setPadding(dp(14), dp(12), dp(14), dp(12)); background = round(color(k.pill), 16) }, 6)
+                if (site.isNotEmpty()) item.addView(label(11f, k.accent).apply { text = site; maxLines = 1 })
+                add(item, 6)
             }
         } else {
-            val words = d.optString("text").take(2500)
+            val words = d.optString("text").take(700)
             if (words.isNotBlank()) add(label(13.5f, k.ink).apply { text = words })
         }
         if (body.childCount == 0) add(label(13f, k.mute).apply { text = "No readable data on this page. Tap Open." })
+    }
+
+    /** A row of pictures; one that cannot be loaded takes no space. */
+    private fun pictures(sources: List<String>) {
+        val row = LinearLayout(a)
+        add(row)
+        sources.forEach { src ->
+            val view = android.widget.ImageView(a).apply { scaleType = android.widget.ImageView.ScaleType.CENTER_CROP; background = round(color(k.pill), 12); clipToOutline = true }
+            row.addView(view, LinearLayout.LayoutParams(0, dp(92), 1f).apply { marginEnd = dp(4) })
+            Thread {
+                val bmp = runCatching {
+                    val bytes = if (src.startsWith("data:")) android.util.Base64.decode(src.substringAfter(","), android.util.Base64.DEFAULT)
+                        else java.net.URL(src).openConnection().apply { connectTimeout = 2500; readTimeout = 2500 }.getInputStream().use { it.readBytes() }
+                    android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                }.getOrNull()
+                view.post { if (bmp != null) view.setImageBitmap(bmp) else view.visibility = View.GONE }
+            }.start()
+        }
     }
 
     fun loading(heading: String) {

@@ -92,7 +92,7 @@
     },
   {
     "name": "type_text",
-    "description": "Types into an input field. Without index/field it uses the focused input, else the first visible one. Clipboard-paste fallback is automatic.",
+    "description": "Types into an input field. Without index/field it uses the focused input, else the first visible one. Clipboard-paste fallback is automatic. In a calculator app, send the whole expression in ONE call (e.g. 125*48=) instead of tapping buttons one by one; it needs no input field.",
     "parameters": {
       "type": "OBJECT",
       "properties": {

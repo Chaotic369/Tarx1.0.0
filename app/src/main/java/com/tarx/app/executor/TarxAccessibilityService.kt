@@ -92,6 +92,7 @@ class RealNode(private val n: AccessibilityNodeInfo, private val ctx: Context? =
         if (!ClipboardPaste.copy(c, value)) return false
         n.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
         n.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        n.refresh()   // the text may have changed since this node was read: an old length leaves text behind
         val len = if (showingHint) 0 else (n.text?.length ?: 0)
         if (len > 0) {
             n.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, Bundle().apply {
