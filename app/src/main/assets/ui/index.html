@@ -1497,6 +1497,8 @@ function renderSettings(){
     +'<div class="row"><span class="sp">Custom colour</span><button class="cpb" data-a="cpOpen" data-k="overlayBg" aria-label="Overlay surface" style="--cpc:'+esc(obg)+'"><i></i><span>'+esc(obg)+'</span></button></div>'
     +ovSl('Opacity','ovop',p.overlayOpacity==null?96:p.overlayOpacity,0,100,5,'%')
     +'<span class="albl">Corner style</span><div class="chips"><button class="chip'+(p.overlayRadius===0?'':' p')+'" data-a="ovcorner" data-id="round">Rounded</button><button class="chip'+(p.overlayRadius===0?' p':'')+'" data-a="ovcorner" data-id="pixel">Sharp</button></div>'
+    +'<span class="albl">Accent border</span><div class="chips">'+[['off','Off'],['on','On']].map(x=>'<button class="chip'+(!!p.overlayOutline===(x[0]==='on')?' p':'')+'" data-a="ovline" data-id="'+x[0]+'">'+x[1]+'</button>').join('')+'</div>'
+    +'<div class="mut">Colour, opacity, corners and border also apply to all cards. While music plays they take the song’s colour.</div>'
     +ovSl('Font size','ovts',p.overlayText||14.5,10,24,0.5,' sp')
     +ovSl('Orb size','ovsz',p.overlayOrb||60,44,100,2,' dp')
     +'<div class="row"><button class="chip sp" data-a="ovreset">Reset overlay</button></div>',(p.overlayOpacity==null?96:p.overlayOpacity)+'%');}
@@ -1714,6 +1716,7 @@ const ACT={
   vout(d){S.prefs.voiceOutput=d.id;sp('voiceOutput',d.id).then(renderSettings);renderSettings()},
   acc(d){S.prefs.accent=d.id;applyAccent(d.id);ovPrev();wdgPrev();sp('accent',d.id)},
   accReset(){S.prefs.accent='#6c72f5';applyAccent('#6c72f5');ovPrev();wdgPrev();sp('accent','#6c72f5')},
+  ovline(d){const v=d.id==='on';S.prefs.overlayOutline=v;sp('overlayOutline',v);renderSettings()},
   ovcorner(d){const v=d.id==='pixel'?0:20;S.prefs.overlayRadius=v;sp('overlayRadius',v);renderSettings()},
     ovbg(d){S.prefs.overlayBg=d.id;sp('overlayBg',d.id).then(renderSettings);renderSettings()},
   async ovreset(){const rs=[['overlayOpacity',96],['overlayBg','auto'],['overlayText',14.5],['overlayRadius',20],['overlayOrb',60],['overlayOutline',false]];

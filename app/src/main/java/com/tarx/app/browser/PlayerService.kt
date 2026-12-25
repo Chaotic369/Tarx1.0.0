@@ -29,6 +29,7 @@ class PlayerService : Service() {
     /** The spoken words of the song being played; [title] becomes the video's own title. */
     private var asked = ""
     private var art: Bitmap? = null
+    private var look: SongLook? = null
     private var shownId = ""
     private var position = 0L
     private var duration = 0L
@@ -109,6 +110,10 @@ class PlayerService : Service() {
     }
 
     private fun publish() {
+        nowSong = if (paused) null else art?.let { picture ->
+            val name = title; val by = channel.ifBlank { "YouTube" }
+            (look?.takeIf { it.art === picture }?.named(name, by) ?: SongLook.of(picture, name, by)).also { look = it }
+        }
         val s = session ?: return
         s.setMetadata(MediaMetadata.Builder()
             .putString(MediaMetadata.METADATA_KEY_TITLE, title)
@@ -157,6 +162,7 @@ class PlayerService : Service() {
     }
 
     override fun onDestroy() {
+        nowSong = null
         main.removeCallbacks(poll)
         session?.release(); session = null
         release()
@@ -166,6 +172,8 @@ class PlayerService : Service() {
     companion object {
         /** The words that asked for the current song. */
         @Volatile var said = ""
+        /** The song while it plays, else null. The main overlay wears it. */
+        @Volatile var nowSong: SongLook? = null
         /** When [position] was last read from the player. */
         private var measured = 0L
         const val PLAYING = "tarx.player.PLAYING"

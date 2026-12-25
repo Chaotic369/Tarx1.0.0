@@ -55,11 +55,11 @@ class DataCard(private val a: Activity, private val onFull: (String) -> Unit, pr
 
     private fun color(hex: String) = Color.parseColor(hex)
     private fun soft(hex: String, alpha: Int) = ColorUtils.setAlphaComponent(color(hex), alpha)
-    private fun round(fill: Int, radius: Int) = GradientDrawable().apply { setColor(fill); cornerRadius = dp(radius).toFloat() }
+    private fun round(fill: Int, radius: Int) = GradientDrawable().apply { setColor(fill); cornerRadius = dp(com.tarx.app.executor.cornerFor(a, radius)).toFloat() }
     private fun host(url: String) = runCatching { Uri.parse(url).host.orEmpty().removePrefix("www.") }.getOrDefault("")
 
     private fun label(size: Float, hex: String, bold: Boolean = false) = TextView(a).apply {
-        textSize = size
+        textSize = maxOf(8.5f, size * 0.85f)
         setTextColor(color(hex))
         typeface = if (bold) medium else regular
         setLineSpacing(0f, 1.18f)
@@ -168,7 +168,7 @@ class DataCard(private val a: Activity, private val onFull: (String) -> Unit, pr
             text = answer
             setPadding(dp(14), dp(14), dp(14), dp(14))
             setTextColor(Color.WHITE)
-            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(color("#3B3F99"), color("#1D1F4D"))).apply { cornerRadius = dp(18).toFloat() }
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(color("#3B3F99"), color("#1D1F4D"))).apply { cornerRadius = dp(com.tarx.app.executor.cornerFor(a, 18)).toFloat() }
         })
         val images = d.optJSONArray("images")
         if (images != null && images.length() > 0) pictures((0 until minOf(images.length(), 3)).map { images.getString(it) })

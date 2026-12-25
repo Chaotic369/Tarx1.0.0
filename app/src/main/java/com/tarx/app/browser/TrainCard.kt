@@ -100,9 +100,9 @@ object TrainCard {
     /** The card's content. [keep] holds the card open. */
     fun view(c: Context, k: JSONObject, ink: Int, mute: Int, pill: Int, keep: () -> Unit): View {
         fun dp(v: Int) = (v * c.resources.displayMetrics.density).toInt()
-        fun round(color: Int, r: Int) = GradientDrawable().apply { setColor(color); cornerRadius = dp(r).toFloat() }
+        fun round(color: Int, r: Int) = GradientDrawable().apply { setColor(color); cornerRadius = dp(com.tarx.app.executor.cornerFor(c, r)).toFloat() }
         fun text(s: String, size: Float, color: Int = ink, bold: Boolean = false) = TextView(c).apply {
-            text = s; textSize = size; setTextColor(color); includeFontPadding = false
+            text = s; textSize = maxOf(8.5f, size * 0.85f); setTextColor(color); includeFontPadding = false
             if (bold) typeface = Typeface.DEFAULT_BOLD
         }
         fun column() = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
@@ -150,7 +150,7 @@ object TrainCard {
                 val halts = (0 until stops.length()).map { stops.getJSONObject(it) }
                 root.put(column().apply {
                     background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                        intArrayOf(Color.parseColor("#1E3A8A"), Color.parseColor("#312E81"))).apply { cornerRadius = dp(18).toFloat() }
+                        intArrayOf(Color.parseColor("#1E3A8A"), Color.parseColor("#312E81"))).apply { cornerRadius = dp(com.tarx.app.executor.cornerFor(c, 18)).toFloat() }
                     setPadding(dp(13), dp(12), dp(13), dp(12))
                     put(text(card.getString("title"), 12f, Color.WHITE, true), 8)
                     put(text(if (late > 0) "$late min late" else "On time", 26f, if (late > 0) red else green, true), 5)

@@ -12,6 +12,8 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.*
 import com.tarx.app.TarxApp
+import com.tarx.app.executor.cornerFor
+import com.tarx.app.executor.corner
 import com.tarx.app.executor.OrbView
 import com.tarx.app.executor.SvgIconView
 import com.tarx.app.executor.uiFont
@@ -46,22 +48,22 @@ object FloatingBrowser {
     private fun Context.dp(v: Int) = (v * resources.displayMetrics.density).toInt()
     private fun box(color: String, r: Float) = GradientDrawable().apply { setColor(Color.parseColor(color)); cornerRadius = r }
     private fun width43(c: Context) = minOf(c.dp(264), c.resources.displayMetrics.widthPixels - c.dp(24)) * 3 / 4 - c.dp(64)
-    private fun accent(c: Context) = runCatching { Color.parseColor(TarxApp.get(c).latestPrefs.accent) }.getOrDefault(Color.parseColor("#6C72F5"))
+    private fun accent(c: Context) = PlayerService.nowSong?.accent ?: runCatching { Color.parseColor(TarxApp.get(c).latestPrefs.accent) }.getOrDefault(Color.parseColor("#6C72F5"))
     /** The same surface, opacity and ink as the voice overlay, including the person's overlay settings. */
     private class Skin(c: Context) {
         val style = com.tarx.app.executor.OverlayStyle.from(TarxApp.get(c).latestPrefs)
-        private val base = Color.parseColor(com.tarx.app.data.ThemeMode.surface(c, style.bg))
+        private val base = PlayerService.nowSong?.base ?: Color.parseColor(com.tarx.app.data.ThemeMode.surface(c, style.bg))
         val light = ColorUtils.calculateLuminance(base) > 0.35
         private fun hex(v: Int) = String.format("#%08X", v)
         val panel = hex(ColorUtils.setAlphaComponent(base, style.opacity.coerceIn(0, 100) * 255 / 100))
         val pill = hex(ColorUtils.blendARGB(base, if (light) Color.BLACK else Color.WHITE, 0.06f))
         val ink = if (light) "#111827" else "#F2F4F8"
         val mute = if (light) "#4B5263" else "#A7AFC2"
-        val radius = if (style.radius == 20) 28 else style.radius.coerceIn(0, 34)
+        val radius = style.corner
     }
-    private fun tint(c: Context, r: Int) = box(Skin(c).pill, c.dp(r).toFloat())
+    private fun tint(c: Context, r: Int) = box(Skin(c).pill, c.dp(cornerFor(c, r)).toFloat())
     private fun text(c: Context, s: String, size: Float, color: String = Skin(c).ink) = TextView(c).apply {
-        text = s; textSize = size; setTextColor(Color.parseColor(color)); typeface = uiFont(c, size >= 13f); includeFontPadding = false
+        text = s; textSize = maxOf(8.5f, size * 0.85f); setTextColor(Color.parseColor(color)); typeface = uiFont(c, size >= 13f); includeFontPadding = false
     }
 
     /** False when Tarx has no permission to draw over other apps. */
@@ -125,8 +127,7 @@ object FloatingBrowser {
         val card = LinearLayout(c).apply {
             orientation = LinearLayout.VERTICAL
             val look = Skin(c)
-            val glass = ColorUtils.setAlphaComponent(ColorUtils.blendARGB(Color.parseColor(look.panel), accent(c), 0.16f), Color.alpha(Color.parseColor(look.panel)))
-            background = box(String.format("#%08X", glass), c.dp(look.radius).toFloat()).apply { setStroke(c.dp(1), accent(c)) }
+            background = box(look.panel, c.dp(look.radius).toFloat()).apply { if (look.style.outline) setStroke(c.dp(1), accent(c)) }
             clipToOutline = true; elevation = c.dp(8).toFloat()
             addView(head, -1, c.dp(44))
             addView(body, -1, -2)
@@ -273,9 +274,9 @@ object FloatingBrowser {
             { later(60_000L) })
         fun tall(height: Int) { info.orientation = LinearLayout.VERTICAL; page.layoutParams.height = c.dp(height); page.requestLayout(); later(60_000L) }
         data.optJSONObject("lyrics")?.let {
-            tall(if (LyricsCard.open(c)) 380 else 96)
+            tall(if (LyricsCard.open(c)) 320 else 320)
             info.addView(LyricsCard.build(c, it.optString("named"), Color.parseColor(tone.ink), Color.parseColor(tone.mute), accent(c),
-                { hold(20) }, { shown -> tall(if (shown) 380 else 96) }), LinearLayout.LayoutParams(-1, -1))
+                { hold(20) }, { shown -> tall(if (shown) 320 else 320) }), LinearLayout.LayoutParams(-1, -1))
             return
         }
         data.optJSONObject("card")?.let {

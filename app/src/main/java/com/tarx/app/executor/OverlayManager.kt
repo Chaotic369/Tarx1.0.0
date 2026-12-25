@@ -65,6 +65,12 @@ data class OverlayStyle(
     }
 }
 
+/** The one corner rule: the overlay and every card follow it. */
+val OverlayStyle.corner: Int get() = if (radius == 20) 24 else radius.coerceIn(0, 34)
+
+/** A card or tile never rounds more than the overlay does, so Sharp is sharp everywhere. */
+internal fun cornerFor(c: Context, wanted: Int) = minOf(wanted, OverlayStyle.from(com.tarx.app.TarxApp.get(c).latestPrefs).corner)
+
 /** Timer / caption look from Settings > Widgets (the `widgets` JSON), shared with blackout.html. */
 internal data class WidgetLook(val time: Int, val label: Int, val size: Float, val cap: Int, val dark: Boolean = false) {
     companion object {
@@ -426,7 +432,8 @@ class OverlayManager(internal val ctx: Context) {
 
         private fun relayout() {
             val timer = want[tBox] == true
-            val open = timerOnly || timer || (reply && !orbOnly) || extra != null || tray.visibility == VISIBLE
+            val song = worn?.takeIf { !timerOnly && !timer && !reply && !orbOnly && extra == null && tray.visibility != VISIBLE }
+            val open = song != null || timerOnly || timer || (reply && !orbOnly) || extra != null || tray.visibility == VISIBLE
             val changed = expanded != null && expanded != open
             expanded = open
             val size = if (open) smallOrbPx else smallOrbPx * 3 / 2
@@ -440,12 +447,18 @@ class OverlayManager(internal val ctx: Context) {
                     }
                 }
             }
-            surface.background = if (open) bg else null
+            surface.background = if (!open) null else backdrop ?: bg
+            // the round thumbnail sits on the orb, so taps still reach the orb
+            orb.bare = song != null
+            orb.foreground = song?.let { androidx.core.graphics.drawable.RoundedBitmapDrawableFactory.create(resources, it.thumb).apply { isCircular = true } }
             surface.elevation = if (open) lift else 0f
             if (open) surface.setPadding(pad, pad, pad, pad) else surface.setPadding(0, 0, 0, 0)
             cap.animate().cancel()
-            want[cap] = open && captionsOn
-            cap.visibility = if (open && captionsOn) VISIBLE else GONE
+            want[cap] = open && (captionsOn || song != null)
+            songRow.visibility = if (song != null) VISIBLE else GONE
+            songRow.layoutParams = songRow.layoutParams.apply { width = tv.minWidth }
+            tv.visibility = if (song != null) GONE else VISIBLE
+            cap.visibility = if (want[cap] == true) VISIBLE else GONE
             if (changed && open) { cap.alpha = 0f; cap.animate().alpha(1f).setDuration(dur(360L)).start() } else cap.alpha = 1f
         }
         val params: WindowManager.LayoutParams = lp(Gravity.TOP or if (timerOnly) Gravity.START else Gravity.CENTER_HORIZONTAL, 0).apply {
@@ -461,6 +474,47 @@ class OverlayManager(internal val ctx: Context) {
         private var dragging = false; private var targetHot = false
         private var tapCount = 0; private var lastTapMs = 0L
 
+        private var plainFill = Color.BLACK
+        private var plainText = Color.WHITE
+        private var worn: com.tarx.app.browser.SongLook? = null
+        private var backdrop: Drawable? = null
+        private var outlined = false
+        private val songName = TextView(c).apply { textSize = 12f; typeface = uiFont(c, medium = true); setTextColor(Color.WHITE); maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
+        private val songBy = TextView(c).apply { textSize = 10f; typeface = uiFont(c, medium = false); setTextColor(0x99FFFFFF.toInt()); maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
+        private val bars = object : View(c) {
+            private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; strokeWidth = dp(2).toFloat(); strokeCap = Paint.Cap.ROUND }
+            override fun onDraw(g: Canvas) {
+                paint.color = tag as? Int ?: Color.WHITE
+                intArrayOf(3, 6, 11, 8, 13, 7, 4).forEachIndexed { i, h ->
+                    val x = dp(2 + i * 3).toFloat()
+                    g.drawLine(x, (height - dp(h)) / 2f, x, (height + dp(h)) / 2f, paint)
+                }
+            }
+        }
+        private val songRow = LinearLayout(c).apply {
+            gravity = Gravity.CENTER_VERTICAL; visibility = GONE
+            setPadding(dp(8), 0, dp(10), 0)
+            addView(LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; addView(songName); addView(songBy) }, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(bars, dp(24), dp(18))
+        }
+        /** Picks up a new, paused or finished song. Nothing is redrawn while it stays the same. */
+        private val wear = object : Runnable {
+            override fun run() {
+                val now = com.tarx.app.browser.PlayerService.nowSong
+                if (now !== worn) {
+                    if (now?.art !== worn?.art) backdrop = now?.backdrop(surfRadius.toFloat(), if (outlined) dp(1).toFloat() else 0f)
+                    worn = now
+                    songName.text = now?.title; songBy.text = now?.artist
+                    orb.accent = now?.accent ?: liveAccent; orb.invalidate()
+                    bars.tag = now?.accent; bars.invalidate()
+                    isLightSurface = now == null && ColorUtils.calculateLuminance(plainFill) > 0.35
+                    orb.onLight = isLightSurface
+                    tv.setTextColor(if (now != null) Color.WHITE else plainText)
+                    relayout()
+                }
+                postDelayed(this, 1000L)
+            }
+        }
         init {
             clipChildren = false; clipToPadding = false
             setPadding(shH, shTop, shH, shBot)
@@ -483,6 +537,7 @@ class OverlayManager(internal val ctx: Context) {
                 setPadding(dp(10), dp(4), dp(12), dp(4))
             }
             cap.addView(tv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            cap.addView(songRow, LinearLayout.LayoutParams(dp(180), LinearLayout.LayoutParams.WRAP_CONTENT))
             want[cap] = true
 
             talkRow.orientation = LinearLayout.HORIZONTAL; talkRow.gravity = Gravity.CENTER_VERTICAL
@@ -582,6 +637,9 @@ class OverlayManager(internal val ctx: Context) {
             relayout()
         }
 
+        override fun onAttachedToWindow() { super.onAttachedToWindow(); post(wear) }
+        override fun onDetachedFromWindow() { removeCallbacks(wear); super.onDetachedFromWindow() }
+
         fun applyLook(style: OverlayStyle, look: WidgetLook) {
             val base = Color.parseColor(com.tarx.app.data.ThemeMode.surface(ctx, style.bg))
             val baseLum = ColorUtils.calculateLuminance(base)
@@ -592,13 +650,14 @@ class OverlayManager(internal val ctx: Context) {
             val a = style.opacity.coerceIn(0, 100) * 255 / 100
             bg.shape = GradientDrawable.RECTANGLE
             // A true capsule unless the corner radius was changed in Settings.
-            val corner = dp(if (style.radius == 20) 28 else style.radius.coerceIn(0, 34))
+            val corner = dp(style.corner)
             bg.cornerRadius = corner.toFloat()
             val fill = Color.argb(a, Color.red(base), Color.green(base), Color.blue(base))
-            bg.setColor(fill)
+            bg.setColor(fill); plainFill = fill; worn = null; backdrop = null
             surfRadius = corner; surfColor = Color.argb(a, Color.red(base), Color.green(base), Color.blue(base))
             // a hairline edge; the accent outline only when it is switched on in Settings
-            bg.setStroke(if (style.outline) dp(1) else 0, glowColorFor(liveAccent))
+            outlined = style.outline
+            bg.setStroke(if (style.outline) dp(1) else 0, liveAccent)
             lift = if (a > 24 && isLight) dp(10).toFloat() else 0f
             val orbPx = dp(style.orb.coerceIn(44, 100)) * 8 / 15
             smallOrbPx = orbPx
@@ -606,7 +665,7 @@ class OverlayManager(internal val ctx: Context) {
             val islandW = minOf(dp(236), dm.widthPixels - pad * 2 - shH * 2)
             // fixed width: the island never jumps as words arrive
             tv.minWidth = islandW - orbPx - dp(2); tv.maxWidth = tv.minWidth
-            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, style.text.coerceIn(10f, 34f))
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, (style.text * 0.85f).coerceIn(10f, 30f))
             val capLum = ColorUtils.calculateLuminance(look.cap)
             val lblLum = ColorUtils.calculateLuminance(look.label)
             val timeLum = ColorUtils.calculateLuminance(look.time)
@@ -627,6 +686,7 @@ class OverlayManager(internal val ctx: Context) {
             }
             val iconColor = if (isLight) Color.parseColor("#111827") else Color.WHITE
             tv.setTextColor(capColor)
+            plainText = tv.currentTextColor
             tray.tint(capColor)
             refreshTray()
             tLabel.setTextColor(lblColor)
@@ -789,6 +849,13 @@ class OverlayManager(internal val ctx: Context) {
         }
 
         private fun singleTap(onOrb: Boolean) {
+            val song = worn
+            // while the song pill is showing, a tap opens the music card
+            if (song != null && songRow.visibility == VISIBLE && !timerFaceShowing()) {
+                if (com.tarx.app.browser.FloatingBrowser.open(ctx, song.title))
+                    com.tarx.app.browser.FloatingBrowser.show(org.json.JSONObject().put("lyrics", org.json.JSONObject().put("named", "")))
+                return
+            }
             if (timerFaceShowing()) {
                 animatePresence(tBtns, want[tBtns] != true, slideY = -dp(4).toFloat())
             } else if (onOrb && expanded == true) {

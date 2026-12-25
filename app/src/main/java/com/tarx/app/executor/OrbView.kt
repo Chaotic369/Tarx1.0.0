@@ -103,7 +103,12 @@ class OrbView(ctx: Context) : View(ctx) {
         ))
     }
 
+    /** Only the foreground picture is shown: no orb, glow or ring around it. */
+    var bare = false
+        set(v) { if (field != v) { field = v; invalidate() } }
+
     override fun onDraw(c: Canvas) {
+        if (bare) return
         val size = min(width, height).toFloat()
         if (size <= 0f) return
         val now = System.nanoTime()

@@ -33,13 +33,19 @@ class CardUi(
         }
     }
 
+    private val theme = PlayerService.nowSong?.accent
+        ?: runCatching { Color.parseColor(com.tarx.app.TarxApp.get(c).latestPrefs.accent) }.getOrDefault(Color.parseColor("#6C72F5"))
+    /** The accent, lifted or deepened so it reads on the card. */
+    private val highlight = androidx.core.graphics.ColorUtils.blendARGB(theme, if (Color.luminance(ink) > 0.5f) Color.WHITE else Color.BLACK, 0.35f)
+    private fun deep(by: Float) = androidx.core.graphics.ColorUtils.blendARGB(theme, Color.BLACK, by)
+
     private fun dp(v: Int) = (v * c.resources.displayMetrics.density).toInt()
-    private fun round(color: Int, r: Int) = GradientDrawable().apply { setColor(color); cornerRadius = dp(r).toFloat() }
+    private fun round(color: Int, r: Int) = GradientDrawable().apply { setColor(color); cornerRadius = dp(com.tarx.app.executor.cornerFor(c, r)).toFloat() }
     private fun gradient(from: String, to: String) = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-        intArrayOf(Color.parseColor(from), Color.parseColor(to))).apply { cornerRadius = dp(18).toFloat() }
+        intArrayOf(deep(0.35f), deep(0.7f))).apply { cornerRadius = dp(com.tarx.app.executor.cornerFor(c, 18)).toFloat() }
 
     private fun text(s: String, size: Float, color: Int = ink, bold: Boolean = false) = TextView(c).apply {
-        text = s; textSize = size; setTextColor(color); includeFontPadding = false
+        text = s; textSize = maxOf(8.5f, size * 0.85f); setTextColor(color); includeFontPadding = false
         if (bold) typeface = Typeface.DEFAULT_BOLD
         setLineSpacing(0f, 1.18f)
     }
@@ -85,7 +91,7 @@ class CardUi(
             return
         }
         val (name, hex) = look(kind)
-        val tone = Color.parseColor(hex)
+        val tone = highlight
         val list = column()
         info.addView(ScrollView(c).apply { addView(list); isVerticalScrollBarEnabled = false }, LinearLayout.LayoutParams(-1, -1))
         val rows = k.getJSONArray("rows").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
@@ -165,7 +171,7 @@ class CardUi(
         fun sentences(t: String) = t.replace('\n', ' ').split(Regex("(?<=[.!?\u0964])\\s+")).map { it.trim() }.filter { it.length > 25 }
         fun summary() = query + "\n\n\u2022 " + (facts.map { it.optString("text") }.ifEmpty { results.take(3).map { it.optString("snippet") } })
             .joinToString("\n\u2022 ") + "\n\n" + results.take(3).joinToString("\n") { it.optString("url") }
-        val accent = Color.parseColor("#A5B4FC")
+        val accent = highlight
         val content = column()
         val scroll = ScrollView(c).apply { addView(content); isVerticalScrollBarEnabled = false }
         val tabs = ArrayList<TextView>()
@@ -183,7 +189,7 @@ class CardUi(
 
         fun show(tab: Int) {
             content.removeAllViews(); scroll.scrollTo(0, 0)
-            tabs.forEachIndexed { i, t -> t.background = if (i == tab) round(Color.parseColor("#4F55C9"), 12) else null }
+            tabs.forEachIndexed { i, t -> t.background = if (i == tab) round(deep(0.3f), 12) else null }
             if (tab == 0) {
                 content.put(android.widget.FrameLayout(c).apply {
                     background = gradient("#3B3F99", "#1D1F4D"); clipToOutline = true
@@ -207,7 +213,7 @@ class CardUi(
                     .filter { it.isNotBlank() && !lead.contains(it) }.distinct().take(3)
                 val tones = listOf("#FBBF24", "#67E8F9", "#C4B5FD")
                 points.forEachIndexed { n, words ->
-                    val tone = Color.parseColor(tones[n % 3])
+                    val tone = highlight
                     content.put(LinearLayout(c).apply {
                         setPadding(dp(10), dp(9), dp(10), dp(10))
                         background = round(Color.argb(30, Color.red(tone), Color.green(tone), Color.blue(tone)), 14)

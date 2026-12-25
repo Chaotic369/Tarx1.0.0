@@ -16,6 +16,7 @@ import android.view.View
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import com.tarx.app.executor.SvgIconView
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
@@ -87,13 +88,23 @@ object LyricsCard {
     /** Whether the person left the lyrics showing last time. */
     fun open(c: Context) = prefs(c).getBoolean("open", true)
 
+    /** A deep version of the artwork's colour: white and black text both stay readable on it. */
+    fun tint(art: android.graphics.Bitmap): Int {
+        val hsl = FloatArray(3)
+        androidx.core.graphics.ColorUtils.colorToHSL(android.graphics.Bitmap.createScaledBitmap(art, 1, 1, true).getPixel(0, 0), hsl)
+        if (hsl[1] > 0.08f) hsl[1] = hsl[1].coerceAtLeast(0.55f)
+        hsl[2] = 0.42f
+        while (Color.luminance(androidx.core.graphics.ColorUtils.HSLToColor(hsl)) > 0.17f) hsl[2] -= 0.02f
+        return androidx.core.graphics.ColorUtils.HSLToColor(hsl)
+    }
+
     /** [named] is empty for "the song playing now". [keep] holds the card open, [resize] follows Hide and Show. */
     fun build(c: Context, named: String, ink: Int, mute: Int, accent: Int, keep: () -> Unit, resize: (Boolean) -> Unit): View {
         fun dp(v: Int) = (v * c.resources.displayMetrics.density).toInt()
         fun label(size: Float, color: Int) = TextView(c).apply { textSize = size; setTextColor(color) }
         val main = Handler(Looper.getMainLooper())
-        val head = label(14f, ink).apply { maxLines = 1; typeface = Typeface.DEFAULT_BOLD }
-        val sub = label(10.5f, mute).apply { maxLines = 1 }
+        val head = label(14f, Color.WHITE).apply { maxLines = 1; typeface = Typeface.DEFAULT_BOLD }
+        val sub = label(11f, 0xB3FFFFFF.toInt()).apply { maxLines = 1 }
         val list = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
         val scroll = ScrollView(c).apply {
             addView(list); isVerticalScrollBarEnabled = false
@@ -101,27 +112,93 @@ object LyricsCard {
         }
         var offset = 0L
         var shown = open(c)
-        fun button(name: String) = label(11f, ink).apply {
-            text = name; gravity = Gravity.CENTER; setPadding(0, dp(8), 0, dp(8))
-            background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(Color.argb(40, Color.red(accent), Color.green(accent), Color.blue(accent))); cornerRadius = dp(12).toFloat()
-            }
+        fun round(color: Int, r: Int) = android.graphics.drawable.GradientDrawable().apply { setColor(color); cornerRadius = dp(r).toFloat() }
+        fun icon(path: String, size: Int, name: String) = android.widget.FrameLayout(c).apply {
+            addView(SvgIconView(c, path, filled = true).apply { setColor(Color.WHITE) },
+                android.widget.FrameLayout.LayoutParams(dp(size), dp(size), Gravity.CENTER))
+            contentDescription = name
         }
-        val pause = button("\u275a\u275a")
-        val toggle = button(if (shown) "Lyrics chhupao" else "Lyrics dikhao")
-        val earlier = button("\u2212 0.5s")
-        val later = button("+ 0.5s")
+        val previous = icon("M6,5 H8.5 V19 H6 Z M19,5 V19 L9.5,12 Z", 18, "Previous")
+        val next = icon("M15.5,5 H18 V19 H15.5 Z M5,5 L14.5,12 L5,19 Z", 18, "Next")
+        val pause = label(20f, Color.WHITE).apply { gravity = Gravity.CENTER }
         val bar = LinearLayout(c).apply {
-            listOf(earlier to 1f, pause to 1f, toggle to 2f, later to 1f).forEach { (v, weight) ->
-                addView(v, LinearLayout.LayoutParams(0, -2, weight).apply { marginEnd = dp(4) })
+            gravity = Gravity.CENTER_VERTICAL
+            addView(previous, LinearLayout.LayoutParams(0, dp(40), 1f))
+            addView(pause, LinearLayout.LayoutParams(dp(112), dp(40)))
+            addView(next, LinearLayout.LayoutParams(0, dp(40), 1f))
+        }
+        val cover = android.widget.ImageView(c).apply { scaleType = android.widget.ImageView.ScaleType.CENTER_CROP }
+        val scrim = View(c)
+        val progress = android.widget.ProgressBar(c, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 1000
+            progressTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
+            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(0x66FFFFFF)
+        }
+        val passed = label(10f, 0xB3FFFFFF.toInt())
+        val total = label(10f, 0xB3FFFFFF.toInt()).apply { gravity = Gravity.END }
+        var moving = false
+        // the sound bars: they move while the song plays, the lyrics icon beside them swaps artwork and lyrics
+        val wave = object : View(c) {
+            private val paint = android.graphics.Paint(1).apply { color = Color.WHITE; strokeWidth = dp(2).toFloat(); strokeCap = android.graphics.Paint.Cap.ROUND }
+            override fun onDraw(g: android.graphics.Canvas) {
+                val t = if (moving) SystemClock.uptimeMillis() / 160.0 else 0.0
+                for (i in 0 until 17) {
+                    val x = width * (i + 0.5f) / 17
+                    val half = height * (0.08f + 0.34f * kotlin.math.abs(kotlin.math.sin(i * 1.7 + t)).toFloat())
+                    g.drawLine(x, height / 2f - half, x, height / 2f + half, paint)
+                }
+                if (moving) postInvalidateDelayed(80L)
             }
         }
-        scroll.visibility = if (shown) View.VISIBLE else View.GONE
-        val root = LinearLayout(c).apply {
+        val topNames = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; addView(sub); addView(head) }
+        val lowArtist = label(11f, 0xB3FFFFFF.toInt()).apply { maxLines = 1 }
+        val lowName = label(14f, Color.WHITE).apply { maxLines = 1; typeface = Typeface.DEFAULT_BOLD }
+        val heart = label(22f, Color.WHITE).apply { gravity = Gravity.CENTER; contentDescription = "Like" }
+        val lowRow = LinearLayout(c).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; addView(lowArtist); addView(lowName) }, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(heart, dp(36), dp(36))
+        }
+        val lyricsIcon = android.widget.FrameLayout(c).apply {
+            addView(SvgIconView(c, "M4,5 H20 V16 H11 L6,20 V16 H4 Z M8,9 H16 M8,12 H13", filled = false).apply { setColor(Color.WHITE) },
+                android.widget.FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER))
+            contentDescription = "Lyrics"
+        }
+        fun liked() = prefs(c).getStringSet("liked", emptySet()).orEmpty()
+        var art: android.graphics.Bitmap? = null
+        var soft: android.graphics.Bitmap? = null
+        fun face() {
+            art?.let { cover.setImageBitmap(if (shown) soft else it) }
+            scroll.visibility = if (shown) View.VISIBLE else View.INVISIBLE
+            lyricsIcon.alpha = if (shown) 1f else 0.6f
+            topNames.visibility = if (shown) View.VISIBLE else View.INVISIBLE
+            lowRow.visibility = if (shown) View.GONE else View.VISIBLE
+            scrim.background = android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                if (shown) intArrayOf(0x8C000000.toInt(), 0xA6000000.toInt()) else intArrayOf(0, 0x33000000, 0xF2000000.toInt()))
+            heart.text = if (head.text.toString() in liked()) "\u2665" else "\u2661"
+        }
+        val column = LinearLayout(c).apply {
             orientation = LinearLayout.VERTICAL
-            addView(head); addView(sub)
-            addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(8) })
+            setPadding(dp(20), dp(16), dp(20), dp(10))
+            addView(LinearLayout(c).apply {
+                addView(topNames, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(lyricsIcon, dp(36), dp(30))
+                addView(wave, dp(68), dp(30))
+            })
+            addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(6); bottomMargin = dp(6) })
+            addView(lowRow, -1, -2)
+            addView(progress, -1, dp(10))
+            addView(LinearLayout(c).apply { addView(passed, LinearLayout.LayoutParams(0, -2, 1f)); addView(total, LinearLayout.LayoutParams(0, -2, 1f)) })
             addView(bar, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        }
+        val root = android.widget.FrameLayout(c).apply {
+            val style = com.tarx.app.executor.OverlayStyle.from(com.tarx.app.TarxApp.get(c).latestPrefs)
+            background = round(0xFF0C0D0E.toInt(), com.tarx.app.executor.cornerFor(c, 34)); clipToOutline = true
+            if (style.outline) foreground = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = dp(com.tarx.app.executor.cornerFor(c, 34)).toFloat()
+                setStroke(dp(1), PlayerService.nowSong?.accent ?: accent)
+            }
+            addView(cover, -1, -1); addView(scrim, -1, -1); addView(column, -1, -1)
         }
         var views: List<TextView> = emptyList()
         var song: Song? = null
@@ -138,16 +215,16 @@ object LyricsCard {
 
         fun message(s: String) {
             list.removeAllViews(); views = emptyList()
-            list.addView(label(13f, mute).apply { text = s })
+            list.addView(label(11f, Color.WHITE).apply { text = s })
         }
 
         fun fill(s: Song) {
             list.removeAllViews()
             views = s.lines.mapIndexed { i, line ->
-                label(if (s.synced) 18f else 14f, ink).apply {
+                label(if (s.synced) 13.5f else 12f, Color.WHITE).apply {
                     text = line.text; typeface = Typeface.DEFAULT_BOLD
-                    alpha = if (s.synced) 0.35f else 0.9f
-                    setPadding(0, dp(5), 0, dp(5))
+                    if (s.synced) alpha = 0.3f
+                    setPadding(0, dp(3), 0, dp(3))
                     if (s.synced) setOnClickListener {
                         val p = player(c)
                         if (matches(p)) p?.transportControls?.seekTo(maxOf(0L, s.lines[i].at - offset))
@@ -156,7 +233,7 @@ object LyricsCard {
                     list.addView(this)
                 }
             }
-            sub.text = (if (!s.synced) "Not synced" else if (s.exact) "Synced" else "Timing \u00b10.5s se set karein") + " \u2022 lrclib.net"
+            if (!s.synced) sub.text = "${lowArtist.text} (not synced)"
             scroll.scrollTo(0, 0)
         }
 
@@ -170,8 +247,9 @@ object LyricsCard {
             loaded = seconds; offset = 0L
             song = null; current = -1; request++
             val mine = request
-            head.text = clean(name).ifEmpty { "Lyrics" }
-            sub.text = artist
+            head.text = clean(data?.getString(MediaMetadata.METADATA_KEY_TITLE).orEmpty().takeIf { named.isEmpty() }.orEmpty()).ifEmpty { clean(name) }.ifEmpty { "Lyrics" }
+            sub.text = data?.getString(MediaMetadata.METADATA_KEY_ARTIST).orEmpty().takeIf { matches(p) }.orEmpty()
+            lowName.text = head.text; lowArtist.text = sub.text; face()
             if (name.isEmpty()) {
                 message("No song found. Play a song, and allow notification access for Tarx.")
                 return
@@ -193,16 +271,22 @@ object LyricsCard {
                 val heard = title(c, p)
                 // the next song started, or the length of this one has just become known
                 if ((named.isEmpty() && heard.isNotEmpty() && heard != playing) || (loaded == 0L && matches(p) && length(p) > 0L)) start()
-                pause.text = if (p?.playbackState?.state == PlaybackState.STATE_PLAYING) "\u275a\u275a" else "\u25b6"
+                val playingNow = p?.playbackState?.state == PlaybackState.STATE_PLAYING
+                pause.text = if (playingNow) "\u275a\u275a" else "\u25b6\uFE0E"
+                pause.contentDescription = if (playingNow) "Pause" else "Play"
+                if (playingNow != moving) { moving = playingNow; wave.invalidate() }
+                fun clock(seconds: Long) = "%d:%02d".format(seconds / 60, seconds % 60)
+                if (p != null) { passed.text = clock(position(p) / 1000L); total.text = clock(length(p)) }
                 val s = song
+                val picture = if (matches(p)) p?.metadata?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) else null
+                if (picture != null && picture !== art) { art = picture; soft = SongLook.of(picture, "", "").blur; face() }
+                if (p != null && length(p) > 0L) progress.progress = (position(p) / length(p)).toInt().coerceIn(0, 1000)
                 if (p != null && p.playbackState?.state == PlaybackState.STATE_PLAYING) keep()
                 if (s != null && s.synced && p != null && matches(p)) {
                     val now = position(p) + 250L + offset
                     val index = s.lines.indexOfLast { it.at <= now }
                     if (index != current && index < views.size) {
-                        views.getOrNull(index)?.animate()?.alpha(1f)?.setDuration(250L)?.start()
-                        views.forEachIndexed { i, v -> if (i != index) { v.alpha = 0.35f; v.setTextColor(ink) } }
-                        views.getOrNull(index)?.setTextColor(Color.WHITE.takeIf { Color.luminance(ink) > 0.5f } ?: accent)
+                        views.forEachIndexed { i, v -> v.alpha = if (i == index) 1f else 0.3f }
                         current = index
                         // leave the list alone for a while after the person scrolls it
                         if (index >= 0 && SystemClock.elapsedRealtime() - touched > 4000L)
@@ -222,15 +306,22 @@ object LyricsCard {
             if (p?.playbackState?.state == PlaybackState.STATE_PLAYING) p.transportControls.pause() else p?.transportControls?.play()
             keep()
         }
-        toggle.setOnClickListener {
+        lyricsIcon.setOnClickListener {
             shown = !shown
             prefs(c).edit().putBoolean("open", shown).apply()
-            scroll.visibility = if (shown) View.VISIBLE else View.GONE
-            toggle.text = if (shown) "Lyrics chhupao" else "Lyrics dikhao"
-            resize(shown); keep()
+            face(); resize(shown); keep()
         }
-        earlier.setOnClickListener { offset -= 500L; current = -1; keep() }
-        later.setOnClickListener { offset += 500L; current = -1; keep() }
+        heart.setOnClickListener {
+            val name = head.text.toString()
+            prefs(c).edit().putStringSet("liked", if (name in liked()) liked() - name else liked() + name).apply()
+            face(); keep()
+        }
+        previous.setOnClickListener { player(c)?.transportControls?.skipToPrevious(); keep() }
+        next.setOnClickListener { player(c)?.transportControls?.skipToNext(); keep() }
+        // hold previous or next to nudge the lyric timing
+        previous.setOnLongClickListener { offset -= 500L; current = -1; keep(); true }
+        next.setOnLongClickListener { offset += 500L; current = -1; keep(); true }
+        face()
         start()
         return root
     }
