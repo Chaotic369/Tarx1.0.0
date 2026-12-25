@@ -20,6 +20,7 @@ object TaskPlan {
                 steps.clear()
                 val parts = value.split('\n', ';').map { it.trim() }.filter { it.isNotEmpty() }
                 if (parts.size > TaskGuard.MAX_STEPS) return "FAILED: ${parts.size} steps is too many for one plan. Set the first ${TaskGuard.MAX_STEPS}, and set the rest after those are done."
+                if (parts.any { "=>" !in it }) return "FAILED: write every step as step => text that will be on screen when it is finished. Use => - only if no text can show it."
                 parts.forEach { steps += " " + com.tarx.app.data.Redact.text(it) }
                 if (steps.isEmpty()) return "FAILED: give the steps in value, separated by semicolons."
             }
@@ -34,6 +35,11 @@ object TaskPlan {
         return runCatching { file(c).writeText(steps.joinToString("\n")); note(c).ifEmpty { "All ${steps.size} steps are done." } }
             .getOrElse { "FAILED: could not save the plan." }
     }
+
+    /** The screen text that proves step [n] (1-based) is finished. Null when there is nothing to check. */
+    fun expected(c: Context, n: Int): String? = read(c).getOrNull(n - 1)?.let { expectIn(it) }
+
+    fun expectIn(step: String): String? = step.substringAfterLast("=>", "").trim().takeIf { it.isNotEmpty() && it != "-" }
 
     /** How many steps are still unfinished. */
     fun open(c: Context): Int = read(c).count { !it.startsWith("x") }

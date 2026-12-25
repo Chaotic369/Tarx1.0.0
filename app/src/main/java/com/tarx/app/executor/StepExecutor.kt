@@ -1566,14 +1566,25 @@ class StepExecutor(
      * Anything less certain (changed screen, repeats, risky words, strict mode) takes the careful path.
      */
     private suspend fun fromHotCache(step: Step, t: com.tarx.app.data.Target): Match? {
-        if (strict || t.nth != null || step.mode != null || (step.type != StepType.TAP && step.type != StepType.LONG_PRESS && step.type != StepType.HOLD)) return null
+        if (t.nth != null || step.mode != null || (step.type != StepType.TAP && step.type != StepType.LONG_PRESS && step.type != StepType.HOLD)) return null
         val snap = ScreenIndex.snapshot
         // A ticking clock only makes the read "dirty"; a scroll or a new window makes it unusable.
         val dirty = ScreenIndex.dirty
         if (!snap.complete || ScreenIndex.stamp.moved(snap.mark) || (dirty && System.currentTimeMillis() - snap.updatedAt > 2_500L) || snap.pkg != driver.currentPackage()) return null
+        // By name ("tap Send"): the RAM name index built with the snapshot answers without walking the tree. It says
+        // AMBIGUOUS (negative) when two different elements fit, and the hit must really carry the words that were asked.
+        val said = t.text?.takeIf { it.isNotBlank() } ?: t.contentDesc?.takeIf { it.isNotBlank() }
         val n = snap.nodes.singleOrNull {
             it.clickable && it.target.viewId == t.viewId && it.target.text == t.text && it.target.contentDesc == t.contentDesc
+        } ?: said?.takeIf { t.viewId.isNullOrBlank() }?.let { q ->
+            snap.nodes.getOrNull(snap.names.find(q, sameNameOnly = true))
+                ?.takeIf { it.clickable && (it.label.equals(q, true) || it.target.contentDesc.equals(q, true)) }
         } ?: return null
+        // Strict (Live and saved skills): the cache may only answer when no other element, tappable or not, carries the same words.
+        if (strict && snap.nodes.count { o ->
+                (!t.text.isNullOrBlank() && (o.target.text.equals(t.text, true) || o.target.contentDesc.equals(t.text, true))) ||
+                    (!t.contentDesc.isNullOrBlank() && (o.target.contentDesc.equals(t.contentDesc, true) || o.target.text.equals(t.contentDesc, true)))
+            } > 1) return null
         if (LabelMatch.risky(n.label)) return null
         val node = n.handle?.fresh()?.takeIf { it.visible && it.enabled && (!dirty || ScreenReader.labelOf(it).first == n.label) } ?: return null
         return Match(node, node.bounds.cx, node.bounds.cy, "hot cache")

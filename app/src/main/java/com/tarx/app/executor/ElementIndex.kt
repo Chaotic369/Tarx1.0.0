@@ -82,6 +82,15 @@ class ElementIndex(private val items: List<Named>) {
      * because a looser match could now have a better rival that was not read yet.
      */
     fun find(query: String, sameNameOnly: Boolean = false): Int {
+        val hit = findAsSaid(query, sameNameOnly)
+        if (hit != NONE || sameNameOnly) return hit
+        // speech writes "and" where the screen shows "&", and "two" where it shows "2"
+        val words = NameKey.of(query).split(' ')
+        val written = words.filter { it != "and" }.joinToString(" ") { DIGITS[it] ?: it }
+        return if (written == words.joinToString(" ")) NONE else findAsSaid(written, false)
+    }
+
+    private fun findAsSaid(query: String, sameNameOnly: Boolean): Int {
         val key = NameKey.of(query)
         if (key.length < 2) return NONE
         numberedAt(query)?.let { return if (sameNameOnly) NONE else it }
@@ -148,5 +157,7 @@ class ElementIndex(private val items: List<Named>) {
     companion object {
         const val NONE = -1
         const val AMBIGUOUS = -2
+        private val DIGITS = listOf("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten")
+            .withIndex().associate { it.value to it.index.toString() }
     }
 }

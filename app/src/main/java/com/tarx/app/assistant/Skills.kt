@@ -68,9 +68,9 @@ object SkillCompiler {
     private fun isBack(s: Step) = s.type == StepType.BACK || (s.type == StepType.GLOBAL && s.value.equals("back", true))
 
     /** Removes repeats and no-ops so replay is short and deterministic. */
-    fun compact(raw: List<Step>, startPkg: String?): List<Step> {
+    fun compact(raw: List<Step>, startPkg: String?, exact: Boolean = false): List<Step> {
         val out = ArrayList<Step>()
-        for (s in raw) {
+        for (s in if (exact) emptyList() else raw) {
             // A wrong turn: a tap opened something, the user went back out. Neither the tap nor what was done in
             // between (scrolling, waiting) belongs in the skill. Typing or another tap in between means it was not a dead end.
             if (isBack(s)) {
@@ -83,7 +83,7 @@ object SkillCompiler {
             if (s.type == StepType.SET_TEXT && last?.type == StepType.SET_TEXT && last.target == s.target && !s.mode.equals("append", true)) { out[out.lastIndex] = s; continue }
             out += s
         }
-        val tidy = SkillTidy.tidy(out)
+        val tidy = if (exact) raw else SkillTidy.tidy(out)
         out.clear(); out.addAll(tidy)
         if (out.firstOrNull()?.type != StepType.LAUNCH && !startPkg.isNullOrBlank() && !launcherLike.containsMatchIn(startPkg))
             out.add(0, Step(StepType.LAUNCH, value = startPkg, timeoutMs = 8000, retries = 0))
@@ -145,7 +145,7 @@ class SkillEngine(private val app: TarxApp) {
         val rec = trace.recall() ?: return "Nothing to save: no successful screen actions have been recorded yet."
         val draft = name.isBlank()
         val clean = if (draft) draftName(rec) else name.trim()
-        val steps = SkillQuality.dropInputThumbs(SkillCompiler.templatize(SkillCompiler.compact(rec.steps, rec.pkg), vars))
+        val steps = SkillQuality.dropInputThumbs(SkillCompiler.templatize(SkillCompiler.compact(rec.steps, rec.pkg, rec.taught), vars))
         if (steps.isEmpty()) return "Nothing to save: no confirmed screen actions were recorded for this task."
         if (steps.all { it.type == StepType.LAUNCH }) return "Nothing to save: only opening the app was recorded, and opening an app already works by voice."
         val pkg = steps.firstOrNull { it.type == StepType.LAUNCH }?.value ?: rec.pkg ?: "android"
@@ -153,6 +153,8 @@ class SkillEngine(private val app: TarxApp) {
         if (apps.none { it.packageName == pkg } && app.repo.isInstalled(pkg))
             app.repo.addApp(pkg, app.repo.installedApps().firstOrNull { it.packageName == pkg }?.label ?: pkg, false)
         val existing = actions.firstOrNull { norm(it.name) == norm(clean) }
+            // naming a task that was auto-saved as a draft renames the draft instead of adding a twin
+            ?: actions.firstOrNull { rec.actionId != 0L && it.id == rec.actionId && TaskJournal.DRAFT.containsMatchIn(it.name) }
         val ph = (phrases + if (draft) emptyList() else listOf(clean)).map { it.trim() }.filter { it.isNotEmpty() }
         val id = app.repo.saveAction(ActionDef(id = existing?.id ?: 0, packageName = existing?.packageName ?: pkg, name = clean, steps = steps,
             phrases = ((existing?.phrases.orEmpty()) + ph).distinctBy { norm(it) }))
@@ -162,8 +164,13 @@ class SkillEngine(private val app: TarxApp) {
         val contact = rec.contact.ifBlank { vars.entries.firstOrNull { k -> listOf("contact", "name", "person", "to").any { k.key.contains(it, true) } }?.value.orEmpty() }
         trace.markSaved(rec, clean, id, contact)
         trace.clear()
+        trace.teach(false)
         val vs = InputTemplate.variablesIn(steps)
-        val info = "${steps.size} steps" + (if (vs.isNotEmpty()) "; inputs: ${vs.joinToString()}" else "")
+        val list = steps.mapIndexed { i, s ->
+            val on = s.target?.text ?: s.target?.contentDesc ?: s.value.orEmpty()
+            "${i + 1}. ${s.type.name.lowercase().replace('_', ' ')} ${on.take(30)}".trim()
+        }.joinToString("; ")
+        val info = "${steps.size} steps: $list. Read these steps to the user briefly so they can spot a wrong one" + (if (vs.isNotEmpty()) "; inputs: ${vs.joinToString()}" else "")
         val lint = SkillLint.check(steps)
         // A weak teaching is said out loud now, while the user still remembers the task, not after it fails on a busy morning.
         val warn = lint.text().let { if (it.isEmpty()) "" else if (lint.fragile) " $it Tell the user plainly, and offer to teach it again more carefully (tap named buttons, let each step finish before the next)." else " $it" }

@@ -20,6 +20,8 @@ private const val BARE_SETTLE_MS = 280L
 private const val BARE_WHOLE_MS = 100L
 /** Shorter names must stop changing this long first: partial words arrive up to about half a second apart. */
 private const val SONG_SETTLE_MS = 200L
+/** First words of a longer command: never taken as a button's name before the sentence ends. */
+private val NOT_BARE = setOf("open", "launch", "start", "search", "play", "watch", "send", "type", "write", "tell", "read")
 internal fun songWait(q: String): Long = if (SongPlay.clean(q).split(' ').size >= SONG_WORDS) 0L else SONG_SETTLE_MS
 
 /**
@@ -61,7 +63,8 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
         if (!live.localMode && (leftToAi || step is InstantStep.Search)) { leftToAi = true; return }
         // AI first: the model still handles everything except a plain, harmless tap on something that is on screen.
         if (!live.localMode && Shortcuts.aiFirst(app) && !direct(step)) { leftToAi = true; return }
-        if (direct(step)) mainRan[key(step)] = System.currentTimeMillis()
+        if (!live.localMode && live.modelWorking && touchesScreen(step)) { leftToAi = true; return }
+        if (direct(step) || step is InstantStep.Open) mainRan[key(step)] = System.currentTimeMillis()
         WordTimer.action("matched", step.toString().take(60)); onFound?.invoke(step); queue.trySend(step)
     }
 
@@ -78,14 +81,14 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
 
     private var bareSettle: Job? = null
     /** A button's name alone ("downloads", "new tab"): run once the words stop changing, not at the end of speech. */
-    private fun bare(words: String) {
+    private fun bare(words: String, target: StreamEngine<InstantStep> = engine) {
         bareSettle?.cancel()
         val said = StreamText.words(words).dropWhile { it in InstantGrammar.SKIP }
-        if (said.size !in 1..4 || engine.firedSoFar() > 0) return
+        if (said.size !in 1..4 || target.firedSoFar() > 0 || said[0] in NOT_BARE) return
         bareSettle = live.scope.launch(Dispatchers.Default) {
             val name = said.joinToString(" ")
             kotlinx.coroutines.delay(if (wholeName(name)) BARE_WHOLE_MS else BARE_SETTLE_MS)
-            if (lexicon().bareScreenTarget(name) != null) engine.flush()
+            if (lexicon().bareScreenTarget(name) != null) target.flush()
         }
     }
 
@@ -151,7 +154,7 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
         }
     }
     /** The model is doing something itself: words still waiting must not also fire. */
-    fun modelActs() { captionAt = 0L; early.reset() }
+    fun modelActs() { captionMuted = true; bareSettle?.cancel() }
 
     private val mainRan = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private fun key(s: InstantStep): String = when (s) {
@@ -176,8 +179,18 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
     // ---- taps straight from the fast captions, ahead of Gemini Live's own transcript ----
     private val earlyTaps = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private val early: StreamEngine<InstantStep> = StreamEngine(InstantGrammar { lexicon() }) { step -> fromCaption(step) }
+    @Volatile private var captionHeld = false
+    /** The model is handling this sentence: captions stay quiet until it ends. */
+    @Volatile private var captionMuted = false
+    @Volatile private var captionSeenAt = 0L
+    private fun touchesScreen(s: InstantStep) = s is InstantStep.Tap || s is InstantStep.Open || s is InstantStep.Act ||
+        (s is InstantStep.Ctl && s.control.tool in setOf("scroll", "pinch", "global_action", "drag", "hold_element"))
     private fun fromCaption(step: InstantStep) {
-        if (early.firedSoFar() > 1 || !direct(step)) return
+        if (early.firedSoFar() <= 1) captionHeld = false
+        // App opening runs from the captions too. After one step that needs the model, the later ones wait for it (keeps the order).
+        val now0 = direct(step) || (step is InstantStep.Open && !Shortcuts.aiFirst(app))
+        if (captionMuted || (live.modelWorking && touchesScreen(step))) return
+        if (captionHeld || !now0) { captionHeld = true; return }
         val done = mainRan.remove(key(step))
         if (done != null && System.currentTimeMillis() - done < 3_000L) return
         val now = System.currentTimeMillis()
@@ -194,12 +207,15 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
     @Volatile private var captionAt = 0L
     fun caption(words: String, last: Boolean) {
         val now = System.currentTimeMillis()
+        if (now - captionSeenAt > 1_500L) captionMuted = false
+        captionSeenAt = now
         early.caption(words, now - captionAt > 1_500L)
         captionAt = now
-        if (last) early.end()
+        if (last) { bareSettle?.cancel(); early.end(); captionMuted = false }
+        else bare(words, early)   // Gemini Live: a button's name alone taps without waiting for the end of speech
     }
     /** The caption's utterance is over but its words must not run. */
-    fun captionDropped() = early.reset()
+    fun captionDropped() { bareSettle?.cancel(); early.reset(); captionMuted = false }
 
     private fun safeTap(s: InstantStep.Tap): Boolean =
         !com.tarx.app.executor.LabelMatch.risky(s.query) && !com.tarx.app.executor.LabelMatch.risky(s.label) &&

@@ -29,7 +29,9 @@ object LiveTap {
                 (LabelMatch.key(n.text?.toString().orEmpty()) == want || LabelMatch.key(n.contentDescription?.toString().orEmpty()) == want)
         }
         // an icon and its caption inside one button are one target; two different buttons of the same name: do not guess
-        return hits.distinctBy { clickable(it) ?: it }
+        // a heading with the same words as a button is not a second button
+        val pressable = hits.filter { clickable(it) != null }.ifEmpty { hits }
+        return pressable.distinctBy { clickable(it) ?: it }
     }
 
     private fun clickable(n: AccessibilityNodeInfo): AccessibilityNodeInfo? {

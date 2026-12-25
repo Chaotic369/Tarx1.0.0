@@ -24,6 +24,8 @@ data class TaskRecord(
     val endedAt: Long = 0,
     val steps: List<Step> = emptyList(),
     val savedAs: String = "",
+    /** Taught step by step by the user: saved exactly as done. */
+    val taught: Boolean = false,
     val actionId: Long = 0,
 )
 
@@ -52,7 +54,10 @@ object TaskJournal {
     fun upsert(c: Context, r: TaskRecord) = synchronized(lock) {
         write(c, (listOf(r) + read(c).filter { it.id != r.id }).sortedByDescending { it.startedAt }.take(MAX))
     }
-    fun latestUnsaved(c: Context): TaskRecord? = load(c).firstOrNull { it.steps.isNotEmpty() && it.savedAs.isBlank() }
+    /** An automatic draft name ends in "(d MMM HH:mm)": the user has not named that task yet. */
+    val DRAFT = Regex(" \\(\\d{1,2} \\S+ \\d\\d:\\d\\d\\)$")
+    fun latestUnsaved(c: Context): TaskRecord? =
+        load(c).firstOrNull { it.steps.isNotEmpty() && (it.savedAs.isBlank() || DRAFT.containsMatchIn(it.savedAs)) }
     fun find(c: Context, q: String): TaskRecord? {
         val words = q.trim().lowercase().split(Regex("\\s+")).filter { it.length > 1 }
         if (words.isEmpty()) return null
@@ -90,18 +95,50 @@ class SkillTrace(private val ctx: Context) {
     val goal: String get() = cur?.goal.orEmpty()
     val startPkg: String? get() = cur?.pkg
 
+    private var mark = 0
+    private var skipBack = false
+    /** The user is teaching: one task until it is saved, nothing run on the side, nothing tidied away. */
+    @Volatile var teaching = false
+        private set
+
+    @Synchronized fun teach(on: Boolean) {
+        if (on && !teaching) close()
+        teaching = on
+    }
+    private var newSentence = false
+    private var lastStepAt = 0L
+
+    /** The next step may belong to a new task; [add] decides when it arrives. */
+    @Synchronized fun mayEnd() { newSentence = true }
+
+    /** Called for every sentence: a correction drops the steps done since the sentence before it. */
+    @Synchronized fun sentence(correction: Boolean) {
+        if (correction) { truncate(mark); skipBack = true }
+        mark = size()
+    }
+
     private fun persist(r: TaskRecord) { if (r.steps.isNotEmpty()) io.execute { TaskJournal.upsert(ctx, r) } }
 
     @Synchronized fun begin(goal: String, pkg: String?, contact: String = "") {
+        if (teaching) return
         close()
         val now = System.currentTimeMillis()
         said = hint
         cur = TaskRecord(id = now, goal = goal.take(120), pkg = pkg, contact = contact.trim(), startedAt = now)
     }
     @Synchronized fun add(s: Step, pkg: String?) {
+        // Going back to undo a mistake is not part of the task.
+        if (skipBack && (s.type == StepType.BACK || (s.type == StepType.GLOBAL && s.value.equals("back", true)))) return
+        skipBack = false
         val now = System.currentTimeMillis()
+        // A task spoken in several sentences stays one task, unless there was a long pause or another app is opened.
+        val old = cur
+        if (!teaching && newSentence && old != null && (old.savedAs.isNotBlank() || now - lastStepAt > 90_000L ||
+                (s.type == com.tarx.app.data.StepType.LAUNCH && s.value != old.pkg))) close()
+        newSentence = false
+        lastStepAt = now
         if (cur == null) said = hint
-        val c = cur ?: TaskRecord(id = now, goal = hint.take(120), pkg = pkg, startedAt = now)
+        val c = cur ?: TaskRecord(id = now, goal = hint.take(120), pkg = pkg, startedAt = now, taught = teaching)
         val next = c.copy(pkg = if (c.steps.isEmpty() && c.pkg == null) pkg else c.pkg, goal = c.goal.ifBlank { hint.take(120) }, steps = c.steps + s)
         cur = next; persist(next)
     }
@@ -118,7 +155,8 @@ class SkillTrace(private val ctx: Context) {
     @Synchronized fun size() = cur?.steps?.size ?: 0
 
     /** The task to save: the one in progress, otherwise the newest unsaved one from earlier (even from a previous session). */
-    @Synchronized fun recall(): TaskRecord? = cur?.takeIf { it.steps.isNotEmpty() } ?: TaskJournal.latestUnsaved(ctx)
+    @Synchronized fun recall(): TaskRecord? = cur?.takeIf { it.steps.isNotEmpty() }
+        ?: if (teaching) null else TaskJournal.latestUnsaved(ctx)?.takeIf { System.currentTimeMillis() - maxOf(it.startedAt, it.endedAt) < 10 * 60_000L }
 
     @Synchronized fun markSaved(r: TaskRecord, name: String, actionId: Long, contact: String) {
         val done = r.copy(savedAs = name, actionId = actionId, contact = contact.ifBlank { r.contact })
@@ -130,6 +168,9 @@ class SkillTrace(private val ctx: Context) {
         cur?.let { if (it.steps.isNotEmpty()) persist(it.copy(endedAt = System.currentTimeMillis())) }
         cur = null
         said = ""
+        mark = 0
+        skipBack = false
+        newSentence = false
     }
     @Synchronized fun clear() = close()
 }

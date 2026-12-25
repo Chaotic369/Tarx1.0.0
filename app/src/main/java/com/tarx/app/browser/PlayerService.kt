@@ -8,29 +8,117 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.MediaMetadata
+import android.media.session.MediaSession
+import android.media.session.PlaybackState
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.PowerManager
 import com.tarx.app.R
+import java.net.URL
 
-/** Keeps Tarx alive while the hidden player is playing: media notification and a wake lock. */
+/** Keeps Tarx alive while the hidden player is playing, and tells the system what is playing. */
 class PlayerService : Service() {
     private var lock: PowerManager.WakeLock? = null
     private var title = "Music"
+    private var channel = ""
+    /** The spoken words of the song being played; [title] becomes the video's own title. */
+    private var asked = ""
+    private var art: Bitmap? = null
+    private var shownId = ""
+    private var position = 0L
+    private var duration = 0L
+    private var paused = false
+    private val main = Handler(Looper.getMainLooper())
+    private var session: MediaSession? = null
+
+    /** Reads the real position and video from the page, so the seek bar and artwork stay true. */
+    private val poll = object : Runnable {
+        override fun run() {
+            TarxPlayer.status { id, pos, dur, isPaused ->
+                if (session == null) return@status
+                position = pos; duration = dur
+                val changed = paused != isPaused
+                paused = isPaused
+                if (id.isNotEmpty() && id != shownId) load(id)
+                publish()
+                if (changed) show()
+            }
+            main.postDelayed(this, 2_000L)
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    override fun onCreate() {
+        super.onCreate()
+        session = MediaSession(this, "Tarx").apply {
+            setCallback(object : MediaSession.Callback() {
+                override fun onPlay() { TarxPlayer.control("play") }
+                override fun onPause() { TarxPlayer.control("pause") }
+                override fun onStop() { TarxPlayer.stop(); stopSelf() }
+                override fun onSkipToNext() { TarxPlayer.control("next") }
+                override fun onSkipToPrevious() { TarxPlayer.control("previous") }
+                override fun onSeekTo(pos: Long) { TarxPlayer.seek(pos); position = pos; publish() }
+            })
+            isActive = true
+        }
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        intent?.getStringExtra("title")?.let { title = it }
-        val paused = intent?.action == PAUSED
-        show(paused)
+        intent?.getStringExtra("title")?.let { if (it != asked) { asked = it; title = it; channel = ""; art = null; shownId = ""; position = 0L; duration = 0L } }
+        if (intent?.action == PAUSED) paused = true
+        if (intent?.action == PLAYING) paused = false
+        publish()
+        show()
         when (intent?.action) {
             TOGGLE_PAUSE -> TarxPlayer.control("pause")
             TOGGLE_PLAY -> TarxPlayer.control("play")
             STOP -> { TarxPlayer.stop(); stopSelf() }
         }
-        if (paused) release() else if (intent?.action == PLAYING) hold()
+        if (intent?.action == PAUSED) release() else if (intent?.action == PLAYING) hold()
+        main.removeCallbacks(poll); main.postDelayed(poll, 800L)
         return START_NOT_STICKY
+    }
+
+    /** Title, channel and thumbnail of the video, fetched once per video. */
+    private fun load(id: String) {
+        shownId = id
+        Thread {
+            fun open(url: String) = URL(url).openConnection().apply { connectTimeout = 4000; readTimeout = 4000 }.getInputStream()
+            val info = runCatching {
+                org.json.JSONObject(open("https://www.youtube.com/oembed?format=json&url=https://www.youtube.com/watch?v=$id").use { it.readBytes().decodeToString() })
+            }.getOrNull()
+            val picture = listOf("maxresdefault", "mqdefault").firstNotNullOfOrNull { size ->
+                runCatching { open("https://i.ytimg.com/vi/$id/$size.jpg").use { BitmapFactory.decodeStream(it) } }.getOrNull()
+            }?.let { if (it.width > 640) Bitmap.createScaledBitmap(it, 640, it.height * 640 / it.width, true) else it }
+            main.post {
+                if (session == null || shownId != id) return@post
+                info?.optString("title")?.takeIf { it.isNotBlank() }?.let { title = it }
+                channel = info?.optString("author_name").orEmpty()
+                art = picture
+                publish(); show()
+            }
+        }.start()
+    }
+
+    private fun publish() {
+        val s = session ?: return
+        s.setMetadata(MediaMetadata.Builder()
+            .putString(MediaMetadata.METADATA_KEY_TITLE, title)
+            .putString(MediaMetadata.METADATA_KEY_ARTIST, channel.ifBlank { "YouTube" })
+            .putLong(MediaMetadata.METADATA_KEY_DURATION, duration)
+            .apply { art?.let { putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, it) } }
+            .build())
+        s.setPlaybackState(PlaybackState.Builder()
+            .setActions(PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_STOP or
+                PlaybackState.ACTION_SKIP_TO_NEXT or PlaybackState.ACTION_SKIP_TO_PREVIOUS or PlaybackState.ACTION_SEEK_TO)
+            .setState(if (paused) PlaybackState.STATE_PAUSED else PlaybackState.STATE_PLAYING, position, if (paused) 0f else 1f)
+            .build())
     }
 
     private fun hold() {
@@ -40,10 +128,11 @@ class PlayerService : Service() {
 
     private fun release() { lock?.takeIf { it.isHeld }?.release(); lock = null }
 
-    private fun action(name: String, label: String) = Notification.Action.Builder(null, label,
+    private fun action(icon: Int, name: String, label: String) = Notification.Action.Builder(
+        android.graphics.drawable.Icon.createWithResource(this, icon), label,
         PendingIntent.getService(this, name.hashCode(), Intent(this, PlayerService::class.java).setAction(name), PendingIntent.FLAG_IMMUTABLE)).build()
 
-    private fun show(paused: Boolean) {
+    private fun show() {
         getSystemService(NotificationManager::class.java)
             .createNotificationChannel(NotificationChannel(CHANNEL, "Player", NotificationManager.IMPORTANCE_LOW))
         val open = PendingIntent.getActivity(this, 1,
@@ -53,17 +142,24 @@ class PlayerService : Service() {
             .setSmallIcon(R.drawable.ic_stat_player)
             .setColor(runCatching { android.graphics.Color.parseColor(com.tarx.app.TarxApp.get(this).latestPrefs.accent) }.getOrDefault(0xFF6C72F5.toInt()))
             .setContentTitle(title)
-            .setContentText(if (paused) "Paused" else "Playing in Tarx")
+            .setContentText(channel.ifBlank { if (paused) "Paused" else "Playing in Tarx" })
+            .setLargeIcon(art)
             .setContentIntent(open)
-            .setOngoing(true)
-            .addAction(if (paused) action(TOGGLE_PLAY, "Play") else action(TOGGLE_PAUSE, "Pause"))
-            .addAction(action(STOP, "Stop"))
-            .setStyle(Notification.MediaStyle().setShowActionsInCompactView(0, 1))
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setOngoing(!paused)
+            .addAction(if (paused) action(android.R.drawable.ic_media_play, TOGGLE_PLAY, "Play") else action(android.R.drawable.ic_media_pause, TOGGLE_PAUSE, "Pause"))
+            .addAction(action(android.R.drawable.ic_menu_close_clear_cancel, STOP, "Stop"))
+            .setStyle(Notification.MediaStyle().setMediaSession(session?.sessionToken).setShowActionsInCompactView(0, 1))
             .build()
         if (Build.VERSION.SDK_INT >= 29) startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK) else startForeground(ID, n)
     }
 
-    override fun onDestroy() { release(); super.onDestroy() }
+    override fun onDestroy() {
+        main.removeCallbacks(poll)
+        session?.release(); session = null
+        release()
+        super.onDestroy()
+    }
 
     companion object {
         const val PLAYING = "tarx.player.PLAYING"

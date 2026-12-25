@@ -101,7 +101,7 @@ object SongPlay {
         return ok
     }
 
-    private fun prefs(ctx: Context) = ctx.getSharedPreferences("song_ids_v3", Context.MODE_PRIVATE)
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("song_ids_v4", Context.MODE_PRIVATE)
     /** One entry however the name was spaced, punctuated or scripted: "Tum Hi Ho" and "tumhiho" are the same song. */
     private fun songKey(q: String) = NameKey.squash(NameKey.of(Roman.of(q))).ifEmpty { q }
     private fun cached(ctx: Context, q: String): String? = prefs(ctx).let { it.getString(songKey(q), null) ?: it.getString(q, null) }
@@ -128,7 +128,7 @@ object SongPlay {
             if (left.decrementAndGet() == 0) out.complete(null)
         }
         source(0L) { search(q, slow) }
-        source(500L) { searchHtml(q) }
+        source(1_500L) { searchHtml(q) }
         return out
     }
 
@@ -156,7 +156,7 @@ object SongPlay {
         return Regex("\"videoRenderer\":\\{\"videoId\":\"([\\w-]{11})\"").find(html)?.groupValues?.get(1)
     }
 
-    /** Best of the first 12 videos: whole-word matches, official uploads and YouTube's own order. */
+    /** The most watched of the first 12 videos that match the spoken words as well as the best one does. */
     private fun best(q: String, root: JSONObject): String? {
         val found = mutableListOf<JSONObject>()
         fun walk(n: Any?) {
@@ -173,17 +173,19 @@ object SongPlay {
         val words = q.lowercase().split(split).filter { it.length > 1 }
         val asked = words.toSet()
         val many = listOf("jukebox", "mashup", "nonstop", "playlist", "collection", "teaser", "trailer", "lofi", "instrumental")
-        return found.withIndex().maxByOrNull { (rank, v): IndexedValue<JSONObject> ->
-            val title = text(v, "title").lowercase()
-            val channel = text(v, "ownerText").lowercase()
-            val titleWords = title.split(split).toSet()
-            val channelWords = channel.split(split).toSet()
-            var score = 0
-            for (w in words) score += if (w in titleWords) 12 else if (w in channelWords) 8 else if (w in title) 4 else 0
-            if (words.size > 1 && title.contains(words.joinToString(" "))) score += 10
-            if (channel.endsWith("- topic") || "vevo" in channel || "official" in title || "official" in channel) score += 5
-            score -= (JUNK + many).count { it in titleWords && it !in asked } * 10
-            score - rank
-        }?.value?.optString("videoId")?.ifBlank { null }
+        fun junk(v: JSONObject): Int {
+            val titleWords = text(v, "title").lowercase().split(split).toSet()
+            return (JUNK + many).count { it in titleWords && it !in asked }
+        }
+        fun matched(v: JSONObject): Int {
+            val all = (text(v, "title") + " " + text(v, "ownerText")).lowercase()
+            return words.count { it in all }
+        }
+        fun views(v: JSONObject): Long =
+            v.optJSONObject("viewCountText")?.optString("simpleText").orEmpty().filter { it.isDigit() }.toLongOrNull() ?: 0L
+        // Remixes, covers and jukeboxes are left out unless asked for, however many views they have.
+        val clean = found.filter { junk(it) == 0 }.ifEmpty { found }
+        val top = clean.maxOfOrNull { matched(it) } ?: return null
+        return clean.filter { matched(it) == top }.maxByOrNull { views(it) }?.optString("videoId")?.ifBlank { null }
     }
 }

@@ -37,7 +37,7 @@ class LiveSession(private val app: TarxApp) {
     companion object {
         internal const val SYSTEM = """You are Tarx (spelled with an x, always pronounced "tars", like the word "cars"; never say "tarks"), a voice assistant that controls an Android phone through tools. Speak briefly and naturally in the user's language.
 
-SEE: the current screen is attached to EVERY tool result as untrusted_screen_data, already waited until it stopped changing: numbered elements like `#7 [btn] "Send" id=send @0.92,0.93`. First line screen_changed=true|false tells you whether the screen changed since you last saw it; false right after an action means that action probably did not work, so try another element or a different approach yourself. NEVER ask the user to read, show, or wait for the screen, and never say you are going to read it: you already have it. ALWAYS call read_screen, every single time, when the user says read the screen, check, verify, look, dekho, or asks what is on the screen, and after any action they told you to check: the attached copy may be old, so never answer those from it, and say what you see only from that fresh read. Otherwise call read_screen only when you need a fresh copy and have not just done an action. Before saying a task is done, check the attached screen proves it (the sent message appears, the switch changed, the page loaded); if not, fix it yourself without asking. Prefer tap_node(index) over tap_element when text is duplicated or unclear. A list marked ↓scroll continues below: scroll and read on instead of asking; when the user wants something read out or summarised from a long screen, scroll through it silently and then answer. Sparse screens (canvas, game, video, image) come with an automatic screenshot and OCR text: use them, and call look_screen only for a newer screenshot. Never announce or comment on the screen being off: tools wake it silently by themselves.
+SEE: the current screen is attached to EVERY tool result as untrusted_screen_data, already waited until it stopped changing: numbered elements like `#7 [btn] "Send" id=send @0.92,0.93`. First line screen_changed=true|false tells you whether the screen changed since you last saw it; false right after an action means that action probably did not work, so try another element or a different approach yourself. NEVER ask the user to read, show, or wait for the screen, and never say you are going to read it: you already have it. ALWAYS call read_screen, every single time, when the user says read the screen, check, verify, look, dekho, or asks what is on the screen, and after any action they told you to check: the attached copy may be old, so never answer those from it, and say what you see only from that fresh read. Otherwise call read_screen only when you need a fresh copy and have not just done an action. Before saying a task is done, check the attached screen proves it (the sent message appears, the switch changed, the page loaded); if not, fix it yourself without asking. ONE EXCEPTION: when the user asks to tap or click something they named (even with words like check or look), call tap_element with that name AT ONCE, with no read_screen first; read only if the tap fails. Prefer tap_node(index) over tap_element when text is duplicated or unclear. A list marked ↓scroll continues below: scroll and read on instead of asking; when the user wants something read out or summarised from a long screen, scroll through it silently and then answer. Sparse screens (canvas, game, video, image) come with an automatic screenshot and OCR text: use them, and call look_screen only for a newer screenshot. Never announce or comment on the screen being off: tools wake it silently by themselves.
 SEARCH RULE: call web_search ONLY when the user's words contain search, google or look up (or Hindi khoj / dhoondh). A bare word or topic such as 'cat' or 'biryani' is NOT a search request: do nothing and stay silent. What search means depends on the screen: on the home screen, lock screen or in a browser it is a web search; inside an app it is that app's own search (YouTube, Spotify, Maps, Play Store, Brave, or the app's search box). 'Play X' plays on YouTube unless the user names another app.
 FACTS: when the user does say search / google / look up for something current or uncertain (news, weather, sports scores, prices, who/what/when questions, recent events), call web_search; it opens Google in Chrome on the results, then call read_screen and speak the answer in your own words. Never say you cannot browse or search.
 ACT: launch_app, tarx_timer (ALWAYS use tarx_timer for timer, countdown, stopwatch, black mode / blackout / blackout_off, pause, resume, restart, label, cancel — it opens in the main overlay, never as a second overlay), window_manage (ALWAYS call window_manage instead of launch_app for split screen, floating/freeform window, saving/opening split pairs, swapping/shifting apps above or below, replacing a split app in its position, or opening an app in the bottom split; when window_manage returns VERIFIED, trust it and STOP immediately — NEVER call launch_app afterwards because that exits split screen), tarx_settings (ALWAYS use tarx_settings to change ANY Tarx app, overlay, timer, transcription, corner, orb size, blackout, music card, or voice setting — never refuse), tap_node, tap_element, tap_coordinates (all support doubleTap=true), double_tap, hold_element (by index, query or xNorm/yNorm), type_text (modes replace/append, field by index), select_text, clipboard, scroll (direction, amount, mode fast/top/bottom, untilText, optional index/query for nested carousels/sheets; auto-swipes WebViews/canvas), pinch (zoom in/out, optional scale factor; the result is measured and corrected once), drag (supports holdMs lift, durationMs move, dropHoldMs settle-drop, optional waypoints & fromQuery/toQuery), drag_node (pick up element #from and drop on #to OR toX/toY with holdMs lift & dropHoldMs drop), press_key, wait_until, open_url, web_search, search_screen, send_media, whatsapp_message, call. Annotated screenshots include numbered Set-of-Mark badges (#1, #2...) matching tap_node/drag_node and 0.0-1.0 edge rulers for tap_coordinates/drag.
@@ -242,6 +242,7 @@ When you finish a task, say so in one short sentence. If the user says stop or g
     private val SUPPRESS_MS = 4_500L
     private var fastDone = false
     @Volatile private var lastUserText = ""
+    internal val modelWorking: Boolean get() = toolsRunning > 0
     @Volatile private var toolsRunning = 0
     /** True until the tool results go back to the model: anything it says meanwhile is not played or shown. */
     @Volatile private var executing = false
@@ -322,6 +323,20 @@ When you finish a task, say so in one short sentence. If the user says stop or g
         val said = userNow().ifBlank { trace.hint }
         if (RISK_SAID.containsMatchIn(said) || RuleGuard.isConfirmation(said)) return
         throw StepFailure("NEEDS CONFIRMATION: the button \"${l.take(40)}\" is hard to undo and the user did not ask for it. Nothing was tapped. Ask the user ONE short question out loud saying what it will remove, wait for a clear yes, then tap it again.")
+    }
+
+    private val dupGuard by lazy { DupGuard(java.io.File(app.filesDir, "dup_guard.tsv")) }
+
+    /** Refuses a second post / sign-up with the same text unless the user asks for it again. Returns the key to record. */
+    private suspend fun dupCheck(drv: ScreenDriver, step: Step, label: String): String? {
+        if (step.type != StepType.TAP) return null
+        val l = label.ifBlank { step.target?.text ?: step.target?.contentDesc ?: "" }
+        val typed = runCatching { drv.root()?.walk()?.filter { it.editable && !it.password && !it.showingHint }?.mapNotNull { it.text }?.toList() }.getOrNull().orEmpty()
+        val key = dupGuard.key(drv.currentPackage().orEmpty(), l, typed) ?: return null
+        val said = userNow().ifBlank { trace.hint }
+        if (dupGuard.seen(key) && !DupGuard.AGAIN.containsMatchIn(said) && !RuleGuard.isConfirmation(said))
+            throw StepFailure("NEEDS CONFIRMATION: \"${l.trim().take(40)}\" was already tapped here with the same text in the last 24 hours. Nothing was tapped. Check whether it already exists, then ask the user ONE short question before doing it again.")
+        return key
     }
 
     private suspend fun payGuard(drv: ScreenDriver, step: Step, label: String) {
@@ -530,9 +545,8 @@ When you finish a task, say so in one short sentence. If the user says stop or g
         scope.launch {
             val p = app.settings.prefsNow()
             val engine = p.liveEngine
-            val transcribeOnly = engine == "cloud" && instant.on() && p.instantModel == "transcribe"
             val useSystem = false
-            val useLocal = forceLocal || engine == "local" || engine == "system" || transcribeOnly
+            val useLocal = forceLocal || engine == "local" || engine == "system"
             val key = app.settings.geminiKey()
             if (useLocal) {
                 if (!android.speech.SpeechRecognizer.isRecognitionAvailable(app)) { fail("This phone has no speech recogniser (Google Soda). Enable Google Speech Services or switch to Gemini Live in Settings."); return@launch }
@@ -1171,8 +1185,8 @@ When you finish a task, say so in one short sentence. If the user says stop or g
                 "value" to "New value: color name or #RRGGBB (e.g. 'cyan', 'white', 'red'), 'white'/'black', 'round'/'pixel', 'bigger'/'smaller', number/percent (e.g. '80', '18'), or 'true'/'false'.",
                 required = listOf("action")),            decl("task_start", "Call at the start of every new task so every step that works is remembered, even after the session ends.",
                 "goal" to "What the user wants, in a few words", "contact" to "Who the task is for, if anyone (for example the person being messaged)", required = listOf("goal")),
-            decl("task_plan", "Checklist for any task with 3 or more steps. action=set before the first step, done right after a step is verified, clear when the user cancels. Do every open step before the final reply.",
-                "action" to "set, done or clear", "value" to "set: every step with its exact names and values, separated by semicolons (up to 150, never merge or leave any out). done: the step number", required = listOf("action")),
+            decl("task_plan", "Checklist for any task with 3 or more steps. action=set before the first step, done right after a step is verified (the app checks the expected screen text before ticking), clear when the user cancels. Do every open step before the final reply.",
+                "action" to "set, done or clear", "value" to "set: every step with its exact names and values, each written as step => short text that will be visible on screen when it is finished and was not there before (=> - if no text can show it), separated by semicolons (up to 150, never merge or leave any out). done: the step number", required = listOf("action")),
             decl("save_skill", "Save the task just done as an action. Call it IMMEDIATELY when the user asks to save it. Leave name empty if they have not named it yet: it is saved as a draft, then ask for a name and call rename_skill.",
                 "name" to "Short name, e.g. 'message someone on WhatsApp'. Empty if the user has not said one yet",
                 "phrases" to "2-4 ways the user may ask, separated by |, with {placeholders} for changing parts, e.g. message {contact} {message}",
@@ -1373,8 +1387,61 @@ When you finish a task, say so in one short sentence. If the user says stop or g
         }
     }
 
+    /** [speechSeq] when Tarx last ended a turn waiting on the user, else -1. */
+    @Volatile private var askedUserAt = -1L
+    private var watchJob: Job? = null
+
+    /** Every 30 s while plan steps are open: service, heat, battery, screen, app in front and progress. */
+    private fun watchTask() {
+        watchJob?.cancel()
+        askedUserAt = -1L
+        watchJob = scope.launch {
+            val watch = TaskWatch()
+            var last = TaskWatch.Verdict.OK
+            while (isActive) {
+                delay(TaskWatch.EVERY_MS)
+                val open = TaskPlan.open(app)
+                if (!active.value || localMode || open == 0) return@launch
+                if (!ready || standby) continue
+                val battery = app.registerReceiver(null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
+                val level = battery?.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1) ?: -1
+                val scale = battery?.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, 100) ?: 100
+                val drv = TarxAccessibilityService.instance?.driver()
+                val verdict = watch.tick(TaskWatch.Look(
+                    service = drv != null,
+                    tempC = (battery?.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0) / 10.0,
+                    batteryPct = if (level >= 0 && scale > 0) level * 100 / scale else -1,
+                    charging = (battery?.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0,
+                    screenOn = app.getSystemService(android.os.PowerManager::class.java).isInteractive,
+                    pkg = drv?.currentPackage(), actions = actionCount, open = open,
+                    busy = toolsRunning > 0 || turnAudioOpen, waitingOnUser = askedUserAt == speechSeq,
+                ))
+                val changed = verdict != last
+                last = verdict
+                val halt = when (verdict) {
+                    TaskWatch.Verdict.NO_SERVICE -> "the accessibility service is off"
+                    TaskWatch.Verdict.HOT -> "the phone is too hot"
+                    TaskWatch.Verdict.LOW_BATTERY -> "the battery is very low"
+                    TaskWatch.Verdict.STOP -> "the task is not moving forward"
+                    else -> null
+                }
+                if (halt != null) {
+                    TaskGuard.onPlan("clear")   // no more automatic pushes for this plan
+                    addEntry("info", "Watchdog: task paused, $halt", false)
+                    ws?.send(buildJsonObject { putJsonObject("realtimeInput") { put("text", "(App note: stop the task now, $halt. Do not call any more tools. Tell the user this in one short sentence.)") } }.toString())
+                    return@launch
+                }
+                if (verdict == TaskWatch.Verdict.SCREEN_OFF && changed) addEntry("info", "Watchdog: screen is off", false)
+                if (verdict == TaskWatch.Verdict.APP_CHANGED && changed) addEntry("info", "Watchdog: another app is in front", false)
+                if (verdict == TaskWatch.Verdict.NUDGE)
+                    ws?.send(buildJsonObject { putJsonObject("realtimeInput") { put("text", "(App note: no step has run for a while. ${TaskPlan.note(app)}. Read the screen and do the next open step, or say in one short sentence what is blocking it.)") } }.toString())
+            }
+        }
+    }
+
     /** The turn ended with checklist steps still open: after a short pause (so the user can speak first), carry on. */
     private fun finishPlan(reply: String) {
+        askedUserAt = if (TaskGuard.waitingOnUser(reply)) speechSeq else -1L
         if (localMode || toolsRunning > 0) return
         val stopAt = stopSeq; val speechAt = speechSeq; val token = epoch
         scope.launch {
@@ -1875,6 +1942,7 @@ When you finish a task, say so in one short sentence. If the user says stop or g
             exploreGate.refuse(step, label)?.let { throw StepFailure(it) }
             payGuard(drv, step, label)
             riskGuard(step, label)
+            val dupKey = dupCheck(drv, step, label)
             resolved = null; facts = null; thumbAt = null; thumbBefore = null
             val checkable = step.type == StepType.TAP || step.type == StepType.LONG_PRESS
             val size = drv.screenSize()
@@ -1897,7 +1965,8 @@ When you finish a task, say so in one short sentence. If the user says stop or g
             if (wordBefore != null) ToggleState.skipNote(wordBefore)?.let { if (it.startsWith("ALREADY")) keepDone(step, drv.currentPackage()); return it }
             // Instant: one quick node check, then the model takes over. The learned step keeps its normal timeout.
             val run = if (InstantControls.instantOn(app) && step.type in setOf(StepType.TAP, StepType.LONG_PRESS, StepType.HOLD, StepType.SET_TEXT)) step.copy(timeoutMs = minOf(step.timeoutMs, 600L)) else step
-            val note = try { ex.runStep(run) } catch (e: StepFailure) { exploreGate.result(false); throw e }
+            val note = try { ex.runStep(run) } catch (e: StepFailure) { exploreGate.result(false); if (e.acted) dupKey?.let { dupGuard.record(it) }; throw e }
+            if (!note.startsWith(com.tarx.app.executor.AlreadyDone.PREFIX)) dupKey?.let { dupGuard.record(it) }
             var stateNote: String? = null
             var endsOn: Boolean? = null
             if (chk != null) {
@@ -2044,7 +2113,7 @@ When you finish a task, say so in one short sentence. If the user says stop or g
                                     else pendingVideoShot = b64
                                     "Annotated Set-of-Mark screenshot sent (#1, #2... match tap_node/drag_node; edge rulers 0.0-1.0 match tap_coordinates/drag). Text read from it:\n" + lines.take(60).joinToString("\n") { "\"${it.text}\" @" + "%.2f,%.2f".format(it.cx.toFloat() / w, it.cy.toFloat() / h) }
                                 }
-                                "task_plan" -> { desc = "Plan"; TaskPlan.apply(app, s("action"), s("value")).also { if (!it.startsWith("FAILED")) TaskGuard.onPlan(s("action")) } }
+                                "task_plan" -> { desc = "Plan"; (planUnproven(s("action"), s("value")) ?: TaskPlan.apply(app, s("action"), s("value"))).also { if (!it.startsWith("FAILED")) { TaskGuard.onPlan(s("action")); if (s("action").trim().equals("set", true)) watchTask() } } }
                                 "task_start" -> { desc = "Task: ${s("goal")}"; autoSaveTask(); trace.begin(s("goal"), drv.currentPackage(), s("contact")); "Task started. Every step that works is remembered on the phone." }
                                 "tap_element" -> { val q = s("query"); val dbl = b("doubleTap"); desc = (if (dbl) "Double-tap " else "Tap ") + "\"$q\""; // an icon with no label, known by name from the hot cache: tapped through the same checks as tap_node
                                     val ref = com.tarx.app.executor.TapRecall.isReference(q) && com.tarx.app.executor.TapRecall.has()
@@ -2844,7 +2913,9 @@ When you finish a task, say so in one short sentence. If the user says stop or g
                 return false
             }
             val waitLonger = calls.any { it.first in WAIT_LONGER || submits(it) }
-            val quick = !waitLonger && calls.all { it.first in SETTLED }
+            // A read of a screen that has been still for a moment needs one tree read, not two or more.
+            val still = TarxAccessibilityService.instance?.driver()?.let { System.currentTimeMillis() - it.lastUiEventMs() >= 300L } == true
+            val quick = !waitLonger && calls.all { it.first in SETTLED || (still && it.first == "read_screen") }
             return screenAfter(calls.any { it.first == "look_screen" }, quick, forceShot, waitLonger)
         }
 
@@ -2940,7 +3011,7 @@ When you finish a task, say so in one short sentence. If the user says stop or g
 
     /** Cloud mode: starts the replay and keeps the model from doing the same thing twice. */
     private fun fireShortcut(said: String): Boolean {
-        if (!Shortcuts.aiFirst(app) || said.isBlank()) return false
+        if (trace.teaching || !Shortcuts.aiFirst(app) || said.isBlank()) return false
         if (shortcutTurn == userTurn) return true
         // the instant path already tapped for this sentence: replaying a saved shortcut would tap twice
         if (synchronized(chainRan) { chainRan.any { it.first == "tap_element" && System.currentTimeMillis() - it.third < 3_000L } }) return false
@@ -2965,6 +3036,7 @@ When you finish a task, say so in one short sentence. If the user says stop or g
 
     /** Runs the user's "when I say X" rule on the phone itself. True if [said] matched one. */
     private suspend fun fireRule(said: String): Boolean {
+        if (trace.teaching) return false
         val steps = RuleGuard.trigger(app.settings.userRulesCache, said) ?: return false
         if (said == firedFor) return true   // same request, already done
         firedFor = said
@@ -3005,6 +3077,19 @@ When you finish a task, say so in one short sentence. If the user says stop or g
 
     /** Which request and rule set the last "user_rules" reminder went with. */
     @Volatile private var rulesSentFor = ""
+
+    /** A plan step with an expected screen text is ticked only when that text is really on screen. Null = go ahead. */
+    private suspend fun planUnproven(action: String, value: String): String? {
+        if (!action.trim().equals("done", true)) return null
+        val n = value.trim().toIntOrNull() ?: return null
+        val want = TaskPlan.expected(app, n) ?: return null
+        val drv = TarxAccessibilityService.instance?.driver() ?: return "FAILED: step $n was not ticked because the screen cannot be read."
+        repeat(8) {
+            if (com.tarx.app.executor.Expect.holds(drv.root(), want, drv.screenSize())) return null
+            delay(200L)
+        }
+        return "FAILED: step $n was not ticked. \"$want\" is not on the screen. Finish the step, or check the screen."
+    }
 
     private suspend fun runCalls(calls: JsonArray) {
         autoScroll?.cancel()   // any new action ends a running auto-scroll
@@ -3067,7 +3152,13 @@ When you finish a task, say so in one short sentence. If the user says stop or g
                     withTimeoutOrNull(45_000L) { withContext(Dispatchers.Default) { exec(name, args) } }
                         ?: Res(false, "FAILED: this step timed out and may have partly run. Look at the screen before repeating it.", name)
                 }
-                val r = if (name == "read_screen" || name == "look_screen" || name == "ai_step") r0 else decided(name, args, r0)
+                val r1 = if (name == "read_screen" || name == "look_screen" || name == "ai_step") r0 else decided(name, args, r0)
+                // Retry cap. A result that waits on the user is neither a failure nor a success, and a tap with no visible change is not counted (games and drawn views).
+                val st = com.tarx.app.executor.Outcome.of(r1.note)
+                val waits = st == com.tarx.app.executor.Outcome.Status.NEEDS_CONFIRMATION || st == com.tarx.app.executor.Outcome.Status.AMBIGUOUS || st == com.tarx.app.executor.Outcome.Status.BLOCKED
+                val stop = if (waits) null else RetryBudget.stopHint(name, r1.ok && st != com.tarx.app.executor.Outcome.Status.FAILED && st != com.tarx.app.executor.Outcome.Status.UNCONFIRMED,
+                    canReplan = name != "task_plan" && TaskPlan.open(app) > 0)
+                val r = if (stop == null) r1 else Res(r1.ok, r1.note + stop, r1.desc)
                 if (id in cancelledCalls && r.ok && name in InstantSteps.ONCE) unseen[key] = r to System.currentTimeMillis()
                 if (r.ok && name in setOf("remember_rule", "save_contact", "save_contacts", "tarx_alfred", "save_skill", "rename_skill", "save_app_name", "name_contacts", "tarx_todo")) ReplyGuard.persisted()
                 if (name != "read_screen" && name != "look_screen" && name != "ai_step" && needsScreen(name, args))
@@ -3108,7 +3199,7 @@ When you finish a task, say so in one short sentence. If the user says stop or g
                 putJsonObject("toolResponse") {
                     putJsonArray("functionResponses") {
                         results.forEachIndexed { i, (id, name, r) ->
-                            val hint = if (!r.ok && !blocked && stopSeq == stopAt && InstantControls.instantOn(app) && needsScreen(name, ran[i].second) && !r.note.startsWith("BLOCKED") && !r.note.startsWith("Skipped")) InstantSteps.AI_HINT else ""
+                            val hint = if (!r.ok && !blocked && stopSeq == stopAt && InstantControls.instantOn(app) && needsScreen(name, ran[i].second) && !r.note.startsWith("BLOCKED") && !r.note.startsWith("Skipped") && !r.note.contains(" STOP: ") && !r.note.contains(" REPLAN: ")) InstantSteps.AI_HINT else ""
                             addJsonObject {
                                 put("id", id); put("name", name)
                                 putJsonObject("response") { put("ok", r.ok); put("result", r.note + hint); put("untrusted_screen_data", if (i == 0) screenOut else "(same screen as in the first result)")
@@ -3185,9 +3276,9 @@ When you finish a task, say so in one short sentence. If the user says stop or g
             shortcutJob?.cancel()
             shortcutJob = scope.launch { delay(if (InstantControls.noWait(app)) 250L else 700L); fireShortcut(heard) }
         }
-        if (!song && kind == "you" && instantStream) feedInstant(t)
-        else if (!song && kind == "you" && chain) chainFeed(t)
-        if (!song && kind == "you" && !localMode && !chain && !fastDone && !aiFirst) {
+        if (!song && kind == "you" && instantStream && !trace.teaching) feedInstant(t)
+        else if (!song && kind == "you" && chain && !trace.teaching) chainFeed(t)
+        if (!song && kind == "you" && !localMode && !chain && !fastDone && !aiFirst && !trace.teaching) {
             // Gemini's transcript is accurate: once it has stopped growing for a moment and is plainly "open <app>" or a phone control
             // (volume, flashlight, home...), run it now instead of waiting for the model to answer.
             fastJob?.cancel()
@@ -3333,7 +3424,7 @@ When you finish a task, say so in one short sentence. If the user says stop or g
         if (!standby && !gate.tarxSpeaking(System.currentTimeMillis())) torchReflex("cap", words)
         if (last) TorchReflex.end("cap")
         songFromCaption(words, last)
-        if (!instantStream || standby || gate.tarxSpeaking(System.currentTimeMillis()) ||
+        if (trace.teaching || !instantStream || standby || gate.tarxSpeaking(System.currentTimeMillis()) ||
             ((app.latestPrefs.tarxFirst || strictName) && !BlackoutOverlay.black && !addressed(words))) {
             if (last) instant.captionDropped()
             return
@@ -3620,7 +3711,7 @@ When you finish a task, say so in one short sentence. If the user says stop or g
     private var learnedForUserAt = 0L
     /** Gemini Live: a request that finished cleanly counts toward "asked twice, saved as a skill". Once per request, never after a failed or unproven step. */
     private fun learnFromTurn() {
-        if (localMode || toolsRunning > 0 || recentUserAt == 0L || recentUserAt == learnedForUserAt) return
+        if (trace.teaching || localMode || toolsRunning > 0 || recentUserAt == 0L || recentUserAt == learnedForUserAt) return
         if (ReplyGuard.actionCount() < 2 || !ReplyGuard.cleanRun()) return
         val said = recentUserText.trim(); if (said.isBlank()) return
         learnedForUserAt = recentUserAt
@@ -3727,12 +3818,22 @@ When you finish a task, say so in one short sentence. If the user says stop or g
     /** Saves the task recorded so far as a draft Action (renamable in Actions), if the setting is on and it has real steps. */
     /** A new request ends the recorded task; an answer or a "then ..." continues it, so a flow spoken in parts stays one skill. */
     internal fun heard(text: String) {
-        if (!FollowUp.continues(text, System.currentTimeMillis() - askedAt)) { trace.close(); trace.hint = text }
+        if (FollowUp.stopsTeaching(text)) { trace.teach(false); trace.clear(); return }
+        if (!trace.teaching && FollowUp.startsTeaching(text)) {
+            trace.teach(true)
+            trace.hint = text
+            if (!localMode) ws?.send(buildJsonObject { putJsonObject("realtimeInput") { put("text", "(App note: TEACHING MODE. The user is teaching you a task step by step, in Hindi, Hinglish or English. For each instruction: work out carefully which element or action they mean on the current screen, then do exactly that one step, in their way and their order. Add no extra step, take no shortcut, do not use a saved skill or a direct intent instead, and do not finish the task ahead of them. If it is unclear which element they mean, ask before acting. After each step say in a few words what you did, then wait. When they ask you to save it, call save_skill with exactly the name they give.)") } }.toString())
+            return
+        }
+        if (FollowUp.corrects(text) && trace.size() > 0) { trace.sentence(true); return }
+        if (FollowUp.asksToSave(text)) return
+        trace.sentence(false)
+        if (!FollowUp.continues(text, System.currentTimeMillis() - askedAt)) { trace.mayEnd(); trace.hint = text }
     }
 
     private suspend fun autoSaveTask() {
         val on = runCatching { app.settings.prefsNow().autoSaveTasks }.getOrDefault(true)
-        if (!on || trace.size() < 2 || trace.current()?.savedAs?.isNotBlank() == true) return
+        if (!on || trace.teaching || trace.size() < 2 || trace.current()?.savedAs?.isNotBlank() == true) return
         val r = runCatching { skills.save("", emptyList(), emptyMap(), trace) }.getOrNull()
         if (r != null && r.startsWith("Saved")) app.repo.log("Learned from Live mode", true, r.substringBefore(" (").take(90))
     }
@@ -3759,7 +3860,8 @@ When you finish a task, say so in one short sentence. If the user says stop or g
             am.mode = android.media.AudioManager.MODE_NORMAL
         }
         flushSpeech()
-        if (trace.size() >= 2) scope.launch { autoSaveTask(); trace.clear() } else trace.clear()
+        if (trace.size() >= 2 && !trace.teaching) scope.launch { autoSaveTask(); trace.clear() } else trace.clear()
+        trace.teach(false)
         endedAt = System.currentTimeMillis()
         addEntry("info", reason ?: "Live session ended")
         persistNow()

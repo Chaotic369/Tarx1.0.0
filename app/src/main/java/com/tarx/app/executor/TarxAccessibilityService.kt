@@ -27,7 +27,7 @@ class RealNode(private val n: AccessibilityNodeInfo, private val ctx: Context? =
     override val contentDesc get() = n.contentDescription?.toString()
     override val hint: String? get() = (if (Build.VERSION.SDK_INT >= 26) n.hintText?.toString() else null)?.takeIf { it.isNotBlank() }
         ?: if (Build.VERSION.SDK_INT >= 28) n.tooltipText?.toString() else null
-    override val bounds: Bounds get() { val r = Rect(); n.getBoundsInScreen(r); return Bounds(r.left, r.top, r.right, r.bottom) }
+    override val bounds: Bounds get() { val r = Rect(); n.getBoundsInScreen(r); return SafeArea.visiblePart(Bounds(r.left, r.top, r.right, r.bottom)) }
     override val editable get() = n.isEditable
     override val password get() = n.isPassword
     override val scrollable get() = n.isScrollable
@@ -61,7 +61,7 @@ class RealNode(private val n: AccessibilityNodeInfo, private val ctx: Context? =
     private fun clickableAncestor(): AccessibilityNodeInfo? {
         var c: AccessibilityNodeInfo? = n
         while (c != null && !c.isClickable && c.actionList.none { it.id == AccessibilityNodeInfo.ACTION_CLICK }) c = c.parent
-        return c
+        return c?.takeIf { it == n || !it.isScrollable }
     }
     private fun longClickableAncestor(): AccessibilityNodeInfo? {
         var c: AccessibilityNodeInfo? = n
@@ -179,7 +179,8 @@ class TarxAccessibilityService : AccessibilityService() {
      */
     fun scheduleHotRefresh(delayMs: Long = 110L, learn: Boolean = true) {
         if (learn) hotLearn.set(true)
-        hotRequests.trySend(if (com.tarx.app.assistant.InstantControls.noWait(this) && learn) 0L else delayMs)
+        look()   // queued the moment the change arrives, even while a tree read is still running
+        hotRequests.trySend(if (listening() || (com.tarx.app.assistant.InstantControls.noWait(this) && learn)) 0L else delayMs)
     }
 
     private fun startHotWorker() {
@@ -191,7 +192,6 @@ class TarxAccessibilityService : AccessibilityService() {
                 val asked = withTimeoutOrNull(1_000L) { hotRequests.receive() }
                 val first = asked ?: if (listening() || ScreenIndex.dirty ||
                     System.currentTimeMillis() - ScreenIndex.snapshot.updatedAt > IDLE_MAX_AGE_MS) 0L else continue
-                if (asked != null) look()   // the screenshot does not wait for the tree read
                 var due = SystemClock.uptimeMillis() + first
                 while (true) {
                     val left = due - SystemClock.uptimeMillis()
@@ -203,7 +203,8 @@ class TarxAccessibilityService : AccessibilityService() {
                 val began = SystemClock.uptimeMillis()
                 refreshNow(hotLearn.getAndSet(false))
                 // Idle: rest as long as the read took, so a screen that never stops changing does not keep the CPU busy.
-                if (!listening()) delay((SystemClock.uptimeMillis() - began).coerceIn(30L, 400L))
+                // Listening: one frame of rest, so an animation cannot turn this into a busy loop.
+                delay(if (listening()) 16L else (SystemClock.uptimeMillis() - began).coerceIn(30L, 400L))
                 // labelled screens can be mapped from the tree alone, without waiting for the picture
                 runCatching { com.tarx.app.assistant.ScreenMapper.offer(TarxApp.get(this@TarxAccessibilityService), hotScope) }
             }
@@ -213,7 +214,7 @@ class TarxAccessibilityService : AccessibilityService() {
     private val eyeAgain = AtomicBoolean(false)
 
     /** One screenshot pass at a time; a change that arrives during a pass gets another pass right after it. */
-    private fun look() {
+    @Synchronized private fun look() {
         if (getSystemService(android.os.PowerManager::class.java)?.isInteractive != true) return
         eyeAgain.set(true)
         if (HotFrame.onStreamFrame == null) {
@@ -357,7 +358,7 @@ class TarxAccessibilityService : AccessibilityService() {
             val app = runCatching { TarxApp.get(this) }.getOrNull()
             val listeningNow = app != null && (app.live.active.value || app.controller.state.value.listening)
             if (windowSwitch) HotCache.clearPatches()
-            if (listeningNow && !windowSwitch && e.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
+            if (listeningNow && !windowSwitch && (e.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED || e.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED)) {
                 runCatching { e.source }.getOrNull()?.let { startPatchWorker(); changed.trySend(it) }
             }
             if (windowSwitch) {
@@ -394,6 +395,15 @@ class TarxAccessibilityService : AccessibilityService() {
         return false
     }
 
+    private fun updateSafeArea(list: List<android.view.accessibility.AccessibilityWindowInfo>, w: Int, h: Int) {
+        if (list.isEmpty()) return
+        SafeArea.bars = runCatching {
+            list.filter { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_SYSTEM }
+                .map { win -> val r = Rect(); win.getBoundsInScreen(r); Bounds(r.left, r.top, r.right, r.bottom) }
+                .filter { SafeArea.isNavBar(it, w, h) }
+        }.getOrDefault(SafeArea.bars)
+    }
+
     fun driver(): ScreenDriver = object : ScreenDriver {
         private fun realScreenSize(): Pair<Int, Int> {
             val wm = getSystemService(android.view.WindowManager::class.java)
@@ -416,6 +426,7 @@ class TarxAccessibilityService : AccessibilityService() {
             val roots = ArrayList<AccessibilityNodeInfo>()
             val active = rootInActiveWindow
             val winList = runCatching { windows }.getOrDefault(emptyList())
+            updateSafeArea(winList, w, h)
             val ordered = winList.filter { win ->
                 win.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION ||
                     win.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_SYSTEM
@@ -468,11 +479,18 @@ class TarxAccessibilityService : AccessibilityService() {
             return if (r.height() > 50 && r.top > 0) r.top else Int.MAX_VALUE
         }
 
+        /** False when the point is on the navigation bar, judged from the windows as they are now. */
+        private fun clearOfBars(x: Float, y: Float, w: Int, h: Int): Boolean {
+            updateSafeArea(runCatching { windows }.getOrDefault(emptyList()), w, h)
+            return !SafeArea.blocked(x.toInt(), y.toInt())
+        }
+
         override suspend fun tapAt(x: Int, y: Int): Boolean {
             val (w, h) = realScreenSize()
             val seed = HumanTap.freshSeed()
             val (jx, jy) = HumanTap.landing(x.toFloat(), y.toFloat(), seed)
             val (fx, fy) = clampPt(jx.toInt(), jy.toInt(), w, h)
+            if (!clearOfBars(fx, fy, w, h)) return false
             TapMarker.show(fx.toInt(), fy.toInt())
             return gesture(Path().apply { moveTo(fx, fy) }, HumanTap.tapMs(seed))
         }
@@ -484,6 +502,7 @@ class TarxAccessibilityService : AccessibilityService() {
             val (j2x, j2y) = HumanTap.landing(j1x, j1y, seed + 1, 2f)
             val (fx, fy) = clampPt(j1x.toInt(), j1y.toInt(), w, h)
             val (gx, gy) = clampPt(j2x.toInt(), j2y.toInt(), w, h)
+            if (!clearOfBars(fx, fy, w, h)) return false
             TapMarker.show(fx.toInt(), fy.toInt())
             return withPassThrough {
                 val s1 = GestureDescription.StrokeDescription(Path().apply { moveTo(fx, fy) }, 0, HumanTap.tapMs(seed).coerceAtMost(70))
@@ -499,6 +518,7 @@ class TarxAccessibilityService : AccessibilityService() {
             val seed = HumanTap.freshSeed()
             val (jx, jy) = HumanTap.landing(x.toFloat(), y.toFloat(), seed)
             val (fx, fy) = clampPt(jx.toInt(), jy.toInt(), w, h)
+            if (!clearOfBars(fx, fy, w, h)) return false
             TapMarker.show(fx.toInt(), fy.toInt(), true)
             return gesture(Path().apply { moveTo(fx, fy) }, HumanTap.longMs(550, seed))
         }

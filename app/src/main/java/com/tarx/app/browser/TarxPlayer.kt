@@ -44,6 +44,8 @@ object TarxPlayer {
                 }
             }
             AdBlock.install(w)
+            // The view is 1 px: without this Android may drop its process while nothing is playing.
+            if (android.os.Build.VERSION.SDK_INT >= 26) w.setRendererPriorityPolicy(android.webkit.WebView.RENDERER_PRIORITY_IMPORTANT, false)
             val lp = android.view.WindowManager.LayoutParams(1, 1,
                 android.view.WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
@@ -79,7 +81,6 @@ return d&&d.video_id===id&&P.getPlayerState()===1&&P.getCurrentTime()>0.05?'play
     fun prepare(ctx: Context, id: String) {
         main.post {
             if (!com.tarx.app.assistant.SongPlay.direct(ctx)) return@post
-            if (FastPlayer.usable()) { FastPlayer.prepare(ctx, id); return@post }
             if (ctx.getSharedPreferences("song_noembed", Context.MODE_PRIVATE).getBoolean(id, false)) return@post
             val w = ghost(ctx) ?: return@post
             if (embedded) w.evaluateJavascript("window.tarxPrep&&tarxPrep('$id')", null)
@@ -104,7 +105,7 @@ return d&&d.video_id===id&&P.getPlayerState()===1&&P.getCurrentTime()>0.05?'play
         if (id != null && !noEmbed.getBoolean(id, false)) {
             if (!embedded) loadShell(w)
             run("window.tarxLoad?tarxLoad('$id'):0")
-            for (i in 0 until 80) {
+            for (i in 0 until 200) {
                 if (mine != turn) return true   // a newer song (or stop) took over
                 // the shell may still be loading: keep handing it the id until it has taken it
                 val state = run("window.tarxState?(want==='$id'?tarxState('$id'):(tarxLoad('$id'),'wait')):'wait'")
@@ -113,7 +114,7 @@ return d&&d.video_id===id&&P.getPlayerState()===1&&P.getCurrentTime()>0.05?'play
                     if (state.contains("101") || state.contains("150")) noEmbed.edit().putBoolean(id, true).apply()
                     break
                 }
-                delay(50)
+                delay(20)
             }
         }
         if (mine != turn) return true
@@ -168,7 +169,7 @@ return d&&d.video_id===id&&P.getPlayerState()===1&&P.getCurrentTime()>0.05?'play
     /** Loads YouTube in the hidden pane ahead of time, so the first song reuses its cached scripts. */
     fun warm(ctx: Context? = null) {
         main.post {
-            if (ctx != null && com.tarx.app.assistant.SongPlay.direct(ctx)) { FastPlayer.warm(ctx); ghost(ctx); return@post }
+            if (ctx != null && com.tarx.app.assistant.SongPlay.direct(ctx)) { ghost(ctx); return@post }
             val pane = BrowserVoice.space?.player ?: return@post
             if (active || (pane.url.isNotEmpty() && pane.url != "about:blank")) return@post
             pane.show("Web")
@@ -179,21 +180,7 @@ return d&&d.video_id===id&&P.getPlayerState()===1&&P.getCurrentTime()>0.05?'play
     /** Plays the video [id], or the first result for [query]. True once sound is really running. */
     suspend fun play(ctx: Context, id: String?, query: String): Boolean = withContext(Dispatchers.Main) {
         val direct = com.tarx.app.assistant.SongPlay.direct(ctx)
-        if (direct && id != null && FastPlayer.usable()) {
-            val mine = ++turn
-            appContext = ctx.applicationContext
-            active = true
-            fun announce() { quietWeb(); PlayerService.send(ctx, PlayerService.PLAYING, query) }
-            // A buffered song starts first; silencing the web player and posting the notification follow.
-            val ready = FastPlayer.ready(id)
-            if (!ready) announce()
-            if (FastPlayer.play(ctx, id) { mine == turn }) {
-                if (mine == turn) { current = id; if (ready) announce() }
-                return@withContext true
-            }
-            if (mine != turn) return@withContext true
-        }
-        FastPlayer.stop()   // the web player takes this one
+        // Everything plays in Tarx's own browser; the stream player is not used.
         if (direct) ghost(ctx)?.let { return@withContext playGhost(ctx, it, id, query) }
         // Leaving direct mode: drop the background view so two songs never overlap.
         ghost?.let { g -> runCatching { g.context.getSystemService(android.view.WindowManager::class.java).removeView(g); g.destroy() }; ghost = null }
@@ -218,6 +205,27 @@ return d&&d.video_id===id&&P.getPlayerState()===1&&P.getCurrentTime()>0.05?'play
             delay(100)
         }
         false
+    }
+
+    private fun onPage(code: String, done: (String) -> Unit) {
+        val g = ghost
+        if (g != null) g.evaluateJavascript(code) { done(it.orEmpty()) } else BrowserVoice.space?.player?.js(code) { done(it) }
+    }
+
+    /** Video id, position and length in ms, and whether it is paused. Main thread. */
+    fun status(done: (String, Long, Long, Boolean) -> Unit) = onPage(
+        "(function(){if(window.tarxState&&window.P&&P.getCurrentTime){var d=P.getVideoData();return [d?d.video_id:'',P.getCurrentTime()||0,P.getDuration()||0,P.getPlayerState()===2||P.getPlayerState()===0]}" +
+            "var v=document.querySelector('video');return v?[new URLSearchParams(location.search).get('v')||'',v.currentTime||0,v.duration||0,v.paused]:null})()"
+    ) { raw ->
+        runCatching {
+            val a = org.json.JSONArray(raw)
+            done(a.optString(0), (a.optDouble(1, 0.0) * 1000).toLong(), (a.optDouble(2, 0.0) * 1000).toLong(), a.optBoolean(3))
+        }
+    }
+
+    fun seek(ms: Long) {
+        val at = ms / 1000.0
+        onPage("if(window.tarxState&&window.P&&P.seekTo)P.seekTo($at,true);else{var v=document.querySelector('video');if(v)v.currentTime=$at}") {}
     }
 
     /** play, pause, stop, next or previous. Null for anything else. Safe from any thread. */

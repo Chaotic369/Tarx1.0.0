@@ -1,5 +1,6 @@
 package com.tarx.app.browser
 
+import kotlinx.coroutines.launch
 import android.content.Context
 import android.graphics.BitmapFactory
 import android.graphics.Color
@@ -243,6 +244,17 @@ object FloatingBrowser {
 
     fun go(u: String) { web?.loadUrl(u) }
 
+    /** Live research steps in place of the placeholders. */
+    fun progress(lines: List<String>) {
+        val c = root?.context ?: return
+        if (ready) return
+        info.removeAllViews()
+        info.orientation = LinearLayout.VERTICAL
+        for ((i, l) in lines.takeLast(7).withIndex())
+            info.addView(text(c, l, 11.5f, if (i == minOf(lines.size, 7) - 1) Skin(c).ink else Skin(c).mute).apply { maxLines = 1 },
+                LinearLayout.LayoutParams(-1, -2).apply { topMargin = c.dp(6) })
+    }
+
     /** Pictures take 40% of the width, text 60%. Without pictures the text takes it all. */
     fun show(data: JSONObject) {
         val c = root?.context ?: return
@@ -250,10 +262,11 @@ object FloatingBrowser {
         info.removeAllViews()
         info.orientation = LinearLayout.HORIZONTAL
         ready = true
-        later(4000L)
+        later(20_000L)   // long enough to read what was found
         orb?.liveActive = false
         web?.onPause()
         info.alpha = 0f; info.animate().alpha(1f).setDuration(450L).setInterpolator(ease).start()
+        if (data.optBoolean("research")) { research(c, data); return }
         fun picture() = ImageView(c).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP; background = tint(c, 12); clipToOutline = true
         }
@@ -314,6 +327,96 @@ object FloatingBrowser {
         }
         val more = DataCard.excerpt(data, 900).ifBlank { if (answer.isBlank() && (results?.length() ?: 0) == 0) data.optString("text").take(900) else "" }
         if (more.isNotBlank()) add(line(more, 10.5f, max = 40).apply { setPadding(c.dp(8), c.dp(6), c.dp(8), c.dp(6)); background = tint(c, 12) })
+    }
+
+    /** Compact result panel: Glance / Sources / Photos tabs, with one-tap follow-ups underneath. */
+    private fun research(c: Context, d: org.json.JSONObject) {
+        info.orientation = LinearLayout.VERTICAL
+        // taller for reading, without taking the keyboard away from the app underneath
+        page.layoutParams.height = (c.resources.displayMetrics.heightPixels * 0.5f).toInt(); page.requestLayout()
+        later(60_000L)
+        val gen = generation
+        val query = d.optString("query")
+        fun list(k: String) = d.optJSONArray(k)?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } }.orEmpty()
+        val results = list("results")
+        val facts = list("facts")
+        val images = d.optJSONArray("images")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
+        fun host(u: String) = android.net.Uri.parse(u).host.orEmpty().removePrefix("www.")
+        val content = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
+        val scroll = ScrollView(c).apply { addView(content); isVerticalScrollBarEnabled = false }
+        fun chip(label: String, tap: (TextView) -> Unit) = text(c, label, 11.5f).apply {
+            setPadding(c.dp(11), c.dp(6), c.dp(11), c.dp(6)); background = tint(c, 14)
+            setOnClickListener { later(60_000L); tap(this) }
+        }
+        fun row(chips: List<View>) = android.widget.HorizontalScrollView(c).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(LinearLayout(c).apply { chips.forEach { addView(it, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = c.dp(6) }) } })
+        }
+        fun block(top: String, body: String, url: String) = content.addView(LinearLayout(c).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(c.dp(9), c.dp(7), c.dp(9), c.dp(8)); background = tint(c, 12)
+            if (top.isNotBlank()) addView(text(c, top, 9.5f).apply { setTextColor(accent(c)); maxLines = 1 })
+            addView(text(c, body, 11.5f).apply { setLineSpacing(0f, 1.18f); maxLines = 6; ellipsize = android.text.TextUtils.TruncateAt.END })
+            // tap expands, long press opens the page
+            setOnClickListener { later(60_000L); (getChildAt(childCount - 1) as TextView).maxLines = 40 }
+            setOnLongClickListener { go(url); showPage(); true }
+        }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = c.dp(6) })
+        fun picture(src: String, height: Int) = ImageView(c).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP; background = tint(c, 12); clipToOutline = true
+            content.addView(this, LinearLayout.LayoutParams(-1, c.dp(height)).apply { bottomMargin = c.dp(6) })
+            val view = this
+            Thread {
+                val bmp = runCatching {
+                    val bytes = URL(src).openConnection().apply {
+                        connectTimeout = 4000; readTimeout = 4000; setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14)")
+                    }.getInputStream().use { it.readNBytesCompat(3_000_000) }
+                    val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
+                    o.inSampleSize = maxOf(1, o.outHeight / c.dp(height)); o.inJustDecodeBounds = false
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
+                }.getOrNull()
+                view.post { if (gen == generation) { if (bmp != null) view.setImageBitmap(bmp) else view.visibility = View.GONE } }
+            }.start()
+        }
+        val tabs = ArrayList<TextView>()
+        fun open(tab: Int) {
+            content.removeAllViews(); scroll.scrollTo(0, 0)
+            tabs.forEachIndexed { i, t -> t.alpha = if (i == tab) 1f else 0.5f }
+            when (tab) {
+                0 -> {
+                    images.firstOrNull()?.let { picture(it, 110) }
+                    if (facts.isNotEmpty()) facts.forEach { block(host(it.optString("url")), it.optString("text"), it.optString("url")) }
+                    else results.take(3).forEach { block(host(it.optString("url")), it.optString("snippet"), it.optString("url")) }
+                }
+                1 -> results.forEach { block(host(it.optString("url")), it.optString("title") + "\n" + it.optString("snippet"), it.optString("url")) }
+                else -> images.forEach { picture(it, 150) }
+            }
+        }
+        listOf("Glance", "Sources ${results.size}", "Photos ${images.size}").forEachIndexed { i, name -> tabs += chip(name) { open(i) } }
+        fun again(extra: String) {
+            val app = c.applicationContext
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch { WebData.fetch(app, "$query $extra") }
+        }
+        fun summary() = query + "\n\n" + (facts.map { it.optString("text") }.ifEmpty { results.take(3).map { it.optString("snippet") } })
+            .joinToString("\n• ", "• ") + "\n\n" + results.take(3).joinToString("\n") { it.optString("url") }
+        val actions = listOf(
+            chip("Dig deeper") { again("explained in detail") },
+            chip("Latest") { again("latest news") },
+            chip("Compare") { again("vs alternatives comparison") },
+            chip("Copy") {
+                c.getSystemService(android.content.ClipboardManager::class.java)
+                    .setPrimaryClip(android.content.ClipData.newPlainText("Tarx", summary()))
+                it.text = "Copied"
+            },
+            chip("Share") {
+                val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, summary())
+                c.startActivity(android.content.Intent.createChooser(send, "Share").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                hide()
+            },
+        )
+        info.addView(row(tabs), LinearLayout.LayoutParams(-1, -2))
+        info.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = c.dp(7); bottomMargin = c.dp(7) })
+        info.addView(row(actions), LinearLayout.LayoutParams(-1, -2))
+        open(0)
     }
 
     private fun java.io.InputStream.readNBytesCompat(max: Int): ByteArray {
