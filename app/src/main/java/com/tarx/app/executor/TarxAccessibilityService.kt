@@ -280,6 +280,7 @@ class TarxAccessibilityService : AccessibilityService() {
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
+        com.tarx.app.data.ExitLog.add("accessibility service unbound")
         hotJob?.cancel()
         HotFrame.clear()
         ScreenMemory.shared.clear()

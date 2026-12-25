@@ -69,6 +69,7 @@ class TarxApp : Application() {
         com.tarx.app.data.CloudSync.start(this)
         controller.onStatus = { overlay.showPill(it) }
         runCatching { reportLastExit() }
+        com.tarx.app.data.ExitLog.add("app started")
         runCatching { com.tarx.app.executor.ClipWatcher.start(this) }                 // clipboard history (item 7)
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch { runCatching { com.tarx.app.executor.OrganizerWatcher.refresh(this@TarxApp) } }   // auto-organizer rules (item 10)
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
@@ -90,6 +91,8 @@ class TarxApp : Application() {
         val seen = getSharedPreferences("tarx_exit", Context.MODE_PRIVATE)
         if (last.timestamp <= seen.getLong("at", 0L)) return
         seen.edit().putLong("at", last.timestamp).apply()
+        val trace = java.io.File(filesDir, "crash.txt").takeIf { it.exists() && it.lastModified() > last.timestamp - 60_000 }?.readText()?.take(2000).orEmpty()
+        com.tarx.app.data.ExitLog.add("last exit: reason=${last.reason} status=${last.status} importance=${last.importance} ${last.description.orEmpty()} $trace")
         val why = when (last.reason) {
             android.app.ApplicationExitInfo.REASON_CRASH -> "it crashed"
             android.app.ApplicationExitInfo.REASON_CRASH_NATIVE -> "native crash"

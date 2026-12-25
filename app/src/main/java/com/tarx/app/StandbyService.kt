@@ -22,7 +22,17 @@ class StandbyService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var warmJob: Job? = null
     private val screenOn = object : android.content.BroadcastReceiver() {
-        override fun onReceive(c: Context, i: Intent) { com.tarx.app.assistant.SongPlay.warm(applicationContext) }
+        override fun onReceive(c: Context, i: Intent) { run { com.tarx.app.assistant.SongPlay.warm(applicationContext); warmLive() } }
+    }
+
+    /** Keeps a connection to Gemini open, so a trigger skips the network handshake. */
+    private fun warmLive() {
+        scope.launch {
+            runCatching {
+                val app = TarxApp.get(this@StandbyService)
+                if (app.latestPrefs.liveEngine != "local" && !app.settings.geminiKey().isNullOrBlank()) com.tarx.app.assistant.LiveWarm.warm()
+            }
+        }
     }
 
     override fun onCreate() {
@@ -31,6 +41,7 @@ class StandbyService : Service() {
     }
 
     override fun onDestroy() {
+        com.tarx.app.data.ExitLog.add("standby service destroyed")
         runCatching { unregisterReceiver(screenOn) }
         scope.cancel()
         super.onDestroy()
@@ -46,7 +57,7 @@ class StandbyService : Service() {
             if (Build.VERSION.SDK_INT >= 34) startForeground(43, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
             else startForeground(43, n)
         }
-        com.tarx.app.assistant.SongPlay.warm(applicationContext)
+        run { com.tarx.app.assistant.SongPlay.warm(applicationContext); warmLive() }
         // If the phone kills Tarx, this brings the service back within about 15 minutes.
         runCatching {
             val again = PendingIntent.getForegroundService(this, 9, Intent(this, StandbyService::class.java), PendingIntent.FLAG_IMMUTABLE)
@@ -57,7 +68,7 @@ class StandbyService : Service() {
         if (warmJob == null) warmJob = scope.launch {
             while (isActive) {
                 delay(4 * 60_000L)
-                if (getSystemService(PowerManager::class.java).isInteractive) com.tarx.app.assistant.SongPlay.warm(applicationContext)
+                if (getSystemService(PowerManager::class.java).isInteractive) run { com.tarx.app.assistant.SongPlay.warm(applicationContext); warmLive() }
             }
         }
         return START_STICKY

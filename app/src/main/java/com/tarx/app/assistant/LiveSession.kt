@@ -543,8 +543,8 @@ When you finish a task, say so in one short sentence. If the user says stop or g
             val prefsNow = app.settings.prefsNow(); voiceOut = prefsNow.voiceOutput; policy = sendingPolicy(prefsNow.askBeforeSend); wakeRule = if (prefsNow.tarxFirst) TarxGate.WAKE_RULE else ""
             launch(Dispatchers.IO) { app.repo.warm() }
             launch(Dispatchers.IO) { runCatching { SystemControl.warmTorch(app) } }
-            catalog = runCatching { skills.catalog() }.getOrDefault("")
-            recent = runCatching { TaskJournal.summary(TaskJournal.load(app)) }.getOrDefault("")
+            if (catalog.isBlank()) catalog = runCatching { skills.catalog() }.getOrDefault("") else launch { catalog = runCatching { skills.catalog() }.getOrDefault(catalog) }   // last copy now, refresh behind
+            if (recent.isBlank()) recent = runCatching { TaskJournal.summary(TaskJournal.load(app)) }.getOrDefault("") else launch { recent = runCatching { TaskJournal.summary(TaskJournal.load(app)) }.getOrDefault(recent) }   // last copy now, refresh behind
             trace.clear()
             app.controller.cancelListening()
             app.controller.onWakePause?.invoke()
@@ -567,7 +567,7 @@ When you finish a task, say so in one short sentence. If the user says stop or g
             cardClosed = false
             showCard(ps)
             if (useLocal) { app.overlay.updateLive("Starting fast local..."); local.begin(token) }
-            else { app.overlay.updateLive("Connecting…"); connect(key!!, token) }
+            else { app.overlay.updateLive("Listening…"); if (mic) startMic(); connect(key!!, token) }
         }
     }
 
@@ -1505,6 +1505,7 @@ When you finish a task, say so in one short sentence. If the user says stop or g
             }
             cap?.onQuiet = { words -> songFromCaption(words, true) }   // "play X": start as soon as the voice stops
             captioner = cap
+            val early = java.util.LinkedList<String>()   // speech heard while still connecting
             try {
                 rec.startRecording()
                 while (isActive) {
@@ -1521,7 +1522,9 @@ When you finish a task, say so in one short sentence. If the user says stop or g
                     if ((act and AudioGate.SEND) == 0) { cap?.hear(chunk, n); continue }
                     app.overlay.pushLiveLevel(lvl)
                     val b64 = Base64.encodeToString(chunk, 0, n, Base64.NO_WRAP)
-                    if (ready) ws?.send("""{"realtimeInput":{"audio":{"data":"$b64","mimeType":"audio/pcm;rate=16000"}}}""")
+                    val msg = """{"realtimeInput":{"audio":{"data":"$b64","mimeType":"audio/pcm;rate=16000"}}}"""
+                    if (ready) { while (early.isNotEmpty()) ws?.send(early.removeFirst()); ws?.send(msg) }
+                    else { early.addLast(msg); if (early.size > 500) early.removeFirst() }   // keeps the last 10 s
                     cap?.send(b64)
                     cap?.hear(chunk, n)
                     if (Perf.enabled) Perf.logUs("mic.chunk", (System.nanoTime() - tMic) / 1000, "clean+gate+send ${n}B")
@@ -3688,8 +3691,8 @@ When you finish a task, say so in one short sentence. If the user says stop or g
         voiceHello = null
         epoch++
         runCatching { ws?.close(1000, "bye") }; ws = null
-        local.shutdown(); localMode = false; localShot = null
-        instant.stop(); instantStream = false
+        com.tarx.app.data.ExitLog.step("local engine") { local.shutdown() }; localMode = false; localShot = null
+        com.tarx.app.data.ExitLog.step("instant") { instant.stop() }; instantStream = false
         micJob?.cancel(); micJob = null
         playQueue.close(); playJob?.cancel(); playJob = null; track = null
         runCatching {
@@ -3702,9 +3705,10 @@ When you finish a task, say so in one short sentence. If the user says stop or g
         endedAt = System.currentTimeMillis()
         addEntry("info", reason ?: "Live session ended")
         persistNow()
-        app.overlay.hideLive()
-        com.tarx.app.StandbyService.start(app)   // before the live service goes, so the process always has one
-        LiveService.stop(app)
+        com.tarx.app.data.ExitLog.step("overlay") { app.overlay.hideLive() }
+        com.tarx.app.data.ExitLog.step("standby service") { com.tarx.app.StandbyService.start(app) }   // before the live service goes, so the process always has one
+        com.tarx.app.data.ExitLog.step("live service") { LiveService.stop(app) }
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ com.tarx.app.data.ExitLog.add("still running 5s after live end") }, 5_000L)
         // onStop hides Tarx from Recents while Live is on; undo it here, or the app seems to be gone after Live ends.
         runCatching { app.getSystemService(android.app.ActivityManager::class.java).appTasks.forEach { it.setExcludeFromRecents(false) } }
         scope.launch(Dispatchers.IO) { runCatching { if (app.latestPrefs.liveEngine != "local" && !app.settings.geminiKey().isNullOrBlank()) LiveWarm.warm() } }

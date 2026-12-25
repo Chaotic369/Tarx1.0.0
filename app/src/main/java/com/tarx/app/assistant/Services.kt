@@ -92,10 +92,28 @@ class TarxVoiceInteractionService : VoiceInteractionService() {
 
 class TarxSessionService : VoiceInteractionSessionService() {
     override fun onNewSession(args: Bundle?): VoiceInteractionSession = object : VoiceInteractionSession(this) {
+        override fun onPrepareShow(args: Bundle?, showFlags: Int) { super.onPrepareShow(args, showFlags); setUiEnabled(false) }
         override fun onShow(args: Bundle?, showFlags: Int) {
             super.onShow(args, showFlags)
-            startAssistantActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("listen", "Assistant gesture"))
+            gestureTrigger(context.applicationContext)
             hide()
         }
     }
+}
+
+/** Turns Live on or off in place, without opening the app. */
+private fun gestureTrigger(c: android.content.Context) {
+    val app = TarxApp.get(c)
+    com.tarx.app.StandbyService.start(app)
+    if (app.live.active.value) { app.live.stop(); return }
+    val main = android.os.Handler(android.os.Looper.getMainLooper())
+    fun attempt(left: Int) {
+        if (app.live.active.value) return
+        val ready = TarxAccessibilityService.instance != null &&
+            app.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (ready) app.live.start("Assistant gesture")
+        else if (left > 0) main.postDelayed({ attempt(left - 1) }, 200)   // just restarted: accessibility binds a moment later
+        else app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("listen", "Assistant gesture"))   // shows what is missing
+    }
+    attempt(15)
 }
