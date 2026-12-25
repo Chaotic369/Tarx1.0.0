@@ -399,6 +399,9 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
 
     // ---- one open session with no restarts (Android 13+); falls back to restart-per-phrase when unsupported ----
     @Volatile private var noContinuous = false
+    @Volatile private var piped = false          // the running session is fed by our own silent mic
+    @Volatile private var pipeProven = false     // it has returned words here, so it works: never fall back again
+    @Volatile private var pipeFails = 0
 
     // On-device recognition skips the network round trip. If it will not work on this phone, the usual recogniser takes over.
     private var noOnDevice = false
@@ -414,12 +417,14 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
     private var segment = false
     private val continuous: ContinuousMic? by lazy {
         if (Build.VERSION.SDK_INT < 33) null
-        else ContinuousMic({ micBlocked() }, { app.overlay.pushLiveLevel(it) }) { mainHandler.post { dropContinuous() } }
+        else ContinuousMic({ micBlocked() }, { app.overlay.pushLiveLevel(it) }, { musicPlaying() }) { mainHandler.post { if (!pipeProven) dropContinuous() } }
     }
+    private fun musicPlaying() = (app.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager).isMusicActive
     private fun closeContinuous() { if (Build.VERSION.SDK_INT >= 33) continuous?.stop() }
     private fun dropContinuous() {
         Log.w(TAG, "Continuous session not supported here; restarting per phrase")
-        noContinuous = true; closeContinuous()
+        noContinuous = true; piped = false; closeContinuous()
+        mainHandler.postDelayed({ noContinuous = false }, 60_000L)   // try the silent way again later
         mainHandler.removeCallbacks(sttWatchdog)
         runCatching { recognizer?.cancel(); recognizer?.destroy() }
         recognizer = null; isListening = false
@@ -580,7 +585,7 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
                         override fun onBufferReceived(buffer: ByteArray?) {}
 
                         override fun onEndOfSpeech() {
-                            if (Build.VERSION.SDK_INT >= 33 && instantOn() && !noContinuous) { live.instant.engine.flush(); return }
+                            if (piped) { if (instantOn()) live.instant.engine.flush(); return }
                             chime.hush()
                             if (instantOn()) live.instant.engine.flush()   // open steps (a search whose words ended) run now, not after the final result
                             live.micOn.value = false
@@ -590,10 +595,15 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
 
                         override fun onError(error: Int) {
                             TorchReflex.end("local")
-                            val wasPiped = Build.VERSION.SDK_INT >= 33 && instantOn() && !noContinuous
+                            val wasPiped = piped
+                            piped = false
                             closeContinuous()
                             // anything but "nothing was said" means this recogniser will not take our audio
-                            if (wasPiped && error != SpeechRecognizer.ERROR_NO_MATCH && error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT) noContinuous = true
+                            if (wasPiped && !pipeProven && error != SpeechRecognizer.ERROR_NO_MATCH && error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT &&
+                                error != SpeechRecognizer.ERROR_RECOGNIZER_BUSY && ++pipeFails >= 3) {
+                                noContinuous = true; pipeFails = 0
+                                mainHandler.postDelayed({ noContinuous = false }, 60_000L)
+                            }
                             if (!wasPiped) chime.hush()
                             if (instantOn()) { live.instant.finalText(""); live.instant.engine.end() }
                             mainHandler.removeCallbacks(sttWatchdog)
@@ -644,6 +654,7 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
                         /** One finished phrase of the open session: handled like a result, but the mic stays on. */
                         override fun onSegmentResults(segmentResults: Bundle) {
                             if (Build.VERSION.SDK_INT >= 33) continuous?.heard()
+                            pipeProven = true; pipeFails = 0
                             segment = true
                             try { onResults(segmentResults) } finally { segment = false; partialHandled = false }
                         }
@@ -727,6 +738,7 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
                                 ?.firstOrNull()?.trim().orEmpty()
                             if (text.isEmpty()) return
                             if (Build.VERSION.SDK_INT >= 33) continuous?.heard()
+                            if (piped) { pipeProven = true; pipeFails = 0 }
 
                             if (micBlocked() || isSelfEcho(text, isFinal = false)) return
                             com.tarx.app.executor.SystemControl.torchHeard(app, "local", text)
@@ -818,7 +830,7 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
                 }
             }
             val intent = buildSttIntent(sttTier)
-            val piped = Build.VERSION.SDK_INT >= 33 && instantOn() && !noContinuous && continuous?.attach(intent) == true
+            piped = Build.VERSION.SDK_INT >= 33 && !noContinuous && continuous?.attach(intent) == true
             partialHandled = false
             mainHandler.removeCallbacks(sttWatchdog)
             mainHandler.postDelayed(sttWatchdog, 5500L)

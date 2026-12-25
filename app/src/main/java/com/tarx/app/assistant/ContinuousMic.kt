@@ -18,7 +18,7 @@ import kotlin.math.sqrt
  * Not every recogniser supports this, so [deaf] is called once if speech is clearly going in and nothing comes back.
  */
 @TargetApi(Build.VERSION_CODES.TIRAMISU)
-class ContinuousMic(private val muted: () -> Boolean, private val level: (Float) -> Unit, private val deaf: () -> Unit) {
+class ContinuousMic(private val muted: () -> Boolean, private val level: (Float) -> Unit, private val music: () -> Boolean, private val deaf: () -> Unit) {
     private var read: ParcelFileDescriptor? = null
     @Volatile private var running = false
     @Volatile private var voiced = 0
@@ -44,10 +44,14 @@ class ContinuousMic(private val muted: () -> Boolean, private val level: (Float)
         intent.putExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION, RecognizerIntent.EXTRA_AUDIO_SOURCE)
         val mine = pipe[0]
         Thread({
+            var fx: MicFx.Fx? = null
             val frame = ByteArray(640)   // 20 ms
             try {
                 ParcelFileDescriptor.AutoCloseOutputStream(pipe[1]).use { out ->
+                    fx = MicFx.attach(rec.audioSessionId)   // the phone's echo / noise cancelling, so music is less in the way
                     rec.startRecording()
+                    var frames = 0
+                    var musicOn = false
                     while (running && read === mine) {
                         val n = rec.read(frame, 0, frame.size)
                         if (n < 0) break
@@ -56,12 +60,13 @@ class ContinuousMic(private val muted: () -> Boolean, private val level: (Float)
                         for (i in 0 until n - 1 step 2) { val s = ((frame[i + 1].toInt() shl 8) or (frame[i].toInt() and 0xff)).toDouble(); sum += s * s }
                         val rms = if (n > 1) sqrt(sum / (n / 2)) else 0.0
                         level((rms / 4000.0).toFloat().coerceIn(0f, 1f))
-                        if (rms > 1500 && ++voiced == DEAF_FRAMES) deaf()
+                        if (frames++ % 25 == 0) musicOn = music()
+                        if (rms > 1500 && !musicOn && ++voiced == DEAF_FRAMES) deaf()   // music is not speech
                         out.write(frame, 0, n)
                     }
                 }
             } catch (_: Exception) {   // the recogniser closed its end
-            } finally { runCatching { rec.stop() }; rec.release() }
+            } finally { runCatching { rec.stop() }; fx?.release(); rec.release() }
         }, "tarx-continuous-mic").start()
         return true
     }

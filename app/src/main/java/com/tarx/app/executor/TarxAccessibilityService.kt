@@ -142,6 +142,8 @@ class TarxAccessibilityService : AccessibilityService() {
         @Volatile var instance: TarxAccessibilityService? = null
         val connected get() = instance != null
         private const val IDLE_MAX_AGE_MS = 5_000L
+        private const val SHOT_SETTLE_MS = 15L
+        private const val IDLE_SHOT_GAP_MS = 1_000L   // Live off, screen changing non-stop: not more often than this
     }
     private var lastDown = 0L
     private var lastUpDownCombo = 0L
@@ -155,6 +157,18 @@ class TarxAccessibilityService : AccessibilityService() {
     private var eyeJob: Job? = null
     private val hotRequests = Channel<Long>(Channel.UNLIMITED)
     private val hotLearn = AtomicBoolean(false)
+    private val changed = Channel<AccessibilityNodeInfo>(16, kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST)
+    private var patchJob: Job? = null
+
+    /** Indexes changed parts of the screen off the main thread, ahead of the full read. */
+    private fun startPatchWorker() {
+        if (patchJob?.isActive == true) return
+        patchJob = hotScope.launch {
+            for (src in changed) {
+                if (HotCache.patch(RealNode(src, this@TarxAccessibilityService))) ScreenIndex.onCache?.invoke()
+            }
+        }
+    }
 
     /**
      * Asks for a background refresh of ScreenIndex.snapshot within [delayMs]. Requests are merged and the earliest deadline wins,
@@ -175,6 +189,7 @@ class TarxAccessibilityService : AccessibilityService() {
                 val asked = withTimeoutOrNull(1_000L) { hotRequests.receive() }
                 val first = asked ?: if (listening() || ScreenIndex.dirty ||
                     System.currentTimeMillis() - ScreenIndex.snapshot.updatedAt > IDLE_MAX_AGE_MS) 0L else continue
+                if (asked != null) look()   // the screenshot does not wait for the tree read
                 var due = SystemClock.uptimeMillis() + first
                 while (true) {
                     val left = due - SystemClock.uptimeMillis()
@@ -183,7 +198,6 @@ class TarxAccessibilityService : AccessibilityService() {
                     due = minOf(due, SystemClock.uptimeMillis() + next)
                 }
                 while (hotRequests.tryReceive().isSuccess) { }   // one read answers everything queued so far
-                if (asked != null || listening()) look()   // screenshot, OCR and AI start now, alongside the tree read
                 refreshNow(hotLearn.getAndSet(false))
                 // labelled screens can be mapped from the tree alone, without waiting for the picture
                 runCatching { com.tarx.app.assistant.ScreenMapper.offer(TarxApp.get(this@TarxAccessibilityService), hotScope) }
@@ -199,10 +213,12 @@ class TarxAccessibilityService : AccessibilityService() {
         eyeAgain.set(true)
         if (eyeJob?.isActive == true) return
         eyeJob = hotScope.launch {
-            while (isActive && eyeAgain.getAndSet(false)) {
+            while (isActive && eyeAgain.get()) {
+                // 15 ms after a change on a quiet screen. Only back-to-back changes wait: Android refuses faster shots.
+                delay(maxOf(SHOT_SETTLE_MS, HotFrame.waitMs(if (listening()) HotFrame.MIN_GAP_MS else maxOf(IDLE_SHOT_GAP_MS, HotFrame.MIN_GAP_MS))))
+                eyeAgain.set(false)
                 runCatching { HotFrame.capture(this@TarxAccessibilityService) }.onFailure { if (it is CancellationException) throw it }
                 runCatching { com.tarx.app.assistant.ScreenMapper.offer(TarxApp.get(this@TarxAccessibilityService), hotScope) }
-                delay(if (listening()) HotFrame.MIN_GAP_MS else 3_000L)   // as often as Android allows; slower with Live off
             }
         }
     }
@@ -322,12 +338,16 @@ class TarxAccessibilityService : AccessibilityService() {
             )) != 0
             val app = runCatching { TarxApp.get(this) }.getOrNull()
             val listeningNow = app != null && (app.live.active.value || app.controller.state.value.listening)
+            if (windowSwitch) HotCache.clearPatches()
+            if (listeningNow && !windowSwitch && e.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
+                runCatching { e.source }.getOrNull()?.let { startPatchWorker(); changed.trySend(it) }
+            }
             if (windowSwitch) {
                 scheduleHotRefresh(30L)
             } else if (listeningNow) {
                 scheduleHotRefresh(50L)
             } else {
-                scheduleHotRefresh(300L, learn = false)   // idle: stay warm at a battery-friendly pace
+                scheduleHotRefresh(20L, learn = false)   // idle: read right after the change, so it can be named at once
             }
         }
         if (e.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED && e.packageName?.toString() != packageName) runCatching {

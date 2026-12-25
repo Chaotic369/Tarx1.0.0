@@ -70,6 +70,19 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
         engine.caption(words, now - partialAt > 1_500L)
         partialAt = now
         song(words)
+        bare(words)
+    }
+
+    private var bareSettle: Job? = null
+    /** A button's name alone ("downloads", "new tab"): run once the words stop changing, not at the end of speech. */
+    private fun bare(words: String) {
+        bareSettle?.cancel()
+        val said = StreamText.words(words).dropWhile { it in InstantGrammar.SKIP }
+        if (said.size !in 1..4 || engine.firedSoFar() > 0) return
+        bareSettle = live.scope.launch(Dispatchers.Default) {
+            kotlinx.coroutines.delay(280L)
+            if (lexicon().bareScreenTarget(said.joinToString(" ")) != null) engine.flush()
+        }
     }
 
     private var songSettle: Job? = null
@@ -136,7 +149,12 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
     /** Runs without the model even with AI first on: harmless taps, media, volume and the usual switches. */
     private fun direct(s: InstantStep): Boolean = when (s) {
         is InstantStep.Tap -> safeTap(s)
-        is InstantStep.Ctl -> s.control.tool == "system_action" &&
+        // screen gestures change nothing by themselves: no need to wait for the model
+        is InstantStep.Ctl -> (s.control.tool in setOf("scroll", "pinch", "global_action") ||
+                (s.control.tool == "drag" && s.control.args["toQuery"] == null) ||
+                (s.control.tool == "hold_element" && !com.tarx.app.executor.LabelMatch.risky(s.control.args["query"].orEmpty()))) &&
+            RuleGuard.blocked(app.settings.userRulesCache, "${s.control.tool} ${s.control.args}") == null ||
+            s.control.tool == "system_action" &&
             s.control.args["key"] in setOf("media", "volume", "mute", "brightness", "flashlight", "wifi", "bluetooth", "hotspot", "dnd", "rotation", "battery_saver", "dark_mode", "location") &&
             RuleGuard.blocked(app.settings.userRulesCache, "system_action ${s.control.args}") == null
         else -> false
@@ -199,7 +217,7 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
         ScreenIndex.onCache = null
         worker?.cancel(); worker = null
         while (queue.tryReceive().isSuccess) { }
-        songPlayed = null; songSettle?.cancel(); engine.reset(); early.reset(); earlyTaps.clear(); mainRan.clear(); captionRan.clear(); localTaps.clear()
+        songPlayed = null; songSettle?.cancel(); bareSettle?.cancel(); engine.reset(); early.reset(); earlyTaps.clear(); mainRan.clear(); captionRan.clear(); localTaps.clear()
     }
 
     /**
@@ -214,13 +232,22 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
 
     private suspend fun tool(name: String, args: JsonObject): Boolean = live.runLocalTool(name, args).also { if (!it.first) why = it.second }.first
 
+    /** A hold on a named element goes straight to that element, without the full tool run. */
+    private fun holdNow(s: InstantStep.Ctl): Boolean {
+        if (s.control.tool != "hold_element" || live.isOffScreen()) return false
+        val q = s.control.args["query"] ?: return false
+        if (com.tarx.app.executor.LabelMatch.risky(q) || RuleGuard.blocked(app.settings.userRulesCache, "hold_element $q") != null) return false
+        val svc = TarxAccessibilityService.instance ?: return false
+        return LiveTap.longClick(svc, q)
+    }
+
     private suspend fun run(s: InstantStep): Boolean = when (s) {
         is InstantStep.Open -> {
             lastPkg = s.app.packageName; lastPkgAt = System.currentTimeMillis()
             if (!live.isOffScreen() && InstantControls.launch(app, s.app.packageName)) true
             else tool("launch_app", buildJsonObject { put("appName", s.app.label); put("fast", "true") })
         }
-        is InstantStep.Ctl -> tool(s.control.tool, buildJsonObject { s.control.args.forEach { (k, v) -> put(k, v) } })
+        is InstantStep.Ctl -> holdNow(s) || tool(s.control.tool, buildJsonObject { s.control.args.forEach { (k, v) -> put(k, v) } })
         is InstantStep.Act -> tool("run_skill", buildJsonObject { put("name", s.action.name) })
                 is InstantStep.Tap -> {
                     if (live.isOffScreen()) {

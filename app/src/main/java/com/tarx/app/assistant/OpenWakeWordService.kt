@@ -40,7 +40,7 @@ class OpenWakeWordService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel("wake", "Wake word", NotificationManager.IMPORTANCE_LOW))
-        startForeground(43, notif("Starting…"), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+        if (runCatching { startForeground(43, notif("Starting…"), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE) }.isFailure) { stopSelf(); return START_NOT_STICKY }
         val app = TarxApp.get(this)
         app.controller.onWakePause = { paused = true }
         app.controller.onWakeResume = { paused = false }

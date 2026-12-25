@@ -60,7 +60,7 @@ class OrbView(ctx: Context) : View(ctx) {
     private val base = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val next = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.ADD) }
     private val dst = RectF()
-    // Android 13+: the orb is computed per pixel on the GPU at full resolution, every display frame. Older phones use the frames.
+    // Android 13+: the orb is computed per pixel on the GPU at full resolution. Older phones use the frames.
     private val shader: android.graphics.RuntimeShader? = if (android.os.Build.VERSION.SDK_INT >= 33) runCatching {
         val src = ctx.assets.open("shader/orb.js").bufferedReader().use { it.readText() }.substringAfter('`').substringBeforeLast('`')
         android.graphics.RuntimeShader("uniform float2 uC; uniform float uH; uniform float uT; uniform float uL;\n" + src +
@@ -78,7 +78,6 @@ class OrbView(ctx: Context) : View(ctx) {
     init {
         if (shader == null) load(ctx) else live.shader = shader
         recolor()
-        if (android.os.Build.VERSION.SDK_INT >= 35) requestedFrameRate = View.REQUESTED_FRAME_RATE_CATEGORY_HIGH
     }
 
     /** The artwork is blue. A coloured accent turns its hue; black, white and grey accents keep the blue. */
@@ -124,7 +123,7 @@ class OrbView(ctx: Context) : View(ctx) {
             gpu.setFloatUniform("uT", flow)
             gpu.setFloatUniform("uL", swell * 2.2f)
             c.drawRect(width / 2f - h, height / 2f - h, width / 2f + h, height / 2f + h, live)
-            if (isAttachedToWindow && visibility == VISIBLE) postInvalidateOnAnimation()
+            nextFrame()
             return
         }
         val all = frames
@@ -167,8 +166,12 @@ class OrbView(ctx: Context) : View(ctx) {
         }
         c.restoreToCount(layer)
 
-        if (isAttachedToWindow && visibility == VISIBLE) {
-            postInvalidateOnAnimation()   // every display frame
-        }
+        nextFrame()
+    }
+
+    /** Every display frame only while something is happening; about 30 fps at rest, to leave the phone free. */
+    private fun nextFrame() {
+        if (!isAttachedToWindow || visibility != VISIBLE) return
+        if (mode == 0 && swell < 0.02f && level < 0.02f) postInvalidateDelayed(33L) else postInvalidateOnAnimation()
     }
 }

@@ -57,7 +57,10 @@ class LiveService : Service() {
         val n = NotificationCompat.Builder(this, "live").setSmallIcon(com.tarx.app.R.drawable.ic_launcher).setContentTitle("Tarx live mode is on")
             .setContentText(if (system) "Listening with the Android speech recogniser. Tap to open." else if (local) "Listening on this phone (local mode). Tap to open." else "The microphone is streaming to Gemini. Tap to open.").setOngoing(true)
             .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)).build()
-        startForeground(42, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+        // Android may refuse a microphone service started from the background: that must not crash the app.
+        val shown = runCatching { startForeground(42, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE) }.isSuccess
+        pending = false
+        if (!shown || stopWanted) { stopWanted = false; stopSelf(); return START_NOT_STICKY }
                 // Wake the display for a few seconds so the Live orb and caption show on the lock screen.
                 @Suppress("DEPRECATION")
                 runCatching { getSystemService(android.os.PowerManager::class.java).newWakeLock(android.os.PowerManager.SCREEN_BRIGHT_WAKE_LOCK or android.os.PowerManager.ACQUIRE_CAUSES_WAKEUP, "tarx:wakescreen").acquire(5000L) }
@@ -69,8 +72,11 @@ class LiveService : Service() {
     companion object {
         @Volatile var local = false
         @Volatile var system = false
-        fun start(c: Context) = c.startForegroundService(Intent(c, LiveService::class.java))
-        fun stop(c: Context) { c.stopService(Intent(c, LiveService::class.java)) }
+        @Volatile private var pending = false
+        @Volatile private var stopWanted = false
+        fun start(c: Context) { stopWanted = false; pending = true; runCatching { c.startForegroundService(Intent(c, LiveService::class.java)) }.onFailure { pending = false } }
+        // Stopping a service before it has gone to the foreground crashes the app, so it is left to stop itself.
+        fun stop(c: Context) { if (pending) stopWanted = true else c.stopService(Intent(c, LiveService::class.java)) }
     }
 }
 

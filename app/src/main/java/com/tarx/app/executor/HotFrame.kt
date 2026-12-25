@@ -14,6 +14,9 @@ object HotFrame {
     @Volatile private var lastTry = 0L
     val MIN_GAP_MS = if (android.os.Build.VERSION.SDK_INT >= 34) 360L else 1_100L   // Android rate-limits screenshots
 
+    /** How long until a screenshot may be taken again, [gap] apart. A change waits this out instead of being dropped. */
+    fun waitMs(gap: Long): Long = (lastTry + gap - SystemClock.uptimeMillis()).coerceAtLeast(0L)
+
     fun clear() { frame = null; ScreenIndex.ocr = OcrLayer() }
 
     suspend fun capture(svc: TarxAccessibilityService) {
@@ -48,8 +51,8 @@ object HotFrame {
     /** Whether Tarx's own window hid this point in the latest picture. */
     fun hidden(x: Int, y: Int): Boolean = frame?.own?.any { it.contains(x, y) } == true
 
-    /** A screenshot at most [maxAgeMs] old of an unchanged screen, barely covered by Tarx; else null. */
+    /** A screenshot of an unchanged screen (any age), or with [allowChanged] one at most [maxAgeMs] old; barely covered by Tarx. */
     fun fresh(maxAgeMs: Long = 1_000L, allowChanged: Boolean = false): Bitmap? = frame?.takeIf {
-        (if (allowChanged) !ScreenIndex.stamp.moved(it.mark) else !ScreenIndex.stamp.dirty(it.mark)) && SystemClock.uptimeMillis() - it.at <= maxAgeMs && it.covered < (if (allowChanged) 0.3f else 0.08f)   // screen naming puts up with Tarx's card; it skips what is under it
+        (if (allowChanged) !ScreenIndex.stamp.moved(it.mark) else !ScreenIndex.stamp.dirty(it.mark)) && (!ScreenIndex.stamp.dirty(it.mark) || SystemClock.uptimeMillis() - it.at <= maxAgeMs) && it.covered < (if (allowChanged) 0.3f else 0.08f)   // screen naming puts up with Tarx's card; it skips what is under it
     }?.bmp
 }

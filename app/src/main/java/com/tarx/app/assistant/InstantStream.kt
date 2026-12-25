@@ -240,6 +240,9 @@ class InstantGrammar(private val lexicon: () -> Lexicon) : Grammar<InstantStep> 
             if (w in START_ONLY && !weakOk) return Look.Halt
             if (w in FREE_TEXT) return Look.Halt
 
+            // 0. "hold X", "long press X", "press and hold X": runs as soon as X is on screen, not at the end of speech
+            holdAt(lex, words, i)?.let { return it }
+
             // 1. the user's own control words
             for ((p, run) in lex.phrases) {
                 if (i + p.size > n || words.subList(i, i + p.size) != p) continue
@@ -262,19 +265,18 @@ class InstantGrammar(private val lexicon: () -> Lexicon) : Grammar<InstantStep> 
                 }
             }
 
+            // 3b. hot-cached on-screen tap ("tap allow", "click skip ad")
+            if (!(w in setOf("press", "hit") && words.getOrNull(i + 1) in setOf("enter", "search"))) tapAt(lex, words, i)?.let { return it }
+            // A tap whose button is not readable yet: wait for it. Its name ("search bar") must not be read as a new command.
+            if (w in TAP_VERBS && !flushed && connectorAt(words, i + 1) == n &&
+                lex.control(words.subList(i, n).joinToString(" "))?.first?.tool.let { it == null || it == "tap_element" }) return Look.Wait
+
             // 3. phone controls of two or more words ("volume up", "turn off wifi", "set a 5 minute timer")
             val limit = connectorAt(words, i + 1)
             for (len in minOf(6, limit - i) downTo 2) {
                 val c = control(lex, words, i, len, weakOk) ?: continue
                 return c
             }
-
-            // 3b. hot-cached on-screen tap ("tap allow", "click skip ad")
-            tapAt(lex, words, i)?.let { return it }
-
-            // 4. "search X" / "play X" / "google X" / "look up X"
-            searchAt(lex, words, i)?.let { return it }
-
 
             // 4. "search X" / "play X" / "google X" / "look up X"
             searchAt(lex, words, i)?.let { return it }
@@ -339,6 +341,29 @@ class InstantGrammar(private val lexicon: () -> Lexicon) : Grammar<InstantStep> 
     private fun connectorAt(words: List<String>, from: Int): Int {
         for (j in from until words.size) if (words[j] == "and" || words[j] == "then" || (words[j] == "after" && words.getOrNull(j + 1) == "that")) return j
         return words.size
+    }
+
+    private fun holdAt(lex: Lexicon, words: List<String>, i: Int): Look<InstantStep>? {
+        val n = words.size
+        fun at(k: Int) = words.getOrNull(i + k)
+        var from = when {
+            at(0) == "hold" -> i + 1
+            at(0) == "long" && at(1) in setOf("press", "tap", "click", "hold") -> i + 2
+            at(0) == "press" && at(1) == "and" && at(2) == "hold" -> i + 3
+            else -> return null
+        }
+        while (from < n && words[from] in TAP_LEAD) from++
+        if (from >= n) return Look.Wait
+        val limit = connectorAt(words, from + 1)
+        for (len in minOf(4, limit - from) downTo 1) {
+            val cand = words.subList(from, from + len).joinToString(" ")
+            val hit = lex.screenTarget(cand) ?: continue
+            if (com.tarx.app.executor.LabelMatch.risky(cand)) return null
+            val end = from + len
+            val c = LocalIntent.Control("hold_element", mapOf("query" to hit.query), "")
+            return Look.Found(InstantStep.Ctl(c), i, end, open = end == n && lex.longerScreen(cand))
+        }
+        return null
     }
 
     private fun tapAt(lex: Lexicon, words: List<String>, i: Int): Look<InstantStep>? {

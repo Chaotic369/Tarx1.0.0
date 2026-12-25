@@ -99,7 +99,8 @@ object HotSync {
     fun syncNow(c: Context): String {
         val p = prefs(c)
         p.edit().putBoolean("hot", true).remove("etag").apply()
-        val changed = pull(c, force = true) ?: return "Hot push is already up to date."
+        if (!GitHubFetch(c).ready) return "Hot push is not set up: add your GitHub token and repository first."
+        val changed = pull(c) ?: return "Hot push is already up to date."
         triggerReload(changed.first, changed.second)
         mainHandler.post { Toast.makeText(c, "Hot-pushed from GitHub", Toast.LENGTH_SHORT).show() }
         return "Hot-pushed latest changes live."
@@ -153,7 +154,7 @@ object HotSync {
     }
 
     /** (UI changed, browser files changed), or null when there is nothing new. */
-    private fun pull(c: Context, force: Boolean = false): Pair<Boolean, Boolean>? {
+    private fun pull(c: Context): Pair<Boolean, Boolean>? {
         val git = GitHubFetch(c)
         if (!git.ready) return null
         val p = prefs(c)
@@ -163,7 +164,6 @@ object HotSync {
         val sha = String(head.bytes!!).trim()
         val lastSha = p.getString("sha", null)
         if (sha == lastSha) { p.edit().putString("etag", head.etag).apply(); return null }
-        if (!force && lastSha == null) { p.edit().putString("sha", sha).putString("etag", head.etag).apply(); return null }
 
         // Download and check everything first, then write, so a half-finished push is never applied.
         val fresh = targets(c).mapNotNull { t ->

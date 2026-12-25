@@ -18,6 +18,7 @@ class Speech(private val ctx: Context) {
     interface Cb { fun onPartial(text: String); fun onFinal(text: String); fun onError(msg: String); fun onLevel(rms: Float) }
 
     private var rec: SpeechRecognizer? = null
+    private val chime by lazy { ChimeMute(ctx) }
     private val h = Handler(Looper.getMainLooper())
     private var silenceMs = 1500L
     private var instant = false   // silence setting 0: no wait of our own, act the moment the recognizer says speech ended
@@ -48,7 +49,7 @@ class Speech(private val ctx: Context) {
                 override fun onBeginningOfSpeech() {}
                 override fun onRmsChanged(rms: Float) { cb.onLevel(rms); if (!instant && rms > 4f && heardSpeech) restartTimer() }
                 override fun onBufferReceived(b: ByteArray?) {}
-                override fun onEndOfSpeech() { if (instant) { h.removeCallbacks(expire); h.removeCallbacks(partialFallback); h.postDelayed(partialFallback, if (noWait) 0L else 450L); rec?.stopListening() } }
+                override fun onEndOfSpeech() { chime.hush(); if (instant) { h.removeCallbacks(expire); h.removeCallbacks(partialFallback); h.postDelayed(partialFallback, if (noWait) 0L else 450L); rec?.stopListening() } }
                 override fun onPartialResults(p: Bundle?) {
                     val t = p?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
                     if (t.isNotBlank()) { if (t != lastText) { lastText = t; heardSpeech = true; cb.onPartial(t); h.removeCallbacks(earlyFire); if (early?.invoke(t) == true) h.postDelayed(earlyFire, if (instant) 0L else 60L) }; if (!instant) restartTimer() }
@@ -74,6 +75,7 @@ class Speech(private val ctx: Context) {
                 }
                 override fun onEvent(t: Int, p: Bundle?) {}
             })
+            chime.hush()
             startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)

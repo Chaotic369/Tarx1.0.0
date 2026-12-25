@@ -207,6 +207,7 @@ object LocalControls {
         val key = c.args["key"]
         if (c.tool == "tarx_timer" || c.tool == "window_manage" || c.tool.startsWith("save_") || c.tool == "type_password" || c.tool == "set_auto_pin_pay" || c.tool == "remember_rule" || c.tool == "forget_rule" || c.tool == "call" || c.tool == "send_sms" || c.tool == "tap_element" || c.tool == "hold_element" || c.tool == "web_search" || c.tool == "open_url") return null
         if (c.tool == "system_action" && key == "say") return null
+        if (c.tool == "drag" && c.args["toQuery"] != null) return null
         val toks = spoken.lowercase().replace(rxNonWord, " ").replace(rxSpaces, " ").trim().split(" ").filter { it.isNotEmpty() && it !in FILLER }
         if (toks.isEmpty()) return null
         val last = toks.last()
@@ -350,6 +351,8 @@ object LocalControls {
         if (rxStopAlarm.matches(c)) return sys("dismiss_alarm", "", "Alarm dismissed.")
 
         // ---- gestures
+        Regex("""^drag (?:the )?(.+?) (?:to|onto|into) (?:the )?(.+)$""").find(c)?.let { return LocalIntent.Control("drag", mapOf("fromQuery" to it.groupValues[1], "toQuery" to it.groupValues[2]), "") }
+        Regex("""^(?:pinch|zoom) (in|out)(?: (?:on )?(?:this|it|the screen|screen|here))?$""").find(c)?.let { return LocalIntent.Control("pinch", mapOf("zoom" to it.groupValues[1]), "") }
         rxSwipe.find(c)?.let { m ->
             val (x1, y1, x2, y2) = when (m.groupValues[1]) { "left" -> listOf(0.88, 0.5, 0.12, 0.5); "right" -> listOf(0.12, 0.5, 0.88, 0.5); "up" -> listOf(0.5, 0.80, 0.5, 0.18); else -> listOf(0.5, 0.22, 0.5, 0.80) }
             return LocalIntent.Control("drag", mapOf("x1" to "$x1", "y1" to "$y1", "x2" to "$x2", "y2" to "$y2", "durationMs" to "250"), "")

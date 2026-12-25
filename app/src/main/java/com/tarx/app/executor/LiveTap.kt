@@ -8,6 +8,10 @@ object LiveTap {
         one(svc, name)?.let { RealNode(it, svc).click() } ?: false
     }.getOrDefault(false)
 
+    fun longClick(svc: TarxAccessibilityService, name: String): Boolean = runCatching {
+        one(svc, name)?.let { RealNode(it, svc).longClick() } ?: false
+    }.getOrDefault(false)
+
     /** Exactly one thing on screen has this name right now. Asks the app, so a stale cache does not matter. */
     fun has(svc: TarxAccessibilityService, name: String): Boolean = runCatching { one(svc, name) != null }.getOrDefault(false)
 

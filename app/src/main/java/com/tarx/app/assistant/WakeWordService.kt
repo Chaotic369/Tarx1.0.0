@@ -32,7 +32,7 @@ class WakeWordService : Service() {
         val n = NotificationCompat.Builder(this, "wake").setSmallIcon(com.tarx.app.R.drawable.ic_launcher).setContentTitle("Tarx is listening for its wake word")
             .setContentText("Audio is processed on this device only.").setOngoing(true)
             .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)).build()
-        startForeground(41, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+        if (runCatching { startForeground(41, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE) }.isFailure) { stopSelf(); return START_NOT_STICKY }
         val app = TarxApp.get(this)
         app.controller.onWakePause = { paused = true }
         app.controller.onWakeResume = { paused = false }

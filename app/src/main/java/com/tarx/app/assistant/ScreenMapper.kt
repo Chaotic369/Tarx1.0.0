@@ -14,7 +14,8 @@ import kotlinx.serialization.json.*
  */
 object ScreenMapper {
     private const val MIN_GAP_MS = 800L
-    private const val IDLE_GAP_MS = 5_000L   // Live off: spare the key's quota
+    private const val IDLE_GAP_MS = 350L   // Live off too: a new screen is sent at once
+    private const val ICON_GAP_MS = 350L
     private const val MAX_IN_FLIGHT = 2   // a new screen does not wait for the old screen's answer
     private const val FAST_MODEL = "gemini-3.5-flash-lite"
     @Volatile private var model = FAST_MODEL
@@ -24,6 +25,9 @@ object ScreenMapper {
         "a person would say, especially for unlabelled icons. Reply only with JSON: {\"elements\":[{\"n\":3,\"names\":[\"share\"]}]}"
 
     private val book = AliasBook(300)   // hot cache: in RAM, mirrored to disk
+    // names kept per app for controls with an id or description: still known when the rest of the screen changed
+    private fun appKey(pkg: String) = "app|$pkg"
+    private fun stable(n: IndexedNode) = !n.target.viewId.isNullOrBlank() || !n.target.contentDesc.isNullOrBlank()
     @Volatile private var loaded = false
 
     private fun file(c: Context) = java.io.File(c.filesDir, "screen_map.json")
@@ -75,15 +79,17 @@ object ScreenMapper {
         if ("[password]" in snap.description || SecureScreen.asksPin(snap.nodes.map { it.label })) return
         val now = System.currentTimeMillis()
         if (now < nextAt || asking.size >= MAX_IN_FLIGHT) return   // the worker offers again within 1 s
-        val unnamed = tappable.any { it.label.isBlank() }
+        val blank = tappable.filter { it.label.isBlank() }
+        val unnamed = blank.isNotEmpty()
         val image = HotFrame.fresh(2_000L, allowChanged = true)
         if (image == null && unnamed) return   // unnamed icons cannot be named without the picture
         // an unlabelled icon under Tarx's card is not in the picture: any name given to it would be a guess
         val unseen = if (image == null) emptySet() else tappable.filter { it.label.isBlank() && HotFrame.hidden(it.cx, it.cy) }.map { it.idx }.toSet()
         if (!asking.add(sig)) return
-        val busy = app.live.active.value
+        val busy = app.live.active.value || app.controller.state.value.listening
         nextAt = now + when {
             !busy -> IDLE_GAP_MS
+            unnamed -> ICON_GAP_MS   // unnamed icons cannot be tapped by name until this answers
             else -> MIN_GAP_MS
         }
         scope.launch {
@@ -91,11 +97,13 @@ object ScreenMapper {
                 val jpeg = image?.let { ScreenOcr.jpegBase64(ScreenOcr.annotate(it, tappable, it.width, it.height, maxSide = 640), maxSide = 640, quality = 60) }
                 val read = ScreenIndex.ocrNow().joinToString("\n") { it.text }.take(2_000)
                 val screen = com.tarx.app.data.Redact.text(snap.description + if (read.isEmpty()) "" else "\nText read by OCR:\n$read")
-                val reply = try { app.gemini.mapScreen(model, SYSTEM, screen, jpeg) }
+                // a short answer is a fast answer: with unnamed icons on screen, ask for those only
+                val ask = if (blank.isEmpty()) SYSTEM else SYSTEM + " Name ONLY these element numbers, 1 or 2 names each: " + blank.joinToString(",") { it.idx.toString() }
+                val reply = try { app.gemini.mapScreen(model, ask, screen, jpeg) }
                 catch (e: com.tarx.app.gemini.GeminiException) {
                     if (e.kind != com.tarx.app.gemini.GeminiException.Kind.BAD_REQUEST || model != FAST_MODEL) throw e
                     model = "gemini-flash-latest"   // this key has no access to the lite model
-                    app.gemini.mapScreen(model, SYSTEM, screen, jpeg)
+                    app.gemini.mapScreen(model, ask, screen, jpeg)
                 }
                 val byIdx = tappable.associateBy { it.idx }
                 val json = Json.parseToJsonElement(reply.substring(reply.indexOf('{'), reply.lastIndexOf('}') + 1)).jsonObject
@@ -106,6 +114,11 @@ object ScreenMapper {
                 }
                 val names = AliasBook.unique(pairs)
                 book.put(sig, names)
+                val kept = tappable.filter(::stable).map(::identity).toSet()
+                val before = book.dump()[appKey(snap.pkg)].orEmpty()
+                val merged = before + names.filterValues { it in kept }
+                book.put(appKey(snap.pkg), if (merged.size > 200) merged.entries.toList().takeLast(200).associate { it.key to it.value } else merged)
+                if (names.isNotEmpty()) ScreenIndex.onCache?.invoke()   // a command waiting for this name fires now
                 Perf.log("screen.map", detail = "${names.size} names for ${tappable.size} elements")
                 save(app)
             } catch (e: CancellationException) { throw e
@@ -125,8 +138,9 @@ object ScreenMapper {
 
     /** The element on the screen as it is NOW that the AI called [query]. */
     fun find(query: String): IndexedNode? {
-        val id = book.element(current, ScreenIndex.normalizeKey(query)) ?: return null
         val snap = ScreenIndex.snapshot
+        val key = ScreenIndex.normalizeKey(query)
+        val id = book.element(current, key) ?: book.element(appKey(snap.pkg), key) ?: return null
         if (ScreenIndex.stamp.moved(snap.mark)) return null
         return snap.nodes.singleOrNull { identity(it) == id }
     }

@@ -37,14 +37,13 @@ data class OcrLayer(val lines: List<OcrHit> = emptyList(), val mark: ScreenStamp
 
 object ScreenIndex {
     @Volatile var ocr: OcrLayer = OcrLayer()
-    private const val OCR_MAX_AGE_MS = 5_000L
     private const val OCR_DIRTY_MS = 2_000L
 
     /** OCR lines that still describe the screen: nothing changed since the screenshot was taken. */
     fun ocrNow(): List<OcrHit> = ocr.let {
         // a ticking clock or an animation "changes" the screen all the time; a scroll or new window is what moves text
         val age = System.currentTimeMillis() - it.at
-        if (!stamp.moved(it.mark) && age <= (if (stamp.dirty(it.mark)) OCR_DIRTY_MS else OCR_MAX_AGE_MS)) it.lines else emptyList()
+        if (!stamp.moved(it.mark) && (!stamp.dirty(it.mark) || age <= OCR_DIRTY_MS)) it.lines else emptyList()
     }
 
     /** The accessibility tree first; the screenshot text only when the tree has nothing by that name. */
