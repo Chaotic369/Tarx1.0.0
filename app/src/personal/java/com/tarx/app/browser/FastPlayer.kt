@@ -88,10 +88,10 @@ object FastPlayer {
     /** Position and length in ms, and whether it is paused. Main thread. */
     fun status(done: (String, Long, Long, Boolean) -> Unit) {
         val p = now ?: return
-        done(nowId.orEmpty(), p.currentPosition, p.duration.coerceAtLeast(0L), !p.playWhenReady)
+        done(nowId.orEmpty(), if (Intro.playing) Intro.position() else p.currentPosition, p.duration.coerceAtLeast(0L), !p.playWhenReady && !Intro.playing)
     }
 
-    fun seek(ms: Long) { main.post { now?.seekTo(ms) } }
+    fun seek(ms: Long) { main.post { val intro = Intro.playing; Intro.stop(); now?.seekTo(ms); if (intro) now?.play() } }
 
     private object Net : Downloader() {
         override fun execute(request: Request): Response {
@@ -288,6 +288,7 @@ object FastPlayer {
             val missing = withContext(Dispatchers.Main) {
                 ids.filter { it != nowId && it != spareId && it !in kept }.take((KEPT - kept.size).coerceAtLeast(0))
             }
+            for (id in ids) local(c, id)?.let { remember(c, id, it) }
             // oldest first, so the newest is the last one that would be pushed out
             for (id in missing.asReversed()) {
                 val s = local(c, id) ?: fetch(id, countFailure = false).await() ?: continue
@@ -365,26 +366,44 @@ object FastPlayer {
             (take(id) ?: free(c).also { it.load(id, s) }).also { now = it; nowId = id }
         }
         if (p.playbackState == Player.STATE_IDLE) p.load(id, s)
-        // never seek a freshly buffered player: that throws its ready audio away
-        else if (p.playbackState == Player.STATE_ENDED || p.currentPosition > 0) p.seekTo(0)
-        p.playWhenReady = true
+        Intro.stop()
+        val intro = Intro.get(id)
+        if (intro != null) {
+            // memory plays the first 2 s; the player waits at that point and takes over
+            p.playWhenReady = false
+            p.seekTo(intro.ms)
+            Intro.play(intro) { if (p === now) p.playWhenReady = true }
+        } else {
+            // never seek a freshly buffered player: that throws its ready audio away
+            if (p.playbackState == Player.STATE_ENDED || p.currentPosition > 0) p.seekTo(0)
+            p.playWhenReady = true
+            io.launch { delay(5_000L); remember(c, id, s) }   // background: once the start is saved
+        }
         active = true
         left?.let { shelve(it, leftId) }
         val ids = (listOf(id) + recentIds(c)).distinct().take(RECENT)
         recent(c).edit().putString("ids", ids.joinToString(",")).apply()
         val t0 = SystemClock.elapsedRealtime()
         while (SystemClock.elapsedRealtime() - t0 < 4_000L) {
-            if (!wanted() || p.isPlaying) return@withContext true
+            if (!wanted() || intro != null || p.isPlaying) return@withContext true
             if (p.playerError != null) break
             delay(2)
         }
         false
     }
 
+    private fun remember(c: Context, id: String, s: Stream) {
+        audioCache(c)?.let { Intro.build(it, audioKey(id, s.url), id) }
+    }
+
     /** play, pause or toggle. */
     fun control(action: String) {
         main.post {
             val p = now ?: return@post
+            if (Intro.playing) {
+                if (action != "play" && action != "resume") { p.seekTo(Intro.stop()); p.pause() }
+                return@post
+            }
             when (action) {
                 "play", "resume" -> p.play()
                 "pause" -> p.pause()
@@ -398,6 +417,7 @@ object FastPlayer {
         active = false
         main.post {
             if (active) return@post
+            Intro.stop()
             val p = now ?: return@post
             val id = nowId
             now = null; nowId = null

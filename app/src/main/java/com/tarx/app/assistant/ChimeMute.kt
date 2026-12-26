@@ -18,7 +18,12 @@ class ChimeMute(ctx: Context) {
     @Synchronized fun hush(ms: Long = 700L) {
         h.removeCallbacks(undo)
         for (s in intArrayOf(AudioManager.STREAM_MUSIC, AudioManager.STREAM_SYSTEM, AudioManager.STREAM_NOTIFICATION)) {
-            if (s in muted || (s == AudioManager.STREAM_MUSIC && am.isMusicActive)) continue
+            // A Tarx song may still be loading (not "active" to Android yet): its stream is never muted, and is freed if it was.
+            if (s == AudioManager.STREAM_MUSIC && (com.tarx.app.browser.TarxPlayer.active || am.isMusicActive)) {
+                if (com.tarx.app.browser.TarxPlayer.active && muted.remove(s)) runCatching { am.adjustStreamVolume(s, AudioManager.ADJUST_UNMUTE, 0) }
+                continue
+            }
+            if (s in muted) continue
             runCatching { if (!am.isStreamMute(s)) { am.adjustStreamVolume(s, AudioManager.ADJUST_MUTE, 0); muted.add(s) } }
         }
         h.postDelayed(undo, ms)
