@@ -17,6 +17,7 @@ object Places {
     /** The last search, so "more spots" and "compare 1 and 3" work. */
     @Volatile var last: JSONObject? = null
         private set
+    fun clear() { last = null }
 
     private fun get(url: String): String = http.newCall(Request.Builder().url(url).header("User-Agent", "Tarx/1.0 (Android)").build())
         .execute().use { if (it.isSuccessful) it.body?.string().orEmpty() else error("HTTP ${it.code}") }

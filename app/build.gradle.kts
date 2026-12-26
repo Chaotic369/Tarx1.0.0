@@ -4,6 +4,10 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
 }
+// Zip uploads only add and overwrite files, so clear what was removed before it can reach the build.
+delete(listOf("WordEngine", "TfEngine", "TrainEngine", "LiveSpotter", "WordTokens", "AudioFeed", "Resampler").map { "src/main/java/com/tarx/app/sound/$it.kt" })
+delete("src/main/assets/kws", "src/main/assets/tfw", "src/main/assets/oww")
+
 val verCode = (project.findProperty("verCode") as String?)?.toIntOrNull() ?: 1
 val verName = (project.findProperty("verName") as String?) ?: "1.0.0"
 
@@ -50,7 +54,7 @@ android {
             signingConfig = signingConfigs.getByName("release")
         }
     }
-    androidResources { noCompress += listOf("onnx", "task", "tflite", "bin") }
+    androidResources { noCompress += listOf("task", "bin") }
     packaging { jniLibs { pickFirsts += "**/libc++_shared.so" }; resources { excludes += listOf("META-INF/DEPENDENCIES", "META-INF/LICENSE*", "META-INF/NOTICE*", "OSGI-INF/**", "plugin.properties", "about.html") } }
 }
 dependencies {
@@ -67,8 +71,7 @@ dependencies {
     implementation("com.google.mlkit:text-recognition-devanagari:16.0.1")
     implementation(libs.mediapipe.genai)
     implementation(libs.jgit)
-    implementation("com.google.ai.edge.litert:litert:1.0.1")   // ten-word model
-    implementation("com.k2fsa:sherpa-onnx:1.13.4@aar")   // word triggers
+    implementation("com.alphacephei:vosk-android:0.3.47")   // song words: offline play / stop / pause
     implementation("com.google.oboe:oboe:1.9.3")   // sound triggers: low-latency capture
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
     // native song player: personal build only (NewPipeExtractor is GPL-3.0)

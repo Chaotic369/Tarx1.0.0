@@ -31,22 +31,7 @@ object SoundActions {
     }
 
     /** Null: nothing mapped. The returned call says whether it worked. */
-    private var firedSpec = ""
-    private var firedBy = ""
-    private var firedAt = 0L
-
-    /** Two engines can hear the same word: the second one is not run, so a toggle does not flip back. */
-    @Synchronized private fun claim(spec: String, source: String): Boolean {
-        val now = System.currentTimeMillis()
-        if (spec == firedSpec && source != firedBy && now - firedAt < 1200L) return false
-        firedSpec = spec; firedBy = source; firedAt = now
-        return true
-    }
-
-    fun compile(app: TarxApp, spec: String, source: String = "sound"): (() -> Boolean)? {
-        val run = build(app, spec) ?: return null
-        return { if (claim(spec, source)) run() else true }
-    }
+    fun compile(app: TarxApp, spec: String): (() -> Boolean)? = build(app, spec)
 
     private val beat by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
     private var beatOff: Runnable? = null

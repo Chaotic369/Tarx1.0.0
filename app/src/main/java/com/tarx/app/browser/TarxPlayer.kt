@@ -137,11 +137,13 @@ return d&&d.video_id===id&&P.getPlayerState()===1&&P.getCurrentTime()>0.05?'play
 
     /** Moves to the next or previous song with a short fade. False when nothing is lined up. Main thread. */
     private fun step(forward: Boolean): Boolean {
-        val g = ghost ?: return false
+        val native = appContext?.let { exo(it) } == true
+        val g = ghost
+        if (g == null && !native) return false
         val id = (if (forward) upcoming.removeFirstOrNull() else history.removeLastOrNull()) ?: return false
         if (songNow.isNotEmpty()) { if (forward) history.add(songNow) else upcoming.add(0, songNow) }
         songNow = id; current = id; switchedAt = android.os.SystemClock.elapsedRealtime()
-        if (embedded) g.evaluateJavascript("tarxCross('$id',1200)||tarxLoad('$id')", null) else appContext?.let { playAsync(it, id, "Music") }
+        if (!native && embedded) g?.evaluateJavascript("tarxCross('$id',1200)||tarxLoad('$id')", null) else appContext?.let { playAsync(it, id, "Music") }
         cueNext()
         if (upcoming.size < 3) fill(id)
         return true
@@ -175,9 +177,35 @@ return d&&d.video_id===id&&P.getPlayerState()===1&&P.getCurrentTime()>0.05?'play
         w.loadDataWithBaseURL("https://com.tarx.app/", SHELL, "text/html", "utf-8", null)
     }
 
+    /** "Exo Instant" chosen in Settings: only the native player is used. */
+    private fun exo(ctx: Context) = (FastPlayer.available && com.tarx.app.assistant.Defaults.music(ctx) == "exo")
+        .also { FastPlayer.exclusive = it }
+
+    private fun dropGhost() {
+        ghost?.let { g -> runCatching { g.context.getSystemService(android.view.WindowManager::class.java).removeView(g); g.destroy() } }
+        ghost = null
+    }
+
+    private suspend fun playExo(ctx: Context, id: String?, query: String): Boolean {
+        appContext = ctx.applicationContext
+        val mine = ++turn
+        dropGhost()
+        BrowserVoice.space?.player?.js("var v=document.querySelector('video');if(v)v.pause()") {}
+        if (id == null) return false
+        active = true
+        current = id
+        FastPlayer.onEnded = { control("next") }
+        PlayerService.send(ctx, PlayerService.PLAYING, query)
+        val ok = FastPlayer.play(ctx, id) { mine == turn }
+        if (mine != turn) return true
+        if (ok) onSong(id) else PlayerService.send(ctx, PlayerService.PAUSED, null)
+        return ok
+    }
+
     /** Buffers [id] muted and paused while the command is still being said. Never interrupts a loaded song. */
     fun prepare(ctx: Context, id: String) {
         main.post {
+            if (exo(ctx)) { FastPlayer.prepare(ctx, id); return@post }
             if (!com.tarx.app.assistant.SongPlay.direct(ctx)) return@post
             if (ctx.getSharedPreferences("song_noembed", Context.MODE_PRIVATE).getBoolean(id, false)) return@post
             val w = ghost(ctx) ?: return@post
@@ -263,6 +291,7 @@ return d&&d.video_id===id&&P.getPlayerState()===1&&P.getCurrentTime()>0.05?'play
     /** Loads YouTube in the hidden pane ahead of time, so the first song reuses its cached scripts. */
     fun warm(ctx: Context? = null) {
         main.post {
+            if (ctx != null && exo(ctx)) { FastPlayer.warm(ctx); return@post }
             if (ctx != null && com.tarx.app.assistant.SongPlay.direct(ctx)) { ghost(ctx); return@post }
             val pane = BrowserVoice.space?.player ?: return@post
             if (active || (pane.url.isNotEmpty() && pane.url != "about:blank")) return@post
@@ -274,7 +303,9 @@ return d&&d.video_id===id&&P.getPlayerState()===1&&P.getCurrentTime()>0.05?'play
     /** Plays the video [id], or the first result for [query]. True once sound is really running. */
     suspend fun play(ctx: Context, id: String?, query: String): Boolean = withContext(Dispatchers.Main) {
         val direct = com.tarx.app.assistant.SongPlay.direct(ctx)
-        // Everything plays in Tarx's own browser; the stream player is not used.
+        if (exo(ctx)) return@withContext playExo(ctx, id, query)
+        FastPlayer.stop()
+        // Otherwise everything plays in Tarx's own browser.
         if (direct) ghost(ctx)?.let {
             val ok = playGhost(ctx, it, id, query)
             if (!ok) PlayerService.send(ctx, PlayerService.PAUSED, null)
@@ -312,7 +343,7 @@ return d&&d.video_id===id&&P.getPlayerState()===1&&P.getCurrentTime()>0.05?'play
     }
 
     /** Video id, position and length in ms, and whether it is paused. Main thread. */
-    fun status(done: (String, Long, Long, Boolean) -> Unit) = onPage(
+    fun status(done: (String, Long, Long, Boolean) -> Unit) = if (FastPlayer.active) FastPlayer.status(done) else onPage(
         "(function(){if(window.tarxState&&window.P&&P.getCurrentTime){var d=P.getVideoData();return [d?d.video_id:'',P.getCurrentTime()||0,P.getDuration()||0,P.getPlayerState()!==1&&P.getPlayerState()!==3]}" +
             "var v=document.querySelector('video');return v?[new URLSearchParams(location.search).get('v')||'',v.currentTime||0,v.duration||0,v.paused]:null})()"
     ) { raw ->
@@ -323,6 +354,7 @@ return d&&d.video_id===id&&P.getPlayerState()===1&&P.getCurrentTime()>0.05?'play
     }
 
     fun seek(ms: Long) {
+        if (FastPlayer.active) { FastPlayer.seek(ms); return }
         val at = ms / 1000.0
         onPage("if(window.tarxState&&window.P&&P.seekTo)P.seekTo($at,true);else{var v=document.querySelector('video');if(v)v.currentTime=$at}") {}
     }
@@ -348,6 +380,7 @@ return d&&d.video_id===id&&P.getPlayerState()===1&&P.getCurrentTime()>0.05?'play
                     appContext?.let { PlayerService.send(it, if (act == "pause") PlayerService.PAUSED else PlayerService.PLAYING, null) }
                     return@post
                 }
+                if (appContext?.let { exo(it) } == true) { step(act == "next"); return@post }
                 FastPlayer.stop()   // next / previous need the watch page's list
                 appContext?.let { ghost(it) }
             }

@@ -46,9 +46,6 @@ object SoundEngine {
             if (app != null) return
             app = a
             SoundActions.prepare(a)
-            WordEngine.init(a)
-            TfEngine.init(a)
-            TrainEngine.init(a)
             runCatching { load(JSONObject(file(a).readText())) }
             rebuild()
         }
@@ -100,24 +97,15 @@ object SoundEngine {
     /** Opens or closes the mic to match what is wanted right now. Called by the service every 200 ms. */
     @Synchronized fun sync() {
         val a = app ?: return
-        val wanted = serviceUp && (enabled || teaching != null || WordEngine.wanted || TfEngine.enabled || TrainEngine.wanted) && !a.live.active.value && !a.controller.state.value.listening
+        val wanted = serviceUp && (enabled || teaching != null) && !a.live.active.value && !a.controller.state.value.listening
         mediaPlaying = a.getSystemService(AudioManager::class.java).isMusicActive
         if (wanted && !running) {
             running = SoundNative.loaded && SoundNative.start(ratio())
             if (!running) note = "Could not open the microphone."
         } else if (!wanted && running) release()
-        WordEngine.ignoreNow = ignoreMedia && mediaPlaying
-        WordEngine.run(running)
-        TfEngine.ignoreNow = WordEngine.ignoreNow
-        TfEngine.run(running)
-        TrainEngine.ignoreNow = WordEngine.ignoreNow
-        TrainEngine.run(running)
     }
 
     @Synchronized fun release() {
-        WordEngine.stop()
-        TfEngine.stop()
-        TrainEngine.stop()
         if (running) { SoundNative.stop(); running = false }
     }
 
@@ -179,22 +167,19 @@ object SoundEngine {
             "sensitivity" -> { sensitivity = q["value"]?.toFloatOrNull()?.coerceIn(0f, 1f) ?: sensitivity; release() }
             "loose" -> loose = q["value"]?.toFloatOrNull()?.coerceIn(0f, 1f) ?: loose
             "ignoreMedia" -> ignoreMedia = q["value"] == "true"
-            "trainStart", "trainMore", "trainDone", "trainCancel", "trainDel", "trainTest", "trainSens", "trainRun" -> { TrainEngine.command(q); return }
-            "tfOn", "tfAlone", "tfSens" -> { TfEngine.command(q); return }
             "teach" -> q["name"]?.trim()?.take(24)?.takeIf { it.isNotEmpty() }?.let { taught.clear(); teaching = it; note = "" }
             "cancel" -> { teaching = null; taught.clear() }
             "delete" -> sounds.removeAll { it.name == q["name"] }
-            "map" -> if (q["slot"] == "train") { TrainEngine.command(q); return } else if (q["slot"] == "word") { WordEngine.command(q); return } else if (q["slot"] == "tf") { TfEngine.command(q); return } else sounds.firstOrNull { it.name == q["name"] }?.let {
+            "map" -> sounds.firstOrNull { it.name == q["name"] }?.let {
                 if (q["slot"] == "double") it.double = q["value"].orEmpty() else it.single = q["value"].orEmpty()
             }
-            "wordsOn", "wordSens", "wordAdd", "wordDel", "wordBasic", "wordMine", "wordActions" -> { WordEngine.command(q); return }
             else -> return
         }
         save(); rebuild()
         if (q["op"] == "map") release()   // reopen the mic so beat mode matches the new action
     }
 
-    val needsService get() = enabled || teaching != null || WordEngine.wanted || TfEngine.enabled || TrainEngine.wanted
+    val needsService get() = enabled || teaching != null
 
     @Synchronized fun status(): JSONObject {
         val list = JSONArray()
@@ -202,7 +187,7 @@ object SoundEngine {
         return JSONObject().put("on", enabled).put("running", running).put("ignoreMedia", ignoreMedia)
             .put("sensitivity", sensitivity.toDouble()).put("loose", loose.toDouble())
             .put("teaching", teaching ?: "").put("count", taught.size).put("need", SAMPLES)
-            .put("note", note).put("last", last).put("sounds", list).put("words", WordEngine.status()).put("tf", TfEngine.status()).put("train", TrainEngine.status())
+            .put("note", note).put("last", last).put("sounds", list)
             .put("controls", JSONArray().also { l -> app?.let { a -> Controls.mine(a).map { it.second }.distinct().forEach { l.put(it) } } })
     }
 }

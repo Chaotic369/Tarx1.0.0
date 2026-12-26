@@ -45,6 +45,8 @@ class PlayerService : Service() {
                 position = pos; duration = dur; measured = android.os.SystemClock.elapsedRealtime()
                 val changed = paused != isPaused
                 paused = isPaused
+                // a song still loading reads as paused: that must not close the listener
+                if (!isPaused || pos > 0) com.tarx.app.assistant.SongWords.update(this@PlayerService, !isPaused)
                 if (id.isNotEmpty() && id != shownId) load(id)
                 TarxPlayer.onSong(id)
                 TarxPlayer.tick()
@@ -59,6 +61,7 @@ class PlayerService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        com.tarx.app.assistant.SongWords.preload(this)
         session = MediaSession(this, "Tarx").apply {
             setCallback(object : MediaSession.Callback() {
                 override fun onPlay() { TarxPlayer.control("play") }
@@ -76,6 +79,7 @@ class PlayerService : Service() {
         intent?.getStringExtra("title")?.let { if (it != asked) { asked = it; said = it; measured = android.os.SystemClock.elapsedRealtime(); title = it; channel = ""; art = null; shownId = ""; position = 0L; duration = 0L } }
         if (intent?.action == PAUSED) paused = true
         if (intent?.action == PLAYING) paused = false
+        if (intent?.action == PAUSED || intent?.action == PLAYING) com.tarx.app.assistant.SongWords.update(this, intent.action == PLAYING)
         publish()
         show()
         when (intent?.action) {
@@ -170,6 +174,7 @@ class PlayerService : Service() {
         own = null
         videoId = ""
         main.removeCallbacks(poll)
+        com.tarx.app.assistant.SongWords.update(this, false)
         session?.release(); session = null
         release()
         super.onDestroy()

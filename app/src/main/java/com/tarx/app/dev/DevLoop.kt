@@ -49,7 +49,7 @@ class DevLoop(private val c: Context, rawRepo: String, private val log: (String)
         @Volatile private var cachedSha = ""
 
         private val PROTECTED = Regex("(?i)(CrashGuard\\.kt|SafeRecoveryActivity\\.kt|AndroidManifest\\.xml|build\\.gradle\\.kts|dev-signing|^\\.github/)")
-        private val SKIP = setOf("png", "webp", "jpg", "jpeg", "gif", "ico", "ttf", "otf", "onnx", "tflite", "jar", "b64", "jks", "keystore", "task", "bin", "apk", "so", "zip")
+        private val SKIP = setOf("png", "webp", "jpg", "jpeg", "gif", "ico", "ttf", "otf", "jar", "b64", "jks", "keystore", "task", "bin", "apk", "so", "zip")
         private const val MAX_RAM_FILE = 650_000L
         private const val AUTO_BUDGET = 3_600
 

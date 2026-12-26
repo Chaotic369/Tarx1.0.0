@@ -51,22 +51,44 @@ internal fun Kit.line(mark: String, title: String, sub: String = "", lines: Int 
 internal class Tabs(private val k: Kit, body: LinearLayout, private val items: List<Item>, start: String = "") {
     class Item(val key: String, val name: String, val words: String, val draw: (LinearLayout) -> Unit)
 
-    private val bar = k.row()
+    private val bar = k.row().apply { background = k.round(k.soft, 14); setPadding(k.dp(3), k.dp(3), k.dp(3), k.dp(3)) }
     private val page = k.column()
     var at = 0; private set
 
     init {
-        if (items.size > 1) k.put(body, HorizontalScrollView(k.c).apply { isHorizontalScrollBarEnabled = false; addView(bar) }, 2)
-        k.put(body, page, 10)
+        if (items.size > 1) k.put(body, bar, 6)
+        k.put(body, page, 12)
         select(items.indexOfFirst { it.key == start }.coerceAtLeast(0))
     }
 
+    private fun icon(key: String) = when (key) {
+        "answer" -> Solid.ARTICLE
+        "graph" -> Solid.CHART
+        "timeline", "hours" -> Solid.CLOCK
+        "sources" -> Solid.LINK
+        "map" -> Solid.PIN
+        "list", "week" -> Solid.LIST
+        "side" -> Solid.COMPARE
+        "rain" -> Solid.DROP
+        else -> Solid.INFO
+    }
+
+    /** One bar with equal parts, a solid icon over each name; only the open one is coloured. */
     fun select(i: Int) {
         if (i !in items.indices) return
         at = i
         bar.removeAllViews()
         items.forEachIndexed { n, item ->
-            bar.addView(k.chip(item.name, n == i) { select(n) }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = k.dp(6) })
+            val color = if (n == i) k.surface else k.mute
+            bar.addView(k.column().apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                if (n == i) background = k.round(k.accent, 11)
+                setPadding(k.dp(2), k.dp(7), k.dp(2), k.dp(6))
+                addView(k.icon(icon(item.key), color, true), LinearLayout.LayoutParams(k.dp(16), k.dp(16)))
+                addView(k.text(item.name, 10f, color, true, 1).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = k.dp(4) })
+                contentDescription = item.name
+                setOnClickListener { select(n) }
+            }, LinearLayout.LayoutParams(0, -2, 1f))
         }
         page.removeAllViews()
         items[i].draw(page)

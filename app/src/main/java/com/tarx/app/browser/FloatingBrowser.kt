@@ -50,7 +50,7 @@ object FloatingBrowser {
         if (wait > 0L) root?.postDelayed(dismiss, minOf(wait, 500L)) else hide()
     }
 
-    private fun arm(ms: Long = IDLE) {
+    private fun arm(ms: Long = if (ready) IDLE else LOADING) {
         val r = root ?: return
         r.removeCallbacks(dismiss)
         r.postDelayed(dismiss, maxOf(ms, keepUntil - SystemClock.uptimeMillis()))
@@ -70,8 +70,9 @@ object FloatingBrowser {
     fun hold(seconds: Int) { keepUntil = SystemClock.uptimeMillis() + seconds * 1000L; arm() }
 
     /** False when Tarx has no permission to draw over other apps. */
-    fun open(ctx: Context, title: String): Boolean {
+    fun open(ctx: Context, title: String, keepPage: Boolean = false): Boolean {
         if (music) hide()   // the music card sits where the pill was: give the pill back first
+        if (!keepPage) url = ""   // a new search must not reload the last one
         if (!ensure(ctx)) return false
         heading = title; music = false; ready = false; keepUntil = 0L
         put(ui().loading(title, ""))
@@ -179,8 +180,8 @@ object FloatingBrowser {
             private fun inside(e: MotionEvent) = e.x >= s.left && e.x <= s.right && e.y >= s.top && e.y <= s.bottom
             override fun dispatchTouchEvent(e: MotionEvent): Boolean {
                 when (e.actionMasked) {
-                    MotionEvent.ACTION_OUTSIDE -> { this@FloatingBrowser.hide(); return true }
-                    MotionEvent.ACTION_DOWN -> if (!inside(e)) { this@FloatingBrowser.hide(); return true } else removeCallbacks(dismiss)
+                    MotionEvent.ACTION_OUTSIDE -> { if (ready || music) this@FloatingBrowser.hide(); return true }
+                    MotionEvent.ACTION_DOWN -> if (!inside(e)) { if (ready || music) this@FloatingBrowser.hide(); return true } else removeCallbacks(dismiss)
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> this@FloatingBrowser.arm()
                 }
                 return super.dispatchTouchEvent(e)

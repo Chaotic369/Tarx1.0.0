@@ -56,6 +56,31 @@ internal object Icons {
     const val FOG = "M5,18 H19 M7,21 H17"
 }
 
+/** Solid icons (24x24, filled even-odd). */
+internal object Solid {
+    const val CLOSE = "M19,6.41L17.59,5 12,10.59 6.41,5 5,6.41 10.59,12 5,17.59 6.41,19 12,13.41 17.59,19 19,17.59 13.41,12z"
+    const val CHECK = "M9,16.17L4.83,12l-1.42,1.41L9,19 21,7l-1.41,-1.41z"
+    const val COPY = "M16,1H4C2.9,1 2,1.9 2,3v14h2V3h12V1zM19,5H8C6.9,5 6,5.9 6,7v14c0,1.1 0.9,2 2,2h11c1.1,0 2,-0.9 2,-2V7C21,5.9 20.1,5 19,5z"
+    const val OUT = "M19,19H5V5h7V3H5C3.89,3 3,3.9 3,5v14c0,1.1 0.89,2 2,2h14c1.1,0 2,-0.9 2,-2v-7h-2zM14,3v2h3.59l-9.83,9.83 1.41,1.41L19,6.41V10h2V3z"
+    const val SEARCH = "M15.5,14h-0.79l-0.28,-0.27C15.41,12.59 16,11.11 16,9.5 16,5.91 13.09,3 9.5,3S3,5.91 3,9.5 5.91,16 9.5,16c1.61,0 3.09,-0.59 4.23,-1.57l0.27,0.28v0.79l5,4.99L20.49,19zM9.5,14C7.01,14 5,11.99 5,9.5S7.01,5 9.5,5 14,7.01 14,9.5 11.99,14 9.5,14z"
+    const val ARTICLE = "M19,3H5C3.9,3 3,3.9 3,5v14c0,1.1 0.9,2 2,2h14c1.1,0 2,-0.9 2,-2V5C21,3.9 20.1,3 19,3zM14,17H7v-2h7zM17,13H7v-2h10zM17,9H7V7h10z"
+    const val CHART = "M4,9h4v11H4z M10,4h4v16h-4z M16,13h4v7h-4z"
+    const val CLOCK = "M12,2C6.5,2 2,6.5 2,12s4.5,10 10,10 10,-4.5 10,-10S17.5,2 12,2zM16.2,16.2L11,13V7h1.5v5.2l4.5,2.7z"
+    const val LINK = "M3.9,12c0,-1.71 1.39,-3.1 3.1,-3.1h4V7H7c-2.76,0 -5,2.24 -5,5s2.24,5 5,5h4v-1.9H7c-1.71,0 -3.1,-1.39 -3.1,-3.1zM8,13h8v-2H8zM17,7h-4v1.9h4c1.71,0 3.1,1.39 3.1,3.1s-1.39,3.1 -3.1,3.1h-4V17h4c2.76,0 5,-2.24 5,-5s-2.24,-5 -5,-5z"
+    const val PHOTO = "M21,19V5c0,-1.1 -0.9,-2 -2,-2H5C3.9,3 3,3.9 3,5v14c0,1.1 0.9,2 2,2h14c1.1,0 2,-0.9 2,-2zM8.5,13.5l2.5,3.01L14.5,12l4.5,6H5z"
+    const val NEWS = "M4,4h13v4h3v10c0,1.1 -0.9,2 -2,2H6c-1.1,0 -2,-0.9 -2,-2z M7,7v4h7V7z M7,13v2h7v-2z"
+    const val VIDEO = "M17,10.5V7c0,-0.55 -0.45,-1 -1,-1H4C3.45,6 3,6.45 3,7v10c0,0.55 0.45,1 1,1h12c0.55,0 1,-0.45 1,-1v-3.5l4,4v-11z"
+    const val PIN = "M12,2C8.13,2 5,5.13 5,9c0,5.25 7,13 7,13s7,-7.75 7,-13c0,-3.87 -3.13,-7 -7,-7zM12,11.5c-1.38,0 -2.5,-1.12 -2.5,-2.5s1.12,-2.5 2.5,-2.5 2.5,1.12 2.5,2.5 -1.12,2.5 -2.5,2.5z"
+    const val INFO = "M12,2C6.48,2 2,6.48 2,12s4.48,10 10,10 10,-4.48 10,-10S17.52,2 12,2zM13,17h-2v-6h2zM13,9h-2V7h2z"
+    const val CALC = "M19,3H5C3.9,3 3,3.9 3,5v14c0,1.1 0.9,2 2,2h14c1.1,0 2,-0.9 2,-2V5C21,3.9 20.1,3 19,3z M7,7h10v3H7z M7,13h3v3H7z M14,13h3v3h-3z"
+    const val SWAP = "M6.99,11L3,15l3.99,4v-3H14v-2H6.99zM21,9l-3.99,-4v3H10v2h7.01v3z"
+    const val PRICE = "M21.41,11.58l-9,-9C12.05,2.22 11.55,2 11,2H4C2.9,2 2,2.9 2,4v7c0,0.55 0.22,1.05 0.59,1.42l9,9c0.36,0.36 0.86,0.58 1.41,0.58s1.05,-0.22 1.41,-0.59l7,-7c0.37,-0.36 0.59,-0.86 0.59,-1.41s-0.23,-1.06 -0.59,-1.42zM5.5,7C4.67,7 4,6.33 4,5.5S4.67,4 5.5,4 7,4.67 7,5.5 6.33,7 5.5,7z"
+    const val LIST = "M3,5h3v3H3z M8,5h13v3H8z M3,10.5h3v3H3z M8,10.5h13v3H8z M3,16h3v3H3z M8,16h13v3H8z"
+    const val COMPARE = "M3,4h8v16H3z M13,4h8v16h-8z"
+    const val TRAIN = "M12,2c-4,0 -8,0.5 -8,4v9.5C4,17.43 5.57,19 7.5,19L6,20.5V21h2l2,-2h4l2,2h2v-0.5L16.5,19c1.93,0 3.5,-1.57 3.5,-3.5V6c0,-3.5 -3.58,-4 -8,-4zM7.5,17C6.67,17 6,16.33 6,15.5S6.67,14 7.5,14 9,14.67 9,15.5 8.33,17 7.5,17zM11,10H6V6h5zM16.5,17c-0.83,0 -1.5,-0.67 -1.5,-1.5s0.67,-1.5 1.5,-1.5 1.5,0.67 1.5,1.5 -0.67,1.5 -1.5,1.5zM18,10h-5V6h5z"
+    const val DROP = "M12,3C9,7 6,11 6,14.5a6,6 0 0 0 12,0C18,11 15,7 12,3z"
+}
+
 /** The one look every card shares: a flat surface, a hairline edge, no gradients and no boxes inside boxes. */
 internal class Kit(val c: Context) {
     private val prefs: com.tarx.app.data.Prefs = com.tarx.app.TarxApp.get(c).latestPrefs
@@ -105,10 +130,19 @@ internal class Kit(val c: Context) {
         val view = ImageView(c).apply { scaleType = ImageView.ScaleType.CENTER_CROP; background = round(soft, radius); clipToOutline = true }
         cache.get(src)?.let { view.setImageBitmap(it); return view }
         if (!src.startsWith("https://") && !src.startsWith("data:image/")) { gone(view); return view }
-        Thread {
+        val show: (Bitmap?) -> Unit = { bmp ->
+            view.post { if (bmp != null) { view.setImageBitmap(bmp); Motion.arrive(view) } else gone(view) }
+        }
+        // the big picture and its thumbnail share one download
+        synchronized(waiting) {
+            waiting[src]?.let { it += show; return view }
+            waiting[src] = mutableListOf(show)
+        }
+        loaders.execute {
             val bmp = runCatching { load(src) }.getOrNull()
-            view.post { if (bmp != null) { cache.put(src, bmp); view.setImageBitmap(bmp); Motion.arrive(view) } else gone(view) }
-        }.start()
+            if (bmp != null) cache.put(src, bmp)
+            synchronized(waiting) { waiting.remove(src) }?.forEach { it(bmp) }
+        }
         return view
     }
 
@@ -134,7 +168,9 @@ internal class Kit(val c: Context) {
     }
 
     companion object {
-        private val cache = LruCache<String, Bitmap>(24)
+        private val cache = LruCache<String, Bitmap>(48)
+        private val loaders = java.util.concurrent.Executors.newFixedThreadPool(6)
+        private val waiting = HashMap<String, MutableList<(Bitmap?) -> Unit>>()
     }
 }
 

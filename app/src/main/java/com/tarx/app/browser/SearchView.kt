@@ -33,7 +33,7 @@ internal object SearchView {
             facts.take(if (detailed) 10 else 3).forEach { f ->
                 k.put(page, k.row().apply {
                     gravity = Gravity.TOP
-                    addView(k.icon(Icons.CHECK, k.accent), LinearLayout.LayoutParams(k.dp(12), k.dp(12)).apply { marginEnd = k.dp(8); topMargin = k.dp(2) })
+                    addView(k.icon(Solid.CHECK, k.accent, true), LinearLayout.LayoutParams(k.dp(12), k.dp(12)).apply { marginEnd = k.dp(8); topMargin = k.dp(2) })
                     addView(k.text(f.optString("text"), 11.5f), LinearLayout.LayoutParams(0, -2, 1f))
                     f.optString("url").takeIf { it.startsWith("http") }?.let { u -> setOnClickListener { host.open(u) } }
                 }, 8)
@@ -88,7 +88,7 @@ internal object SearchView {
         val items = mutableListOf(Tabs.Item("answer", "Answer", "answer|summary", ::answer))
         if (figures.isNotEmpty()) items += Tabs.Item("graph", "Graph", "graph|chart|figures|data|stats", ::graph)
         if (events.size >= 3) items += Tabs.Item("timeline", "Timeline", "timeline|history|dates", ::timeline)
-        if (results.isNotEmpty()) items += Tabs.Item("sources", "Sources ${minOf(results.size, 7)}", "sources|links|websites|results", ::sources)
+        if (results.isNotEmpty()) items += Tabs.Item("sources", "Sources · ${minOf(results.size, 7)}", "sources|links|websites|results", ::sources)
         val tabs = Tabs(k, body, items, Facts.wanted(asked))
         CardCommands.bind(body) { tabs.command(it)?.also { host.keep(40) } }
         if (query.length in 3..60) SmartCards.followUps(k, body, query, host)

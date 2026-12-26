@@ -103,7 +103,6 @@ internal fun LocalLive.earEnd(text: String) {
     if (live.standby && Standby.wakeRest(cleaned) == null && Standby.command(cleaned) != Standby.Cmd.END) { live.instant.engine.reset(); return }
     val inBlackout = com.tarx.app.executor.BlackoutOverlay.black
     val gatePassed = inBlackout || !app.latestPrefs.tarxFirst || TarxGate.strip(cleaned) != null || live.windowOpen()
-    if (gatePassed) live.instant.audioRan(TarxGate.strip(cleaned)?.takeIf { it.isNotBlank() } ?: cleaned)
     val r = if (gatePassed) live.instant.engine.end(TarxGate.strip(cleaned)?.takeIf { it.isNotBlank() } ?: cleaned) else { live.instant.engine.reset(); Ended(0, "") }
     val toHandle = if (r.fired == 0) cleaned else r.rest
     live.speechReplace("you", cleaned); live.flushSpeech()
@@ -269,7 +268,6 @@ internal fun LocalLive.startListening() {
                         // Instant mode: whatever the stream already ran is done; only the words it did not take go on to the normal path.
                         val toHandle = if (instantOn()) {
                             live.instant.finalText(stripped)
-                            live.instant.audioRan(stripped)
                             val r = live.instant.engine.end(stripped)
                             if (r.fired == 0) stripped else r.rest
                         } else stripped
@@ -434,7 +432,7 @@ internal fun LocalLive.isPartialFastHit(cleaned: String): Boolean {
     val apps = app.repo.appsNow()
     val acts = app.repo.actionsNow()
     val ins = runCatching { InstantControls.find(app, cleaned, apps, actions = acts) }.getOrNull()
-    if (ins != null && ins.waitMs == 0L) {
+    if (ins != null && (ins.waitMs == 0L || InstantControls.noWait(app))) {
         return when (ins) {
             is InstantControls.Hit.Open -> true
             is InstantControls.Hit.Action -> !ins.action.risky

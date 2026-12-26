@@ -21,14 +21,6 @@ Event ring[SLOTS];
 std::atomic<uint32_t> head{0}, tail{0};
 sem_t ready;
 
-// Raw audio for the word spotter: one writer (audio callback), one reader (Kotlin thread).
-constexpr uint32_t PCM = 1u << 17;
-float pcm[PCM];
-std::atomic<uint32_t> pcmHead{0}, pcmTail{0};
-std::atomic<bool> feeding{false};
-std::atomic<int> micRate{48000};
-sem_t pcmReady;
-
 int64_t nowNs() { timespec t{}; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1000000000LL + t.tv_nsec; }
 
 class Engine : public oboe::AudioStreamDataCallback, public oboe::AudioStreamErrorCallback,
@@ -54,7 +46,6 @@ public:
          ->setErrorCallback(shared_from_this());                 // native rate: no resampler in the way
         if (b.openStream(stream) != oboe::Result::OK) return false;
         det.reset(stream->getSampleRate());
-        micRate = stream->getSampleRate();
         if (stream->requestStart() != oboe::Result::OK) { stream->close(); stream.reset(); return false; }
         wanted = true;
         return true;
@@ -76,14 +67,6 @@ public:
             ring[h % SLOTS] = {s, nowNs() - ago};
             head.store(h + 1, std::memory_order_release);
             sem_post(&ready);
-        }
-        if (feeding.load(std::memory_order_acquire)) {
-            const uint32_t h = pcmHead.load(std::memory_order_relaxed);
-            if (PCM - (h - pcmTail.load(std::memory_order_acquire)) >= (uint32_t)frames) {
-                for (int i = 0; i < frames; ++i) pcm[(h + i) % PCM] = in[i];
-                pcmHead.store(h + frames, std::memory_order_release);
-                sem_post(&pcmReady);
-            }
         }
         return oboe::DataCallbackResult::Continue;
     }
@@ -124,7 +107,6 @@ extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM *v, void *) {
     onSound = env->GetStaticMethodID(cls, "onSound", "([FFJ)V");
     if (!onSound) return JNI_ERR;
     sem_init(&ready, 0, 0);
-    sem_init(&pcmReady, 0, 0);
     std::thread(worker).detach();
     return JNI_VERSION_1_6;
 }
@@ -134,27 +116,3 @@ extern "C" JNIEXPORT jboolean JNICALL Java_com_tarx_app_sound_SoundNative_start(
     return engine->open() ? JNI_TRUE : JNI_FALSE;
 }
 extern "C" JNIEXPORT void JNICALL Java_com_tarx_app_sound_SoundNative_stop(JNIEnv *, jclass) { engine->close(); }
-extern "C" JNIEXPORT void JNICALL Java_com_tarx_app_sound_SoundNative_feed(JNIEnv *, jclass, jboolean on) {
-    if (on) pcmTail.store(pcmHead.load());   // start from now, not from old audio
-    feeding = on;
-}
-extern "C" JNIEXPORT jint JNICALL Java_com_tarx_app_sound_SoundNative_rate(JNIEnv *, jclass) { return micRate.load(); }
-// Waits up to 100 ms for new audio.
-extern "C" JNIEXPORT jint JNICALL Java_com_tarx_app_sound_SoundNative_read(JNIEnv *env, jclass, jfloatArray out) {
-    const uint32_t t = pcmTail.load(std::memory_order_relaxed);
-    if (pcmHead.load(std::memory_order_acquire) == t) {
-        timespec until{};
-        clock_gettime(CLOCK_REALTIME, &until);
-        until.tv_nsec += 100000000L;
-        if (until.tv_nsec >= 1000000000L) { until.tv_nsec -= 1000000000L; ++until.tv_sec; }
-        sem_timedwait(&pcmReady, &until);
-    }
-    while (sem_trywait(&pcmReady) == 0) {}
-    uint32_t n = pcmHead.load(std::memory_order_acquire) - t;
-    n = std::min(n, (uint32_t)env->GetArrayLength(out));
-    const uint32_t first = std::min(n, PCM - t % PCM);
-    env->SetFloatArrayRegion(out, 0, first, pcm + t % PCM);
-    if (n > first) env->SetFloatArrayRegion(out, first, n - first, pcm);
-    pcmTail.store(t + n, std::memory_order_release);
-    return (jint)n;
-}

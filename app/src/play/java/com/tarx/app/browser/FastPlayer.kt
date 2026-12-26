@@ -12,4 +12,9 @@ object FastPlayer {
     suspend fun play(ctx: Context, id: String, wanted: () -> Boolean) = false
     fun control(action: String) {}
     fun stop() {}
+    const val available = false
+    var exclusive = false
+    var onEnded: (() -> Unit)? = null
+    fun status(done: (String, Long, Long, Boolean) -> Unit) {}
+    fun seek(ms: Long) {}
 }

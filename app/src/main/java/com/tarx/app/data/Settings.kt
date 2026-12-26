@@ -74,7 +74,7 @@ data class Prefs(
     val autoSaveTasks: Boolean = true,
     /** Accent colour for the UI, orb and overlay (#RRGGBB). */
     val accent: String = "#EA580C",
-    /** Live engine: "cloud" = Gemini Live (audio streamed to Google), "local" = on-device sherpa-onnx speech recognition + Android TTS. */
+    /** Live engine: "cloud" = Gemini Live (audio streamed to Google), "local" = on-device Android speech recognition + Android TTS. */
     val liveEngine: String = "cloud",
     /** Local live: read Tarx's replies aloud with the phone's text-to-speech. */
     val localSpeak: Boolean = true,

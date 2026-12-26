@@ -34,9 +34,19 @@ internal object SmartCards {
 
     /** Follow-up searches one tap away. */
     fun followUps(k: Kit, body: LinearLayout, subject: String, host: Host, skip: String = "") {
-        val chips = listOf("Photos" to "photos of $subject", "News" to "$subject news", "Videos" to "$subject video")
-            .filter { it.first != skip }.map { (name, q) -> k.chip(name) { host.ask(q) } }
-        k.put(body, k.chipRow(chips), 12)
+        val actions = listOf(Triple("Photos", Solid.PHOTO, "photos of $subject"), Triple("News", Solid.NEWS, "$subject news"), Triple("Videos", Solid.VIDEO, "$subject video"))
+            .filter { it.first != skip }
+        k.put(body, k.row().apply {
+            actions.forEachIndexed { i, (name, icon, q) ->
+                addView(k.row().apply {
+                    gravity = android.view.Gravity.CENTER
+                    background = k.round(k.soft, 12); setPadding(k.dp(8), k.dp(10), k.dp(8), k.dp(10))
+                    addView(k.icon(icon, k.accent, true), LinearLayout.LayoutParams(k.dp(14), k.dp(14)).apply { marginEnd = k.dp(6) })
+                    addView(k.text(name, 11f, k.ink, true, 1))
+                    setOnClickListener { host.ask(q) }
+                }, LinearLayout.LayoutParams(0, -2, 1f).apply { if (i > 0) marginStart = k.dp(8) })
+            }
+        }, 14)
     }
 
     private fun calc(k: Kit, body: LinearLayout, card: JSONObject, host: Host) {

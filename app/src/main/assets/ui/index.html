@@ -407,6 +407,21 @@ details summary{cursor:pointer}
 #setq:focus{box-shadow:0 0 0 1.5px var(--ac) inset}
 #setb{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:8px 16px calc(var(--dock) + var(--sab) + 18px);gap:12px;scrollbar-width:none}
 .accb>.card{box-shadow:none;background:var(--sf2)}
+.sndc>summary{display:flex;align-items:center;gap:10px;list-style:none;cursor:pointer;min-height:40px}
+.sndc>summary::-webkit-details-marker{display:none}
+.sndc>summary b.sndn{text-transform:capitalize}
+.sndc>summary svg.i{width:16px;height:16px;flex:none;color:var(--tx3);transition:transform .2s}
+.sndc[open]>summary svg.i{transform:rotate(180deg)}
+html body #set#set .accb>.card{background:color-mix(in srgb,var(--tx) 6%,transparent)!important;border-radius:18px!important}
+html body #set#set .accb>.sndrec{background:color-mix(in srgb,var(--ac) 14%,transparent)!important}
+.sndb{display:flex;flex-direction:column;gap:12px}
+.sndb .albl{margin:0 0 6px}
+.snddot{width:10px;height:10px;flex:none;border-radius:50%;background:var(--tx3)}
+.snddot.on{background:var(--ok);box-shadow:0 0 0 4px color-mix(in srgb,var(--ok) 22%,transparent)}
+.accb>.sndrec{box-shadow:0 0 0 1.5px var(--ac) inset}
+.sndsteps{display:flex;gap:6px}
+.sndsteps i{flex:1;height:6px;border-radius:99px;background:var(--sf3)}
+.sndsteps i.on{background:var(--ac)}
 .sgrp{--c:var(--c-indigo);display:flex;flex-direction:column;gap:8px}
 .sgrp[data-g=talk]{--c:var(--c-violet)}
 .sgrp[data-g=start]{--c:var(--c-amber)}
@@ -1280,81 +1295,48 @@ function sec(title,icon,inner,val){
   return SEC[title]='<div class="card acc '+(o?'open':'')+'" data-k="'+icon+'"><button class="acch" data-a="sec" data-s="'+esc(title)+'"><span class="acci">'+ic(icon)+'</span><b>'+nm+'</b>'+(val?'<span class="accv">'+val+'</span>':'')+'<span class="accc">'+ic('chev')+'</span></button><div class="accw"><div class="accb">'+inner+'</div></div></div>';
 }
 /* ---------- sound triggers ---------- */
-let SND=null,sndName='clap',sndWord='',sndT=0;
+let SND=null,sndName='clap',sndT=0;
 const SND_ACTS=[['','Nothing'],['live','Live mode on'],['torch','Torch on / off'],['torchpulse','Flash on beat'],['torchon','Torch on'],['torchoff','Torch off'],['play','Play'],['pause','Pause'],['playpause','Play / pause'],['next','Next track'],['prev','Previous track'],['volup','Volume up'],['voldown','Volume down'],['mute','Mute / unmute'],['back','Back'],['home','Home'],['recents','Recent apps'],['notifications','Notifications'],['screenshot','Screenshot'],['lock','Lock screen'],['scrollup','Scroll up'],['scrolldown','Scroll down'],['tap:','Tap a button by name']];
+function sndActs(){return SND_ACTS.concat(TG.map(g=>['gesture:'+g.name,'Gesture: '+g.name]),((SND&&SND.controls)||[]).map(c=>['say:'+c,'My control: '+c]),(S.actions||[]).map(a=>['action:'+a.name,'Saved: '+a.name]),(S.apps||[]).map(a=>['app:'+a.packageName,'Open '+a.label]))}
+function sndActName(v){if(v.startsWith('tap:'))return 'Tap “'+(v.slice(4)||'…')+'”';const o=sndActs().find(x=>x[0]===v);return o?o[1]:v}
 function sndSelect(s,slot){
-  const v=s[slot]||'',tap=v.startsWith('tap:');
-  const all=SND_ACTS.concat(TG.map(g=>['gesture:'+g.name,'Gesture: '+g.name]),((SND&&SND.controls)||[]).map(c=>['say:'+c,'My control: '+c]),(S.actions||[]).map(a=>['action:'+a.name,'Saved: '+a.name]),(S.apps||[]).map(a=>['app:'+a.packageName,'Open '+a.label]));
+  const v=s[slot]||'',tap=v.startsWith('tap:'),label=slot==='single'?'One time':'Two times';
   const at='data-n="'+esc(s.name)+'" data-slot="'+slot+'"';
-  return '<div class="row"><span class="mut">'+(slot==='single'?'Once':slot==='double'?'Twice':'Does')+'</span><select class="f sp" data-snd="map" '+at+'>'+all.map(o=>'<option value="'+esc(o[0])+'"'+((tap?'tap:':v)===o[0]?' selected':'')+'>'+esc(o[1])+'</option>').join('')+'</select></div>'
+  return '<div><span class="albl">'+label+'</span><select class="f" data-snd="map" aria-label="'+label+'" '+at+'>'+sndActs().map(o=>'<option value="'+esc(o[0])+'"'+((tap?'tap:':v)===o[0]?' selected':'')+'>'+esc(o[1])+'</option>').join('')+'</select></div>'
     +(tap?'<input class="f" data-snd="tap" '+at+' placeholder="Button name, e.g. send" value="'+esc(v.slice(4))+'">':'');
+}
+function sndItem(x){
+  const id='s:'+x.name,once=x.single||'',twice=x.double||'';
+  const sum=[once?'1× '+sndActName(once):'',twice?'2× '+sndActName(twice):''].filter(Boolean).join(' · ')||'No action yet';
+  return '<details class="card sndc" data-g="'+esc(id)+'"'+(sndOpen[id]?' open':'')+'><summary><div class="sp"><b class="sndn">'+esc(x.name)+'</b><div class="mut">'+esc(sum)+'</div></div>'+ic('chev')+'</summary>'
+    +'<div class="sndb">'+sndSelect(x,'single')+sndSelect(x,'double')
+    +'<div class="mut">With a “Two times” action set, the single action waits 0.45 s.</div>'
+    +'<div class="row"><button class="chip sp" data-a="sndTeach" data-n="'+esc(x.name)+'">Record again</button><button class="chip sp" data-a="sndDel" data-n="'+esc(x.name)+'">Delete</button></div></div></details>';
+}
+function sndSlider(key,title,low,high,v){
+  return '<div><div class="row"><span class="sp">'+title+'</span><span class="mut">'+Math.round(v*100)+'%</span></div><input type="range" min="0" max="1" step="0.05" value="'+v+'" data-snd="'+key+'" aria-label="'+title+'"><div class="row"><span class="mut sp">'+low+'</span><span class="mut">'+high+'</span></div></div>';
 }
 function soundCard(){
   const d=SND;if(!d)return '';
-  let h='<div class="card" style="gap:8px"><div class="row"><div class="sp"><h3>Sound triggers</h3><div class="mut">Clap, tongue click or any short sharp sound. Runs on this phone.</div></div><button class="sw'+(d.on?' on':'')+'" role="switch" aria-checked="'+!!d.on+'" data-a="sndOn"></button></div>';
-  if(d.on||d.teaching){
-    h+='<div class="mut">'+(d.running?'Listening':'Paused (Tarx is using the mic, or permission is missing)')+(d.last?' · '+esc(d.last):'')+'</div>';
-    h+=(d.sounds||[]).map(s=>'<div class="row"><b class="sp">'+esc(s.name)+'</b><button class="chip" data-a="sndTeach" data-n="'+esc(s.name)+'">Re-record</button><button class="chip" data-a="sndDel" data-n="'+esc(s.name)+'">Delete</button></div>'+sndSelect(s,'single')+sndSelect(s,'double')).join('');
-    if(d.teaching)h+='<div class="row"><span class="sp">Make the “'+esc(d.teaching)+'” sound: '+d.count+' of '+d.need+'</span><button class="chip" data-a="sndCancel">Cancel</button></div>';
-    else h+='<span class="albl">Add a sound</span><div class="chips">'+['clap','tongue click','finger snap','whistle'].map(n=>'<button class="chip'+(sndName===n?' p':'')+'" data-a="sndPick" data-n="'+n+'">'+n+'</button>').join('')+'</div><div class="row"><input class="f sp" data-snd="name" value="'+esc(sndName)+'" aria-label="Sound name"><button class="chip p" data-a="sndTeach">Record 5</button></div>';
-    if(d.note)h+='<div class="mut">'+esc(d.note)+'</div>';
-    const sl=(k,t)=>'<div class="row"><span class="mut">'+t+'</span><input class="sp" type="range" min="0" max="1" step="0.05" value="'+d[k]+'" data-snd="'+k+'" aria-label="'+t+'"></div>';
-    h+=sl('sensitivity','Hear quieter sounds')+sl('loose','Match loosely')
-      +'<div class="row"><span class="sp">Ignore while media plays</span><button class="sw'+(d.ignoreMedia?' on':'')+'" role="switch" aria-checked="'+!!d.ignoreMedia+'" data-a="sndMedia"></button></div>'
-      +'<div class="mut">A “Twice” action makes that sound’s single action wait 0.45 s. Leave it on Nothing for the fastest response.</div>'
-  }
-  const w=d.words||{},tf=d.tf||{},tr=d.train||{};
-  return '<div class="mut">Trigger ka tareeka chunein:</div>'
-    +sndGroup('sTrain','1. Apni awaaz se word sikhayein ('+(tr.words||[]).length+')',trainCard(tr))
-    +sndGroup('sType','2. Word likh kar jodein'+(w.on?' · On':' · Off'),wordCard(w))
-    +sndGroup('sTen','3. Ready-made 10 words'+(tf.on?' · On':' · Off'),tfCard(tf))
-    +sndGroup('sClap','4. Clap, click, whistle'+(d.on?' · On':' · Off'),h+'</div>');
+  const list=d.sounds||[],state=!d.on?'Off':d.running?'Listening':'Paused';
+  const info=!d.on?'Clap, tongue click or any short sharp sound.':d.running?(d.last||'Waiting for a sound.'):'Tarx is using the mic, or permission is missing.';
+  let h='<div class="card"><div class="row"><span class="snddot'+(d.on&&d.running?' on':'')+'"></span><div class="sp"><h3>'+state+'</h3><div class="mut">'+esc(info)+'</div></div><button class="sw'+(d.on?' on':'')+'" role="switch" aria-label="Sound triggers" aria-checked="'+!!d.on+'" data-a="sndOn"></button></div></div>';
+  if(d.teaching)h+='<div class="card sndrec"><h3>Recording “'+esc(d.teaching)+'”</h3><div class="mut">Make the sound the same way each time.</div>'
+    +'<div class="sndsteps">'+Array.from({length:d.need},(_,i)=>'<i'+(i<d.count?' class="on"':'')+'></i>').join('')+'</div>'
+    +'<div class="row"><span class="sp">'+d.count+' of '+d.need+'</span><button class="chip" data-a="sndCancel">Cancel</button></div></div>';
+  if(d.note)h+='<div class="mut">'+esc(d.note)+'</div>';
+  h+='<span class="albl">Your sounds'+(list.length?' ('+list.length+')':'')+'</span>'
+    +(list.length?list.map(sndItem).join(''):'<div class="mut">No sounds yet. Add one below.</div>');
+  if(!d.teaching)h+='<div class="card"><h3>Add a sound</h3><div class="chips">'+['clap','tongue click','finger snap','whistle'].map(n=>'<button class="chip'+(sndName===n?' p':'')+'" data-a="sndPick" data-n="'+n+'">'+n+'</button>').join('')+'</div>'
+    +'<input class="f" data-snd="name" value="'+esc(sndName)+'" placeholder="Or type a name" aria-label="Sound name"><button class="btn" data-a="sndTeach">Record 5 times</button></div>';
+  h+='<details class="card sndc" data-g="sndTune"'+(sndOpen.sndTune?' open':'')+'><summary><div class="sp"><b>Fine-tune</b><div class="mut">Sensitivity, matching and media</div></div>'+ic('chev')+'</summary><div class="sndb">'
+    +sndSlider('sensitivity','Sensitivity','Fewer false triggers','Hears quiet sounds',d.sensitivity)
+    +sndSlider('loose','Matching','Strict','Loose',d.loose)
+    +'<div class="row"><div class="sp"><div>Ignore while media plays</div><div class="mut">Stops music and videos setting it off.</div></div><button class="sw'+(d.ignoreMedia?' on':'')+'" role="switch" aria-label="Ignore while media plays" aria-checked="'+!!d.ignoreMedia+'" data-a="sndMedia"></button></div></div></details>';
+  return h;
 }
-function sndRow(t,sub,op,on){return '<div class="row"><div class="sp"><div>'+t+'</div><div class="mut">'+sub+'</div></div><button class="sw'+(on?' on':'')+'" role="switch" aria-checked="'+!!on+'" data-a="sndFlag" data-op="'+op+'" data-v="'+(!on)+'"></button></div>'}
 var sndOpen={};
-var SND_NUMS=['zero','one','two','three','four','five','six','seven','eight','nine'];
 document.addEventListener('toggle',e=>{const g=e.target.dataset&&e.target.dataset.g;if(g)sndOpen[g]=e.target.open},true);
-function sndGroup(id,title,body){return '<details data-g="'+id+'"'+(sndOpen[id]?' open':'')+'><summary style="padding:10px 0;font-weight:600">'+title+'</summary><div style="display:flex;flex-direction:column;gap:8px;padding:4px 0 8px">'+body+'</div></details>'}
-function sndRange(label,key,v){return '<div class="row"><span class="mut">Sensitivity</span><input class="sp" type="range" min="0" max="1" step="0.05" value="'+v+'" data-snd="'+key+'" aria-label="'+label+'"></div>'}
-function sndMsg(o){return (o.note?'<div class="mut">'+esc(o.note)+'</div>':'')+(o.last?'<div class="mut">'+esc(o.last)+'</div>':'')}
-function tfCard(t){
-  let h='<div class="card" style="gap:8px">'+sndRow('<h3>Ten-word triggers</h3>','TensorFlow Lite, ten fixed words.','tfOn',t.on);
-  if(t.on){
-    const rows=names=>(t.words||[]).filter(x=>names.includes(x.phrase)).map(x=>'<b>'+esc(x.phrase)+'</b>'+sndSelect({name:x.phrase,tf:x.action},'tf')).join('');
-    h+=sndGroup('tfDir','Direction: up, down, left, right',rows(['up','down','left','right']))
-      +sndGroup('tfCtl','Control: yes, no, on, off, stop, go',rows(['yes','no','on','off','stop','go']))
-      +sndGroup('tfSet','Settings',sndRow('Only when said alone','Fewer false triggers, about 0.2 s slower.','tfAlone',t.alone)+sndRange('Ten-word sensitivity','tfSens',t.sensitivity))
-      +sndMsg(t);
-  }
-  return h+'</div>';
-}
-var sndTrain='';
-function trainCard(t){
-  const btn=(a,label,n)=>'<button class="chip" data-a="'+a+'" data-n="'+esc(n||'')+'">'+label+'</button>';
-  const rows=(t.words||[]).map(w=>'<div class="row"><b class="sp">'+esc(w.name)+'</b>'+btn('trRun','Check action',w.name)+btn('trMore','Aur sikhayein',w.name)+btn('trStart','Re-train',w.name)+btn('trDel','Delete',w.name)+'</div>'+sndSelect({name:w.name,train:w.action},'train')).join('');
-  const add=t.training?'<div class="row"><span class="sp">“'+esc(t.training)+'” bolein, rukein, phir bolein: '+t.count+' (kam se kam '+t.need+', upar koi limit nahi)</span>'+(t.count>=t.need?btn('trDone','Ho gaya'):'')+btn('trCancel','Cancel')+'</div>'
-    :'<div class="row"><input class="f sp" id="trName" data-snd="trName" value="'+esc(sndTrain)+'" placeholder="Word likhein" aria-label="Word to train">'+btn('trStart','Train')+'</div>';
-  return '<div class="card" style="gap:8px"><h3>Train word</h3><div class="mut">Aapki awaaz se, phone par hi.</div>'+add
-    +sndGroup('trWords','Trained words ('+(t.words||[]).length+')',rows+btn('trTest',t.testing?'Stop test':'Test listening')
-    +'<div class="row"><span class="mut">Sensitivity</span><input class="sp" type="range" min="0" max="1" step="0.05" value="'+t.sensitivity+'" data-snd="trainSens" aria-label="Train sensitivity"></div>')
-    +(t.note?'<div class="mut">'+esc(t.note)+'</div>':'')+'</div>';
-}
-function wordCard(w){
-  let h='<div class="card" style="gap:8px"><div class="row"><div class="sp"><h3>Word triggers</h3><div class="mut">sherpa-onnx, English, on this phone.</div></div><button class="sw'+(w.on?' on':'')+'" role="switch" aria-checked="'+!!w.on+'" data-a="sndWords"></button></div>';
-  if(w.on){
-    const all=w.words||[];
-    const rows=list=>list.map(x=>'<div class="row"><b class="sp">'+esc(x.phrase)+'</b><button class="chip" data-a="sndWordDel" data-n="'+esc(x.phrase)+'">Delete</button></div>'+sndSelect({name:x.phrase,word:x.action},'word')).join('');
-    const nums=all.filter(x=>SND_NUMS.includes(x.phrase)), mine=all.filter(x=>!SND_NUMS.includes(x.phrase));
-    h+=sndGroup('wNum','Numbers: zero to nine ('+nums.length+' added)',(nums.length<10?'<button class="chip p" data-a="sndNumbers">Add all numbers</button>':'')+rows(nums))
-      +sndGroup('wMine','My words ('+mine.length+')',rows(mine)+'<div class="row"><input class="f sp" data-snd="word" placeholder="e.g. next song" value="'+esc(sndWord)+'" aria-label="New phrase"><button class="chip p" data-a="sndWordAdd">Add</button></div>')
-      +sndGroup('wAuto','Automatic phrases ('+(w.imported||0)+')',sndRow('Basic controls','play music, next song, torch on, go home…','wordBasic',w.basic)+sndRow('My control words','From your Instant controls.','wordMine',w.mine)+sndRow('My saved actions','Say an action’s name or phrase.','wordActions',w.actions))
-      +sndGroup('wSet','Settings',sndRange('Word sensitivity','wordSens',w.sensitivity))
-      +sndMsg(w);
-  }
-  return h+'</div>';
-}
-function flashOn(){return S.flash!==undefined?S.flash:!!(SND&&(SND.on||(SND.words&&SND.words.on)||(SND.tf&&SND.tf.on)))}
-async function setFlash(on){S.flash=on;for(const op of ['enable','wordsOn','tfOn'])await sndCall({op,value:String(on)});renderSettings()}
 let TG=[];
 const TG_PRE=['Tap','Hold','Swipe up','Swipe down','Swipe left','Swipe right','Drag','Zoom in','Zoom out','Press'];
 function tgTeach(i=0){const n=TG_PRE[i];if(!n||n==='Press')return toast('Touch setup done');tgPad(n,()=>tgTeach(i+1))}
@@ -1413,11 +1395,9 @@ document.addEventListener('change',e=>{const k=e.target.dataset&&e.target.datase
   e.target.blur();if(g&&n&&!TG.some(x=>x.name===n))g.name=n;tgSave()});
 setTimeout(tgLoad,700);
 function sndCall(a){return native('sound',a).then(d=>{if(!d)return;const was=JSON.stringify(SND);SND=d;const el=document.activeElement;if(was!==JSON.stringify(d)&&!(el&&el.dataset&&el.dataset.snd))renderSettings();sndPoll()}).catch(fail)}
-function sndPoll(){clearTimeout(sndT);if(SND&&(SND.teaching||SND.on||(SND.words&&SND.words.on)||(SND.tf&&SND.tf.on)||(SND.train&&(SND.train.training||SND.train.testing)))&&$('set')&&$('set').classList.contains('on'))sndT=setTimeout(()=>sndCall({op:'get'}),SND.teaching?300:1500)}
+function sndPoll(){clearTimeout(sndT);if(SND&&(SND.teaching||SND.on)&&$('set')&&$('set').classList.contains('on'))sndT=setTimeout(()=>sndCall({op:'get'}),SND.teaching?300:1500)}
 document.addEventListener('change',e=>{const el=e.target,k=el.dataset&&el.dataset.snd;if(!k)return;
-  if(k==='trName'){sndTrain=el.value;return}
   if(k==='name'){sndName=el.value;return}
-  if(k==='word'){sndWord=el.value;return}
   const a=k==='map'||k==='tap'?{op:'map',name:el.dataset.n,slot:el.dataset.slot,value:k==='tap'?'tap:'+el.value.trim():el.value}:{op:k,value:el.value};
   el.blur();sndCall(a).then(()=>renderSettings())});
 document.addEventListener('click',e=>{if(e.target.closest&&e.target.closest('#nv button'))setTimeout(()=>sndCall({op:'get'}),50)});
@@ -1628,6 +1608,7 @@ function renderSettings(){
     +(S.live?'<div class="mut ok">Live mode is active.</div>':'')
     +trow('AI first','The AI understands a command the first time, then the phone repeats it by itself. Takes effect the next time you start Live.','aiFirst',p.aiFirst!==false)
     +trow('Instant mode','Always listening, no gaps. Every command runs the moment you finish saying it (open youtube, search lofi, go home...) and Tarx keeps listening. Uses intents and accessibility nodes only: no screen reading.','noWait',!!p.noWait)
+    +trow('Song words (offline)','While a song plays in local voice mode, listen only for play, stop and pause. Downloads a speech model once.','songWords',!!p.songWords)
     +trow('Speak replies aloud','Read responses using your phone’s text-to-speech.','localSpeak',p.localSpeak!==false)
     +'<div style="display:'+(p.liveEngine==='system'?'none':'contents')+'">'
     +'</div>'
@@ -1662,7 +1643,7 @@ function renderSettings(){
     +ovSl('Orb size','ovsz',p.overlayOrb||60,44,100,2,' dp')
     +'<div class="row"><button class="chip sp" data-a="ovreset">Reset overlay</button></div>',(p.overlayOpacity==null?96:p.overlayOpacity)+'%');}
   ov+=wdgPanel();
-  let songs='';songs+='<div class="card"><span class="albl">Play songs in</span><div class="chips">'+[['ask','Ask me'],['youtube','YouTube app'],['spotify','Spotify'],['ytmusic','YT Music'],['brave','Brave'],['internal','Tarx direct']].map(x=>'<button class="chip'+((p.songPlayer||'ask')===x[0]?' p':'')+'" data-a="songPlayer" data-id="'+x[0]+'">'+x[1]+'</button>').join('')+'</div></div>';
+  let songs='';songs+='<div class="card"><span class="albl">Play songs in</span><div class="chips">'+[['ask','Ask me'],['youtube','YouTube app'],['spotify','Spotify'],['ytmusic','YT Music'],['brave','Brave'],['internal','Tarx direct'],['exo','Exo Instant']].map(x=>'<button class="chip'+((p.songPlayer||'ask')===x[0]?' p':'')+'" data-a="songPlayer" data-id="'+x[0]+'">'+x[1]+'</button>').join('')+'</div></div>';
   g3+='<button class="btn g" data-a="ovPage">'+ic('layers')+'<span>Overlays, widgets &amp; pop-ups</span></button>';
   const hc=h=>{if(!h)return '';const warn=h.show?'<div class="hl"><b>'+esc(h.headline)+'</b><ol>'+h.steps.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ol></div>':'';
     const st=h.connected?'Running':(h.enabledInSettings?'On in Android, not running':'Off');
@@ -1693,14 +1674,14 @@ function renderSettings(){
   const q=(S.sq||'').trim().toLowerCase(),pick=(...t)=>t.map(k=>SEC[k]||'').join('');
   const sick=S.health&&S.health.show,need=core.filter(x=>!x.granted);
   const setup=!q&&(!p.hasGeminiKey||need.length)?'<div class="card" style="gap:10px"><h3>Finish setup</h3>'+(p.hasGeminiKey?'':'<button class="btn" data-a="jump" data-s="Gemini">Add your API key</button>')+(need.length?'<button class="btn g" data-a="perm" data-id="'+esc(need[0].id)+'">Allow '+esc(need[0].title)+' ('+need.length+' left)</button>':'')+'</div>':'';
-  sec('Sound & word triggers','wave',soundCard(),flashOn()?'Flash':'');
+  sec('Sound triggers','wave',soundCard(),SND&&SND.on?'On':'');
   sec('Human touch','zap',touchCard(),TG.length?String(TG.length):'');
   const adv=pick(...ADV.filter(k=>!(sick&&k==='Service health'))),showAdv=S.adv||ADV.some(k=>S.sec.has(k)&&!(sick&&k==='Service health'));
-  const sm=p.speedMode||'custom',fl=flashOn();
-  const modes='<div class="card" style="gap:8px"><h3>Mode</h3><div class="chips">'+[['fastest','Fastest'],['flash','Flash'],['balanced','Balanced'],['accuracy','Accuracy'],['custom','Custom']].map(x=>'<button class="chip'+((fl?'flash':sm)===x[0]?' p':'')+'" data-a="speedMode" data-id="'+x[0]+'">'+x[1]+'</button>').join('')+'</div><div class="mut">'+({fastest:'No pause after you speak and shortest waits. More mistakes are possible.',balanced:'Good speed with screen checks.',accuracy:'Waits longer and checks carefully. Slower.',custom:'Your own settings. Change any of them below.',flash:'Sound, word and ten-word triggers. Runs on this phone.'})[fl?'flash':sm]+'</div></div>';
+  const sm=p.speedMode||'custom';
+  const modes='<div class="card" style="gap:8px"><h3>Mode</h3><div class="chips">'+[['fastest','Fastest'],['balanced','Balanced'],['accuracy','Accuracy'],['custom','Custom']].map(x=>'<button class="chip'+(sm===x[0]?' p':'')+'" data-a="speedMode" data-id="'+x[0]+'">'+x[1]+'</button>').join('')+'</div><div class="mut">'+({fastest:'No pause after you speak and shortest waits. More mistakes are possible.',balanced:'Good speed with screen checks.',accuracy:'Waits longer and checks carefully. Slower.',custom:'Your own settings. Change any of them below.'})[sm]+'</div></div>';
   const body=(q?'':modes)+grp('Basics',pick(sick?'Service health':'','Gemini','Permissions'))
     +grp('Talking with Tarx',pick('Live mode','Voice','Voice output','Personality','Humour','Tarx check-ins')+(!q||'play songs in youtube brave'.includes(q)?songs:''))
-    +grp('Starting Tarx',pick('Wake word','Triggers','Sound & word triggers','Human touch'))
+    +grp('Starting Tarx',pick('Wake word','Triggers','Sound triggers','Human touch'))
     +grp('Look',g3)+grp('Privacy and data',pick('Safety','Sending and speed','Cloud backup','Data'));
   const out=body||adv?setup+body+(q?adv:'<button class="chip" data-a="advToggle" aria-expanded="'+!!showAdv+'">'+(showAdv?'Hide':'Show')+' advanced settings</button>'+(showAdv?grp('Advanced',adv):'')):'';
   $('setb').innerHTML=S.ovPage?'<button class="chip" data-a="ovBack">← Settings</button>'+ovGallery()+ov:out||'<div class="card mut">No settings match “'+esc(S.sq)+'”.</div>';
@@ -1891,20 +1872,8 @@ const ACT={
   tgData(){S.tgData=!S.tgData;renderSettings();if(S.tgData&&navigator.clipboard)navigator.clipboard.writeText(JSON.stringify(TG)).then(()=>toast('Touch data copied')).catch(()=>{})},
   sndOn(){sndCall({op:'enable',value:String(!(SND&&SND.on))})},
   sndMedia(){sndCall({op:'ignoreMedia',value:String(!(SND&&SND.ignoreMedia))})},
-  sndFlag(d){sndCall({op:d.op,value:d.v})},
-  sndWords(){sndCall({op:'wordsOn',value:String(!(SND&&SND.words&&SND.words.on))})},
-  sndWordAdd(){const n=sndWord;sndWord='';sndCall({op:'wordAdd',name:n}).then(()=>renderSettings())},
-  sndNumbers(){SND_NUMS.reduce((p,n)=>p.then(()=>sndCall({op:'wordAdd',name:n})),Promise.resolve()).then(()=>renderSettings())},
-  trStart(d){const n=d.n||($('trName')&&$('trName').value)||'';sndTrain='';sndCall({op:'trainStart',name:n}).then(()=>renderSettings())},
-  trMore(d){sndCall({op:'trainMore',name:d.n})},
-  trDone(){sndCall({op:'trainDone'})},
-  trCancel(){sndCall({op:'trainCancel'})},
-  trDel(d){sndCall({op:'trainDel',name:d.n})},
-  trRun(d){sndCall({op:'trainRun',name:d.n})},
-  trTest(){sndCall({op:'trainTest'})},
-  sndWordDel(d){sndCall({op:'wordDel',name:d.n})},
   sndPick(d){sndName=d.n;renderSettings()},
-  sndTeach(d){sndCall({op:'teach',name:d.n||sndName})},
+  sndTeach(d){const n=d.n||sndName;sndOpen['s:'+n.trim().slice(0,24)]=true;sndCall({op:'teach',name:n})},
   sndCancel(){sndCall({op:'cancel'})},
   sndDel(d){sndCall({op:'delete',name:d.n})},
   async pref(d,el){
@@ -1921,7 +1890,7 @@ const ACT={
   async saveKey(){const k=S.keyDraft.trim();if(!k)return toast('Paste a key first');S.keyStatus='Testing…';renderSettings();try{const r=await native('saveKey',{key:k});S.keyStatus=r.status;S.models=r.models;S.keyDraft='';S.prefs=await native('prefs')}catch(e){S.keyStatus=e.message}renderSettings()},
   dd(){S.dd=!S.dd;renderSettings();if(S.dd&&!S.models.length&&S.prefs.hasGeminiKey)native('models').then(m=>{S.models=m;renderSettings()}).catch(e=>{S.keyStatus=e.message;renderSettings()})},
     dd2(){S.dd2=!S.dd2;renderSettings()},
-    async speedMode(d){if(d.id==='flash'){S.sec.add('Sound & word triggers');return setFlash(true)}if(d.id!=='custom'&&flashOn())await setFlash(false);if(d.id==='custom')return toast('Change any setting and the mode becomes Custom');if(document.activeElement)document.activeElement.blur();   /* a focused box or slider would stop the redraw */S.prefs=await native('setPref',{key:'speedMode',value:d.id}).catch(e=>{fail(e);return S.prefs});renderSettings()},
+    async speedMode(d){if(d.id==='custom')return toast('Change any setting and the mode becomes Custom');if(document.activeElement)document.activeElement.blur();   /* a focused box or slider would stop the redraw */S.prefs=await native('setPref',{key:'speedMode',value:d.id}).catch(e=>{fail(e);return S.prefs});renderSettings()},
     async searchBrowser(d){S.prefs=await native('setPref',{key:'searchBrowser',value:d.id}).catch(e=>{fail(e);return S.prefs});renderSettings()},
     async humour(d){S.prefs=await native('setPref',{key:'humour',value:d.id}).catch(e=>{fail(e);return S.prefs});renderSettings()},
     async gvoice(d){S.prefs=await native('setPref',{key:'liveVoice',value:d.id}).catch(e=>{fail(e);return S.prefs});renderSettings()},

@@ -19,7 +19,7 @@ object TarxGate {
 
 /** "Search only when I say search": a web search needs the word in what the user said. A bare word or topic ("cat") is never a search. */
 object SearchGate {
-    private val WORD = Regex("""(?<![\p{L}\p{M}\p{N}])(?:search|google|look\s*up|lookup|khoj\w*|dhund\w*|dhoond\w*|सर्च|खोज\w*|ढूंढ\w*|ढूँढ\w*|गूगल)(?![\p{L}\p{M}\p{N}])""", RegexOption.IGNORE_CASE)
+    private val WORD = Regex("""(?<![\p{L}\p{M}\p{N}])(?:search|google|look\s*up|lookup|find\s+out|browse|khoj\w*|dhund\w*|dhoond\w*|सर्च|खोज\w*|ढूंढ\w*|ढूँढ\w*|गूगल)(?![\p{L}\p{M}\p{N}])""", RegexOption.IGNORE_CASE)
     /** [said]: the user's latest words. Blank = not known yet, so it is let through. */
     fun allowed(said: String): Boolean = said.isBlank() || WORD.containsMatchIn(said)
 

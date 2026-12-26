@@ -22,7 +22,7 @@ internal class CardUi(private val k: Kit, private val open: (String) -> Unit, pr
         CardCommands.clear()
         data.optJSONObject("weather")?.let { return frame(null, it.getString("place"), limit, link = WebData.searchUrl("weather " + it.getString("place"))) { body -> WeatherView.fill(k, body, it, heading, host) } }
         data.optJSONObject("places")?.let { p ->
-            return frame(Icons.PIN, "Places near " + p.optString("area", "you"), limit, null) { body -> PlacesCard.fill(k, body, p) }
+            return frame(Solid.PIN, "Places near " + p.optString("area", "you"), limit, null) { body -> PlacesCard.fill(k, body, p) }
         }
         data.optJSONObject("card")?.let { card ->
             val kind = card.getString("kind")
@@ -38,11 +38,11 @@ internal class CardUi(private val k: Kit, private val open: (String) -> Unit, pr
         val query = research.optString("query").ifBlank { heading }
         val results = list(research.optJSONArray("results"))
         val copy = query + "\n\n" + results.take(3).joinToString("\n\n") { it.optString("snippet") + "\n" + it.optString("url") }
-        return frame(Icons.SEARCH, query, limit, results.firstOrNull()?.optString("url"), copy) { body -> SearchView.fill(k, body, research, results, heading, host) }
+        return frame(Solid.SEARCH, query, limit, results.firstOrNull()?.optString("url"), copy) { body -> SearchView.fill(k, body, research, results, heading, host) }
     }
 
     /** Placeholder lines and the latest research step. */
-    fun loading(heading: String, step: String): View = frame(Icons.SEARCH, heading, k.dp(200), null) { body ->
+    fun loading(heading: String, step: String): View = frame(Solid.SEARCH, heading, k.dp(200), null) { body ->
         CardCommands.clear()
         for ((i, w) in intArrayOf(210, 180, 130).withIndex()) {
             val bar = View(c).apply { background = k.round(k.soft, 6) }
@@ -55,18 +55,15 @@ internal class CardUi(private val k: Kit, private val open: (String) -> Unit, pr
     private fun frame(icon: String?, title: String, limit: Int, link: String?, copy: String? = null, fill: (LinearLayout) -> Unit): View {
         val root = k.column().apply { background = k.panel(); setPadding(k.dp(14), k.dp(6), k.dp(14), k.dp(14)); isClickable = true }
         val head = k.row()
-        val badge = android.widget.FrameLayout(c).apply {
-            background = k.round(androidx.core.graphics.ColorUtils.setAlphaComponent(k.accent, 36), 14)
-            addView(k.icon(icon ?: Icons.PIN, k.accent), android.widget.FrameLayout.LayoutParams(k.dp(16), k.dp(16), android.view.Gravity.CENTER))
-        }
-        head.addView(badge, LinearLayout.LayoutParams(k.dp(28), k.dp(28)).apply { marginEnd = k.dp(10) })
-        head.addView(k.text(title.replaceFirstChar { it.uppercase() }, 11.5f, k.mute, true, 1), LinearLayout.LayoutParams(0, -2, 1f))
-        if (copy != null) head.addView(k.button(Icons.COPY, "Copy", size = 13) {
+        // a bare solid icon, no box behind it
+        head.addView(k.icon(icon ?: Solid.PIN, k.accent, true), LinearLayout.LayoutParams(k.dp(18), k.dp(18)).apply { marginEnd = k.dp(10) })
+        head.addView(k.text(title.replaceFirstChar { it.uppercase() }, 12.5f, k.ink, true, 1), LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = k.dp(6) })
+        if (copy != null) head.addView(k.button(Solid.COPY, "Copy", size = 15, filled = true) {
             c.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Tarx", copy))
-            it.setPath(Icons.CHECK)
-        }, LinearLayout.LayoutParams(k.dp(28), k.dp(30)))
-        if (!link.isNullOrBlank()) head.addView(k.button(Icons.OUT, "Open in browser", size = 13) { open(link) }, LinearLayout.LayoutParams(k.dp(28), k.dp(30)))
-        head.addView(k.button(Icons.CLOSE, "Close", size = 13) { close() }, LinearLayout.LayoutParams(k.dp(26), k.dp(30)))
+            it.setPath(Solid.CHECK)
+        }, LinearLayout.LayoutParams(k.dp(32), k.dp(36)))
+        if (!link.isNullOrBlank()) head.addView(k.button(Solid.OUT, "Open in browser", size = 15, filled = true) { open(link) }, LinearLayout.LayoutParams(k.dp(32), k.dp(36)))
+        head.addView(k.button(Solid.CLOSE, "Close", size = 16, filled = true) { close() }, LinearLayout.LayoutParams(k.dp(30), k.dp(36)))
         root.addView(head, -1, -2)
         val body = k.column()
         fill(body)
@@ -76,17 +73,17 @@ internal class CardUi(private val k: Kit, private val open: (String) -> Unit, pr
     }
 
     private fun look(kind: String) = when (kind) {
-        "calc" -> Icons.CALC to "Calculator"
-        "currency" -> Icons.SWAP to "Currency"
-        "news" -> Icons.NEWS to "News"
-        "price" -> Icons.PRICE to "Price"
-        "compare" -> Icons.COMPARE to "Compare"
-        "steps" -> Icons.STEPS to "Steps"
-        "video" -> Icons.PLAY to "Video"
-        "images" -> Icons.INFO to "Photos"
-        "place" -> Icons.PIN to "Places"
-        "train", "trains" -> Icons.TRAIN to "Trains"
-        else -> Icons.INFO to "About"
+        "calc" -> Solid.CALC to "Calculator"
+        "currency" -> Solid.SWAP to "Currency"
+        "news" -> Solid.NEWS to "News"
+        "price" -> Solid.PRICE to "Price"
+        "compare" -> Solid.COMPARE to "Compare"
+        "steps" -> Solid.LIST to "Steps"
+        "video" -> Solid.VIDEO to "Video"
+        "images" -> Solid.PHOTO to "Photos"
+        "place" -> Solid.PIN to "Places"
+        "train", "trains" -> Solid.TRAIN to "Trains"
+        else -> Solid.INFO to "About"
     }
 
     /** A question back to the person, or a message. */

@@ -161,7 +161,8 @@ object SongPlay {
             if (left.decrementAndGet() == 0) out.complete(null)
         }
         source(0L) { search(q, slow) }
-        source(500L) { searchHtml(q) }
+        // both sources are asked at once
+        source(0L) { searchHtml(q) }
         return out
     }
 

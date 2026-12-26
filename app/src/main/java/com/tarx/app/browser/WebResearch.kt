@@ -19,8 +19,8 @@ object WebResearch {
     private const val AGENT = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36"
     private val NEWS = Regex("(?i)\\b(news|latest|today|yesterday|score|result|aaj|khabar)\\b|खबर|आज")
 
-    private fun get(url: String, client: OkHttpClient = http): String = runCatching {
-        client.newCall(Request.Builder().url(url).header("User-Agent", AGENT).header("Accept-Language", "en-IN,en;q=0.8,hi;q=0.6").build())
+    private fun get(url: String, client: OkHttpClient = http, agent: String = AGENT): String = runCatching {
+        client.newCall(Request.Builder().url(url).header("User-Agent", agent).header("Accept-Language", "en-IN,en;q=0.8,hi;q=0.6").build())
             .execute().use { r ->
                 val type = r.header("Content-Type").orEmpty()
                 if (!r.isSuccessful || !(type.isEmpty() || "text" in type || "xml" in type || "json" in type)) "" else r.peekBody(700_000).string()
@@ -57,23 +57,50 @@ object WebResearch {
         }
     }.getOrDefault(emptyList())
 
-    private val NOT_A_PICTURE = Regex("(?i)logo|icon|sprite|avatar|favicon|placeholder|\\.svg|gstatic\\.com/images|google\\.com/images|googlelogo")
+    private val NOT_A_PICTURE = Regex("(?i)(?<![a-z])(?:logo|icon|sprite|avatar|favicon|placeholder)(?![a-z])|googlelogo|\\.svg|gstatic\\.com/images|google\\.com/images|googlelogo")
 
     fun usablePicture(url: String) = url.startsWith("https://") && !NOT_A_PICTURE.containsMatchIn(url)
 
-    private val FILLER = setOf("the", "and", "for", "with", "what", "who", "how", "when", "where", "latest", "news", "today", "about", "show", "tell", "explained", "detail", "details", "kya", "hai")
+    private val FILLER = setOf("the", "and", "for", "with", "what", "who", "how", "when", "where", "latest", "news", "today", "about", "show", "tell", "photo", "photos", "image", "images", "picture", "pictures", "pic", "pics", "of", "explained", "detail", "details", "kya", "hai")
 
-    /** Image search thumbnails (quick to load) whose titles name what was asked; the best matches first. */
+    private const val DESKTOP = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+    private val pool = java.util.concurrent.Executors.newCachedThreadPool()
+
+    private fun tokens(s: String) = s.lowercase().split(Regex("[^\\p{L}\\p{M}\\p{N}]+"))
+
+    /** Image search thumbnails (quick to load), best title matches first. */
+    private fun bing(words: List<String>, query: String): List<String> {
+        val html = get("https://www.bing.com/images/async?first=0&count=35&q=" + Uri.encode(query), agent = DESKTOP)
+        // each result carries its details as escaped JSON in an m="..." attribute, in no promised order
+        val all = Regex("\\bm=\"(\\{[^\"]+\\})\"").findAll(html).mapNotNull { m ->
+            runCatching { JSONObject(plainJson(m.groupValues[1])) }.getOrNull()
+        }.map { Triple(it.optString("murl"), it.optString("turl"), it.optString("t")) }
+            .filter { usablePicture(it.second) && !NOT_A_PICTURE.containsMatchIn(it.first) }.toList()
+        val scored = all.map { (_, thumb, title) -> val t = tokens(title).toSet(); thumb to words.count { it in t } }
+        // titles naming most of what was asked; only if there are none, half of it. No picture is better than a wrong one.
+        val good = scored.filter { it.second > 0 && it.second * 3 >= words.size * 2 }
+            .ifEmpty { scored.filter { it.second > 0 && it.second * 2 >= words.size } }
+        return good.sortedByDescending { it.second }.map { it.first }.distinct()
+    }
+
+    private fun plainJson(s: String) = s.replace("&quot;", "\"").replace("&#39;", "'").replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+
+    /** Wikimedia Commons: a plain data service, so it still answers when the image search page changes or refuses. */
+    private fun commons(query: String): List<String> = runCatching {
+        val pages = JSONObject(get("https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrnamespace=6&gsrlimit=12" +
+            "&prop=imageinfo&iiprop=url&iiurlwidth=480&gsrsearch=" + Uri.encode("$query filetype:bitmap"))).getJSONObject("query").getJSONObject("pages")
+        pages.keys().asSequence().map { pages.getJSONObject(it) }.sortedBy { it.optInt("index") }
+            .mapNotNull { it.optJSONArray("imageinfo")?.optJSONObject(0)?.optString("thumburl") }.filter { usablePicture(it) }.toList()
+    }.getOrDefault(emptyList())
+
+    /** Both sources are asked at once. */
     fun pictures(q: String, max: Int = 6): List<String> {
-        val words = q.lowercase().split(Regex("[^\\p{L}\\p{M}\\p{N}]+")).filter { it.length > 1 && it !in FILLER }.distinct()
-        val html = get("https://www.bing.com/images/search?q=" + Uri.encode(words.joinToString(" ").ifBlank { q }))
-        val all = Regex("murl&quot;:&quot;(.*?)&quot;.*?turl&quot;:&quot;(.*?)&quot;.*?&quot;t&quot;:&quot;(.*?)&quot;").findAll(html).take(maxOf(20, max * 2))
-            .map { m -> Triple(m.groupValues[1], m.groupValues[2].replace("&amp;", "&"), m.groupValues[3].lowercase()) }
-            .filter { usablePicture(it.first) && usablePicture(it.second) }.toList()
-        // Only pictures whose title names most of what was asked. No picture is better than a wrong one.
-        fun hits(title: String) = title.split(Regex("[^\\p{L}\\p{M}\\p{N}]+")).toSet().let { t -> words.count { it in t } }
-        return all.map { it to hits(it.third) }.filter { it.second > 0 && it.second * 3 >= words.size * 2 }
-            .sortedByDescending { it.second }.map { it.first.second }.distinct().take(max)
+        val words = tokens(q).filter { it.length > 1 && it !in FILLER }.distinct()
+        val query = words.joinToString(" ").ifBlank { q }
+        val spare = pool.submit<List<String>> { commons(query) }
+        val found = bing(words, query)
+        if (found.size >= minOf(3, max)) return found.take(max)
+        return (found + runCatching { spare.get() }.getOrDefault(emptyList())).distinct().take(max)
     }
 
     /** The passages of a page that mention the most asked words, in page order. */

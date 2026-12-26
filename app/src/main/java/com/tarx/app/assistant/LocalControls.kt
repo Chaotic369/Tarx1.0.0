@@ -200,8 +200,8 @@ object LocalControls {
     /** One-word commands that people often continue into a longer sentence ("play despacito", "next week"): wait a little longer for those. */
     private val SLOW_WORDS = setOf("play", "resume", "stop", "next", "skip", "previous", "mute", "unmute", "silent", "normal", "vibrate", "copy", "cut", "paste")
     private val NUM_WORDS = ONES.keys + TENS.keys + "hundred"
-    const val EARLY_FAST_MS = 60
-    const val EARLY_SLOW_MS = 500
+    const val EARLY_FAST_MS = 0
+    const val EARLY_SLOW_MS = 1   // still marks "more may follow", without a real wait
 
     /**
      * How long the recognised text must stay unchanged before [c] may run without waiting for the end-of-speech pause,

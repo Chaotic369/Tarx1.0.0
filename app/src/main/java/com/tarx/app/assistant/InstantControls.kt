@@ -323,7 +323,7 @@ object InstantControls {
     }
 
     /** Used only when a longer name starts the same way ("youtube" / "youtube music"). */
-    private const val LONGER_WAIT_MS = 250L
+    private const val LONGER_WAIT_MS = 0L
     private val NON_WORD = Regex("[^\\p{L}\\p{M}\\p{N} ]")
     private val SPACES = Regex("\\s+")
     private val FILLER = setOf("tarx", "tars", "tarz", "hey", "ok", "okay", "please", "can", "could", "you")

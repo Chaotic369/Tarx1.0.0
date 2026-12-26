@@ -60,12 +60,8 @@ object SystemControl {
         com.tarx.app.assistant.TorchReflex.switchOf(text)?.let { setInstantTorch(ctx, it) }
         com.tarx.app.assistant.TorchReflex.feed(source, text).forEach { reflexTorch(ctx, it) }
     }
-    @Volatile private var spottedAt = 0L
-    /** Heard straight from the audio. The transcript's bare "flash" arriving later must not toggle it back. */
-    fun spottedTorch(ctx: Context, on: Boolean) { spottedAt = System.currentTimeMillis(); reflexTorch(ctx, on) }
     /** The word "torch" was just heard: switch now. null = toggle. */
     @Synchronized fun reflexTorch(ctx: Context, want: Boolean?) {
-        if (want == null && System.currentTimeMillis() - spottedAt < 3_000L) return
         if (torchId == null) warmTorch(ctx)
         val id = torchId ?: return
         val on = want ?: !torchOn

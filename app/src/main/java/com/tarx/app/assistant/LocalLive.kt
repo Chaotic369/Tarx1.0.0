@@ -200,6 +200,7 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
     fun shutdown() {
         chime.restore(); closeContinuous(); noContinuous = false
         live.instant.stop(); cloudEar?.stop(); cloudEar = null; WordTimer.reset();
+        SongWords.cancel()
         active = false
         ready = false
         wantMic = false
@@ -222,6 +223,7 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
     }
 
     fun startMic() {
+        SongWords.cancel()
         wantMic = true
         if (active && ready && !isListening) {
             partialHandled = false
@@ -230,6 +232,12 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
     }
 
     fun stopMic() {
+        SongWords.cancel()
+        holdMic()
+    }
+
+    /** Closes the mic without ending the song word spotter. */
+    internal fun holdMic() {
         wantMic = false
         chime.restore(); closeContinuous()
         if (cloudEar != null) { cloudEar?.stop(); isListening = false; live.micOn.value = false }

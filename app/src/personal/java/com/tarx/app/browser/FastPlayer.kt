@@ -60,7 +60,7 @@ object FastPlayer {
     private var keeper: Job? = null
     private const val RECENT = 8
     /** Recent songs held buffered, besides the one playing and the one being said. */
-    private const val KEPT = 3
+    private const val KEPT = 6
     private const val AUDIO_BYTES = 256L * 1024 * 1024
 
     // main thread only
@@ -77,7 +77,21 @@ object FastPlayer {
         private set
 
     /** Off for 10 minutes after 3 failures in a row, so a YouTube change does not slow every song. */
-    fun usable() = fails < 3 || SystemClock.elapsedRealtime() - failedAt > 600_000L
+    fun usable() = fails < 3 || SystemClock.elapsedRealtime() - failedAt > 600_000L || exclusive
+
+    const val available = true
+    /** "Exo Instant" is selected: there is no web fallback, so failures must not switch this player off. */
+    @Volatile var exclusive = false
+    /** The playing song reached its end. Main thread. */
+    var onEnded: (() -> Unit)? = null
+
+    /** Position and length in ms, and whether it is paused. Main thread. */
+    fun status(done: (String, Long, Long, Boolean) -> Unit) {
+        val p = now ?: return
+        done(nowId.orEmpty(), p.currentPosition, p.duration.coerceAtLeast(0L), !p.playWhenReady)
+    }
+
+    fun seek(ms: Long) { main.post { now?.seekTo(ms) } }
 
     private object Net : Downloader() {
         override fun execute(request: Request): Response {
@@ -194,12 +208,17 @@ object FastPlayer {
         } ?: online
         val p = ExoPlayer.Builder(app)
             .setMediaSourceFactory(DefaultMediaSourceFactory(source))
-            // sound starts with 0.1 s buffered
-            .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(15_000, 50_000, 100, 500).build())
+            // sound starts with 5 ms buffered; 2 s is kept loaded as the minimum
+            .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(2_000, 15_000, 5, 5).build())
             .build()
         p.setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
         p.setHandleAudioBecomingNoisy(true)
         p.setWakeMode(C.WAKE_MODE_NETWORK)
+        p.addListener(object : Player.Listener {
+            override fun onPlaybackStateChanged(state: Int) {
+                if (state == Player.STATE_ENDED && p === now) onEnded?.invoke()
+            }
+        })
         p.addAnalyticsListener(object : AnalyticsListener {
             // when sound really starts moving, for the speed log
             override fun onAudioPositionAdvancing(eventTime: AnalyticsListener.EventTime, playoutStartSystemTimeMs: Long) {
@@ -306,12 +325,12 @@ object FastPlayer {
         open(ctx)
         val c = ctx.applicationContext
         val saved = if (ready(id)) known(id) else local(c, id)
-        val s = saved ?: withTimeoutOrNull(2_500L) { fetch(id).await() } ?: return false
+        val s = saved ?: withTimeoutOrNull(8_000L) { fetch(id).await() } ?: return false
         if (start(c, id, s, wanted)) return true
         drop(c, id, s)
         // A saved address stops working when the network changes: ask for a fresh one once.
         if (saved != null) {
-            val fresh = withTimeoutOrNull(2_500L) { fetch(id).await() }
+            val fresh = withTimeoutOrNull(8_000L) { fetch(id).await() }
             if (fresh != null && wanted()) {
                 if (start(c, id, fresh, wanted)) return true
                 drop(c, id, fresh)
@@ -357,7 +376,7 @@ object FastPlayer {
         while (SystemClock.elapsedRealtime() - t0 < 4_000L) {
             if (!wanted() || p.isPlaying) return@withContext true
             if (p.playerError != null) break
-            delay(10)
+            delay(2)
         }
         false
     }

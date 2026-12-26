@@ -58,7 +58,9 @@ object Cards {
             .replace(Regex("\\s+"), " ").trim().ifEmpty { lastPicName }
         if (name.isEmpty()) return null
         lastPicName = name
-        val all = (listOf(runCatching { picture(name) }.getOrDefault("")) + WebResearch.pictures(name, 30)).filter { it.isNotBlank() }.distinct()
+        val cover = java.util.concurrent.CompletableFuture.supplyAsync { runCatching { picture(name) }.getOrDefault("") }
+        val more = WebResearch.pictures(name, 30)
+        val all = (listOf(cover.join()) + more).filter { it.isNotBlank() }.distinct()
         val shown = shownPics.getOrPut(name.lowercase()) { HashSet() }
         if (all.all { it in shown }) shown.clear()   // every picture has been seen: start over
         val found = all.filter { it !in shown }.take(8)
