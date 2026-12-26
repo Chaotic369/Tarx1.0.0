@@ -27,14 +27,21 @@ object Cards {
     private fun strip(q: String, words: String) = q.replace(Regex("(?i)\\b($words|kya|hai|ka|ki|ke|of|the|show|dikhao|batao|me|about)\\b|[?!]"), " ").replace(Regex("\\s+"), " ").trim()
     private fun has(q: String, words: String) = Regex("(?i)\\b($words)\\b").containsMatchIn(q)
 
-    fun find(q: String): JSONObject? = runCatching {
+    private val NEAR = "near me|nearby|nearest|ke paas|paas mein"
+    private val WHERE = "where is|where's|kahan hai|kaha hai|kahan par|kidhar|location|address of|$NEAR"
+
+    /** True for "cafes near me": the phone's position is needed. */
+    fun nearMe(q: String) = has(q, NEAR)
+
+    fun find(q: String, at: android.location.Location? = null): JSONObject? = runCatching {
         TrainCard.find(q) ?: calculator(q) ?: currency(q) ?: when {
+            has(q, WHERE) -> place(q, at)
             has(q, "video") -> video(strip(q, "video|play"))
             has(q, "vs|versus") && !has(q, "score|match") -> compare(q)
             has(q, "news|khabar|headlines") -> news(strip(q, "news|khabar|headlines|latest|today|aaj"))
             has(q, "price|kimat|keemat") -> price(strip(q, "price|kimat|keemat|in|india"))
             has(q, "how to|recipe|kaise banaye|kaise banate|steps") -> steps(q)
-            has(q, "who is|kaun hai|kaun tha|where is|kahan hai") -> about(strip(q, "who is|kaun|tha|where is|kahan"))
+            has(q, "who is|kaun hai|kaun tha") -> about(strip(q, "who is|kaun|tha"))
             else -> null
         }
     }.getOrNull()
@@ -76,11 +83,57 @@ object Cards {
         return if (rows.isEmpty()) null else card("news", if (topic.isEmpty()) "Top headlines" else "$topic news", rows)
     }
 
+    private val OSM_WORDS = mapOf("petrol pump" to "fuel", "petrol pumps" to "fuel", "gas station" to "fuel", "chemist" to "pharmacy", "medical store" to "pharmacy",
+        "coffee shop" to "cafe", "coffee shops" to "cafe", "cafes" to "cafe", "restaurants" to "restaurant", "hospitals" to "hospital", "hotels" to "hotel",
+        "atms" to "atm", "parks" to "park", "schools" to "school", "banks" to "bank", "pharmacies" to "pharmacy")
+
+    private fun search(query: String): JSONArray = runCatching {
+        // OpenStreetMap asks every app to say who it is
+        val c = URL("https://nominatim.openstreetmap.org/search?format=jsonv2&$query").openConnection() as HttpURLConnection
+        c.connectTimeout = 3000; c.readTimeout = 3000
+        c.setRequestProperty("User-Agent", "Tarx/1.0 (Android)")
+        try { JSONArray(c.inputStream.bufferedReader().use { it.readText() }) } finally { c.disconnect() }
+    }.getOrDefault(JSONArray())
+
+    /** Places come from OpenStreetMap, never from a person's Wikipedia page. */
+    private fun place(q: String, at: android.location.Location?): JSONObject? {
+        val near = nearMe(q)
+        val asked = strip(q, "where is|where's|kahan|kaha|par|kidhar|location|address|near me|nearby|nearest|ke paas|paas mein|find|search")
+        val name = OSM_WORDS[asked.lowercase()] ?: asked
+        if (name.isEmpty()) return null
+        fun maps(query: String) = "https://www.google.com/maps/search/?api=1&query=" + enc(query)
+        // a box of about 8 km around the phone
+        val found = if (!near) search("limit=4&q=" + enc(name)) else if (at == null) JSONArray() else
+            search("limit=20&bounded=1&viewbox=" + (at.longitude - 0.08) + "," + (at.latitude + 0.07) + "," + (at.longitude + 0.08) + "," + (at.latitude - 0.07) + "&q=" + enc(name))
+        val places = (0 until found.length()).map { found.getJSONObject(it) }.map { o ->
+            val metres = if (near && at != null) FloatArray(1).also {
+                android.location.Location.distanceBetween(at.latitude, at.longitude, o.getString("lat").toDouble(), o.getString("lon").toDouble(), it)
+            }[0] else -1f
+            o to metres
+        }.sortedBy { it.second }.take(4)
+        val rows = places.map { (o, metres) ->
+            val full = o.getString("display_name")
+            val title = o.optString("name").ifBlank { full.substringBefore(",") }
+            row(title, full.substringAfter(", "), maps(o.getString("lat") + "," + o.getString("lon")))
+                .put("far", if (metres < 0f) "" else if (metres < 1000f) "${metres.toInt()} m" else String.format("%.1f km", metres / 1000f))
+        }.ifEmpty { listOf(row("Open in Maps", if (near) "$asked near you" else asked, maps(asked))) }
+        val image = if (near) "" else runCatching { picture(asked) }.getOrDefault("")
+        return card("place", if (near) "$asked near you" else asked, rows).put("image", image).put("note", "\u00a9 OpenStreetMap")
+    }
+
+    /** The lead picture of the article with exactly this name; nothing when the name differs, so it is never a wrong one. */
+    private fun picture(name: String): String {
+        val p = wiki(name) ?: return ""
+        fun key(t: String) = t.lowercase().replace(Regex("[^\\p{L}\\p{M}\\p{N}]"), "")
+        return if (key(p.getString("title")) == key(name)) p.optJSONObject("thumbnail")?.optString("source").orEmpty() else ""
+    }
+
     private fun wiki(name: String): JSONObject? {
         if (name.isEmpty()) return null
-        val pages = JSONObject(get("https://en.wikipedia.org/w/api.php?action=query&format=json&generator=search&gsrlimit=1&gsrsearch=" + enc(name) +
+        val pages = JSONObject(get("https://en.wikipedia.org/w/api.php?action=query&format=json&generator=search&gsrlimit=4&gsrsearch=" + enc(name) +
             "&prop=extracts%7Cpageimages&exintro=1&explaintext=1&exsentences=3&piprop=thumbnail&pithumbsize=600")).getJSONObject("query").getJSONObject("pages")
-        return pages.getJSONObject(pages.keys().next())
+        return pages.keys().asSequence().map { pages.getJSONObject(it) }.sortedBy { it.optInt("index") }
+            .firstOrNull { !it.optString("extract").contains(Regex("(?i)(may|most often|commonly|usually) refers? to")) }
     }
 
     private fun about(name: String): JSONObject? {

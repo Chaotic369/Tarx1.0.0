@@ -52,77 +52,8 @@ fun OverlayManager.themeChanged() = main.post {
     applyPrefs(TarxApp.get(ctx).latestPrefs)
     LiveStatus.text.value.takeIf { it.isNotBlank() && card != null }?.let { drawLive(it) }   // speaker label colour
     if (floatBtn != null) showFloatingButton(true)
-    if (pill != null) { pillAccent = ""; showPill(pillText) }
     recorderArgs?.let { (stop, count) -> if (bubble != null) showRecorder(stop, count) }
     closeTypeBox()
-}
-
-/**
- * Pass null to hide. Shows what Tarx is doing and a Stop control that aborts the running action immediately.
- * While the pill is up, a new status only changes its text, so it does not flash in again on every step.
- */
-fun OverlayManager.showPill(text: String?) = main.post {
-    pillText = text
-    if (text == null || !canDraw()) { val prev = pill; pill = null; fadeRemove(prev); return@post }
-    val running = text.startsWith("Running: ")
-    val title = if (running) text.removePrefix("Running: ") else text.removeSuffix("…")
-    val state = if (running) "Working" else ""
-    val hex = TarxApp.get(ctx).latestPrefs.accent
-    if (pill != null && hex == pillAccent) { fillPill(title, state, text); return@post }
-    pill?.let { it.animate().cancel(); runCatching { wm()?.removeView(it) } }; pill = null
-    pillAccent = hex
-    val accent = runCatching { Color.parseColor(hex) }.getOrDefault(Color.parseColor("#6C72F5"))
-    val c = svc ?: ctx
-    val dark = isDarkThemeNow()
-    val orb = OrbView(c).apply { this.accent = accent; liveActive = true; onLight = !dark }
-    val titleView = TextView(c).apply {
-        setTextColor(Color.parseColor(if (dark) "#F4F6FB" else "#121624")); textSize = 12f; typeface = uiFont(c, true)
-        maxLines = 1; ellipsize = TextUtils.TruncateAt.END; maxWidth = dp(160); includeFontPadding = false
-    }
-    val stateView = TextView(c).apply {
-        setTextColor(Color.parseColor(if (dark) "#9AA3B5" else "#5A6278")); textSize = 9.5f; typeface = uiFont(c, false)
-        maxLines = 1; includeFontPadding = false; setPadding(0, 0, 0, dp(1))
-    }
-    val labels = LinearLayout(c).apply {
-        orientation = LinearLayout.VERTICAL; minimumWidth = dp(48)
-        addView(stateView); addView(titleView)
-    }
-    val stop = FrameLayout(c).apply {
-        contentDescription = "Stop"; isClickable = true
-        val dot = FrameLayout(c).apply {
-            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0x33EF4444) }
-            addView(SvgIconView(c, "M8,6.5 H16 A1.5,1.5 0 0 1 17.5,8 V16 A1.5,1.5 0 0 1 16,17.5 H8 A1.5,1.5 0 0 1 6.5,16 V8 A1.5,1.5 0 0 1 8,6.5 Z", filled = true),
-                FrameLayout.LayoutParams(dp(11), dp(11), Gravity.CENTER))
-            if (!dark) (getChildAt(0) as SvgIconView).setColor(Color.parseColor("#C92443"))
-        }
-        addView(dot, FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER))
-        setOnClickListener { TarxApp.get(ctx).controller.stop() }
-    }
-    val row = LinearLayout(c).apply {
-        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-        clipChildren = false; clipToPadding = false
-        background = GradientDrawable().apply {
-            cornerRadius = dp(999).toFloat(); setColor(if (dark) 0xFF131722.toInt() else 0xFFFFFFFF.toInt()); setStroke(dp(1), if (dark) 0x1FFFFFFF else 0x1F121624)
-        }
-        setPadding(dp(8), dp(1), dp(1), dp(1))
-        addView(orb, LinearLayout.LayoutParams(dp(18), dp(18)))
-        addView(labels, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(7); marginEnd = dp(2) })
-        addView(stop, LinearLayout.LayoutParams(dp(40), dp(40)))
-    }
-    if (!dark) applyShadow(row, 9)
-    pillTitle = titleView; pillState = stateView; pillOrb = orb
-    fillPill(title, state, text)
-    val wrap = shadowWrap(row)
-    val d = dur(500L)
-    if (d > 0L) { wrap.alpha = 0f; wrap.scaleX = 0.95f; wrap.scaleY = 0.95f; wrap.translationY = -dp(12).toFloat() }
-    val params = lp(Gravity.TOP or Gravity.CENTER_HORIZONTAL, dp(38))
-    // A pill that appears during a gesture or a screenshot must not catch the tap or show in the picture.
-    if (passCount.get() > 0) params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-    if (hideCount.get() > 0) { savedVis[wrap] = View.VISIBLE; wrap.visibility = View.INVISIBLE }
-    if (runCatching { wm()?.addView(wrap, params) }.isSuccess) {
-        pill = wrap
-        if (d > 0L) wrap.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f).setDuration(d).setInterpolator(OverlayManager.EASE_OUT).start()
-    }
 }
 
 /** Recorder bubble: draggable, tap to finish recording. */

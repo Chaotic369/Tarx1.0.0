@@ -1,6 +1,5 @@
 package com.tarx.app.assistant
 
-import com.tarx.app.executor.showPill
 import com.tarx.app.executor.showFloatingButton
 import com.tarx.app.executor.refreshAccent
 import android.content.Context
@@ -914,7 +913,7 @@ object InstantControls {
                 }
             }
         }
-        com.tarx.app.TarxApp.get(c).overlay.showPill("Could not reach ${want.label}")
+        android.os.Handler(android.os.Looper.getMainLooper()).post { android.widget.Toast.makeText(c.applicationContext, "Could not reach ${want.label}", android.widget.Toast.LENGTH_SHORT).show() }
     }
 
     fun launch(ctx: Context, pkg: String): Boolean {

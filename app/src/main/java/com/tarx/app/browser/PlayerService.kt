@@ -112,8 +112,9 @@ class PlayerService : Service() {
     private fun publish() {
         nowSong = if (paused) null else art?.let { picture ->
             val name = title; val by = channel.ifBlank { "YouTube" }
-            (look?.takeIf { it.art === picture }?.named(name, by) ?: SongLook.of(picture, name, by)).also { look = it }
+            (look?.takeIf { it.art === picture && it.title == name && it.artist == by } ?: SongLook(picture, name, by)).also { look = it }
         }
+        own = Own(title, channel.ifBlank { "YouTube" }, duration, position, measured, paused, art)
         val s = session ?: return
         s.setMetadata(MediaMetadata.Builder()
             .putString(MediaMetadata.METADATA_KEY_TITLE, title)
@@ -163,6 +164,7 @@ class PlayerService : Service() {
 
     override fun onDestroy() {
         nowSong = null
+        own = null
         main.removeCallbacks(poll)
         session?.release(); session = null
         release()
@@ -170,6 +172,13 @@ class PlayerService : Service() {
     }
 
     companion object {
+        private class Own(val title: String, val channel: String, val length: Long, val position: Long, val measured: Long, val paused: Boolean, val art: Bitmap?)
+        @Volatile private var own: Own? = null
+        /** Tarx's own song, readable without notification access. */
+        fun current(): NowPlaying.Track? = own?.takeIf { it.title.isNotBlank() }?.let {
+            val at = if (it.paused) it.position else it.position + (android.os.SystemClock.elapsedRealtime() - it.measured)
+            NowPlaying.Track(it.title, it.channel, it.length, at, !it.paused, it.art, null)
+        }
         /** The words that asked for the current song. */
         @Volatile var said = ""
         /** The song while it plays, else null. The main overlay wears it. */

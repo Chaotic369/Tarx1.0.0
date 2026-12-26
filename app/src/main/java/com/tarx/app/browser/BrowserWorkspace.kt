@@ -57,7 +57,7 @@ class BrowserWorkspace(val activity: ComponentActivity, val top: AiPane, private
     init {
         fetch.view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         fetch.onHide = { closeWeb() }
-        fetch.onFull = { closeWeb(); card.view.visibility = View.VISIBLE }
+        fetch.onFull = { closeWeb(); card.restore() }
         player.view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         // closing the player only puts it behind again: it must stay visible to keep playing
         player.onHide = { player.view.visibility = View.VISIBLE; closeWeb() }

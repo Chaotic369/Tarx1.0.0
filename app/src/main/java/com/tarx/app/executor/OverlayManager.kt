@@ -179,11 +179,6 @@ class OverlayManager(internal val ctx: Context) {
 
     internal val main = Handler(Looper.getMainLooper())
     internal var svc: TarxAccessibilityService? = null
-    internal var pill: View? = null
-    internal var pillTitle: TextView? = null
-    internal var pillState: TextView? = null
-    internal var pillOrb: OrbView? = null
-    internal var pillAccent = ""
     internal var bubble: View? = null
     internal var bubbleText: TextView? = null
     internal var floatBtn: View? = null
@@ -204,14 +199,6 @@ class OverlayManager(internal val ctx: Context) {
 
     internal val idleToTimer = Runnable { liveTalking = false; syncSlot() }
 
-    /** Closes the reply pill back to the big orb, once Tarx has stopped speaking. */
-    internal val collapsePill: Runnable = object : Runnable {
-        override fun run() {
-            if (lastLiveMode == ORB_SPEAKING) main.postDelayed(this, 500L) else card?.setReply(false)
-        }
-    }
-    internal fun closePillIn(ms: Long) { main.removeCallbacks(collapsePill); main.postDelayed(collapsePill, ms) }
-
     @Volatile var extraWindow: View? = null
 
     val orbAccent: Int? get() = card?.orb?.accent
@@ -224,13 +211,17 @@ class OverlayManager(internal val ctx: Context) {
         return intArrayOf(at[0] + w / 2, at[1] + (o.height * o.scaleY).toInt() / 2, w)
     }
 
-    /** Fades the normal overlay out while the fetch card stands in for it, and back. It is never moved. */
+    /** The main overlay's rectangle on screen, so other cards can stay clear of it. */
+    fun surfaceBounds(): android.graphics.Rect? = card?.takeIf { it.isAttachedToWindow && it.visibility == View.VISIBLE }?.surfaceRect()
+    /** Fades the normal overlay out while the pop-up page stands in for it, and back. It is never moved. */
     fun standAside(on: Boolean) {
         val v = card ?: return
         v.animate().cancel()
         if (on) v.animate().alpha(0f).setStartDelay(0L).setDuration(200L).withEndAction { v.visibility = View.INVISIBLE }.start()
         else { v.visibility = View.VISIBLE; v.animate().alpha(1f).setStartDelay(260L).setDuration(220L).withEndAction { v.animate().startDelay = 0L }.start() }
     }
+    /** The pill returns after a card that took its place has closed. */
+    fun restorePill() { card?.openPill(); standAside(false) }
     fun floatingHost(): Pair<Context, Int>? = if (canDraw()) (svc ?: ctx) to overlayType() else null
 
     fun attach(s: TarxAccessibilityService) { svc = s }
@@ -290,7 +281,6 @@ class OverlayManager(internal val ctx: Context) {
 
     internal fun isDarkThemeNow(): Boolean = com.tarx.app.data.ThemeMode.isDark(ctx)
 
-    internal var pillText: String? = null
     internal var recorderArgs: Pair<() -> Unit, () -> String>? = null
 
     /** The overlay card's outline colour, for other cards that must match it. */
@@ -300,12 +290,6 @@ class OverlayManager(internal val ctx: Context) {
     internal fun glowColorFor(accent: Int): Int {
         val hsl = FloatArray(3).also { ColorUtils.colorToHSL(accent, it) }
         return if (hsl[1] < 0.25f || hsl[2] < 0.15f || hsl[2] > 0.9f) Color.parseColor("#1E6BFF") else accent
-    }
-
-    internal fun fillPill(title: String, state: String, full: String) {
-        pillState?.apply { this.text = state; visibility = if (state.isEmpty()) View.GONE else View.VISIBLE }
-        pillTitle?.text = title
-        pillOrb?.mode = if (full.startsWith("Listening")) ORB_LISTENING else ORB_WORKING
     }
 
     fun updateRecorder(text: String) = main.post { bubbleText?.text = "● $text · Tap to stop" }
@@ -409,8 +393,7 @@ class OverlayManager(internal val ctx: Context) {
         private val tray = OverlayTray(c, onType = { showTypeBox() }, onHideText = { captionsOn = !captionsOn; relayout() }, onEnd = { onEnd() })
         var isLightSurface = true
 
-        // Two shapes: a big orb on its own, or the pill (small orb + words) while there is a reply to show.
-        private var reply = false
+        // Two shapes: the pill (small orb + words), kept open, or the big orb on its own after a tap on the orb.
         private var captionsOn = true
         private var orbOnly = false
         private var expanded: Boolean? = null
@@ -418,12 +401,6 @@ class OverlayManager(internal val ctx: Context) {
         private var lift = 0f
         
 
-        private val collapseReply = Runnable { reply = false; relayout() }
-        fun setReply(on: Boolean) {
-            removeCallbacks(collapseReply)
-            if (!on) { if (reply) postDelayed(collapseReply, 2500L) }
-            else if (!reply) { reply = true; relayout() }
-        }
         /** Allowed window x: an offset from the centre for the caption card, from the left for the timer. */
         private fun xRange(): IntRange {
             val free = (ctx.resources.displayMetrics.widthPixels - width.coerceAtLeast(dp(60))).coerceAtLeast(0)
@@ -432,8 +409,8 @@ class OverlayManager(internal val ctx: Context) {
 
         private fun relayout() {
             val timer = want[tBox] == true
-            val song = worn?.takeIf { !timerOnly && !timer && !reply && !orbOnly && extra == null && tray.visibility != VISIBLE }
-            val open = song != null || timerOnly || timer || (reply && !orbOnly) || extra != null || tray.visibility == VISIBLE
+            val song = songTitle?.takeIf { !timerOnly && !timer && !talking && !orbOnly && extra == null && tray.visibility != VISIBLE }
+            val open = timerOnly || timer || !orbOnly || extra != null || tray.visibility == VISIBLE
             val changed = expanded != null && expanded != open
             expanded = open
             val size = if (open) smallOrbPx else smallOrbPx * 3 / 2
@@ -447,10 +424,7 @@ class OverlayManager(internal val ctx: Context) {
                     }
                 }
             }
-            surface.background = if (!open) null else backdrop ?: bg
-            // the round thumbnail sits on the orb, so taps still reach the orb
-            orb.bare = song != null
-            orb.foreground = song?.let { androidx.core.graphics.drawable.RoundedBitmapDrawableFactory.create(resources, it.thumb).apply { isCircular = true } }
+            surface.background = if (!open) null else bg
             surface.elevation = if (open) lift else 0f
             if (open) surface.setPadding(pad, pad, pad, pad) else surface.setPadding(0, 0, 0, 0)
             cap.animate().cancel()
@@ -476,42 +450,32 @@ class OverlayManager(internal val ctx: Context) {
 
         private var plainFill = Color.BLACK
         private var plainText = Color.WHITE
-        private var worn: com.tarx.app.browser.SongLook? = null
-        private var backdrop: Drawable? = null
-        private var outlined = false
-        private val songName = TextView(c).apply { textSize = 12f; typeface = uiFont(c, medium = true); setTextColor(Color.WHITE); maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
-        private val songBy = TextView(c).apply { textSize = 10f; typeface = uiFont(c, medium = false); setTextColor(0x99FFFFFF.toInt()); maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
-        private val bars = object : View(c) {
-            private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; strokeWidth = dp(2).toFloat(); strokeCap = Paint.Cap.ROUND }
-            override fun onDraw(g: Canvas) {
-                paint.color = tag as? Int ?: Color.WHITE
-                intArrayOf(3, 6, 11, 8, 13, 7, 4).forEachIndexed { i, h ->
-                    val x = dp(2 + i * 3).toFloat()
-                    g.drawLine(x, (height - dp(h)) / 2f, x, (height + dp(h)) / 2f, paint)
-                }
+        private var songTitle: String? = null
+        private var talking = false
+        private val quietAgain: Runnable = object : Runnable {
+            override fun run() {
+                if (lastLiveMode == ORB_SPEAKING) { postDelayed(this, 500L); return }
+                talking = false; relayout()
             }
         }
+        /** Someone is speaking: the song name steps aside and returns once it has been quiet. */
+        fun talk() {
+            removeCallbacks(quietAgain); postDelayed(quietAgain, 3000L)
+            if (!talking) { talking = true; if (songTitle != null) relayout() }
+        }
+        private val songName = TextView(c).apply { textSize = 12f; typeface = uiFont(c, medium = true); maxLines = 1; ellipsize = TextUtils.TruncateAt.END; includeFontPadding = false }
+        private val songIcon = SvgIconView(c, com.tarx.app.browser.Icons.NOTE)
         private val songRow = LinearLayout(c).apply {
             gravity = Gravity.CENTER_VERTICAL; visibility = GONE
-            setPadding(dp(8), 0, dp(10), 0)
-            addView(LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; addView(songName); addView(songBy) }, LinearLayout.LayoutParams(0, -2, 1f))
-            addView(bars, dp(24), dp(18))
+            setPadding(dp(8), dp(4), dp(10), dp(4))
+            addView(songIcon, LinearLayout.LayoutParams(dp(12), dp(12)).apply { marginEnd = dp(6) })
+            addView(songName, LinearLayout.LayoutParams(0, -2, 1f))
         }
-        /** Picks up a new, paused or finished song. Nothing is redrawn while it stays the same. */
-        private val wear = object : Runnable {
+        /** Follows the song that is playing. */
+        private val wear: Runnable = object : Runnable {
             override fun run() {
-                val now = com.tarx.app.browser.PlayerService.nowSong
-                if (now !== worn) {
-                    if (now?.art !== worn?.art) backdrop = now?.backdrop(surfRadius.toFloat(), if (outlined) dp(1).toFloat() else 0f)
-                    worn = now
-                    songName.text = now?.title; songBy.text = now?.artist
-                    orb.accent = now?.accent ?: liveAccent; orb.invalidate()
-                    bars.tag = now?.accent; bars.invalidate()
-                    isLightSurface = now == null && ColorUtils.calculateLuminance(plainFill) > 0.35
-                    orb.onLight = isLightSurface
-                    tv.setTextColor(if (now != null) Color.WHITE else plainText)
-                    relayout()
-                }
+                val now = com.tarx.app.browser.NowPlaying.read(ctx)?.takeIf { it.playing }?.let { com.tarx.app.browser.LyricsMatch.display(it.title) }
+                if (now != songTitle) { songTitle = now; songName.text = now; relayout() }
                 postDelayed(this, 1000L)
             }
         }
@@ -531,13 +495,14 @@ class OverlayManager(internal val ctx: Context) {
             applyShadow(surface, 10)
 
             tv.apply {
+                text = "Listening"
                 typeface = uiFont(c, medium = true)
                 ellipsize = TextUtils.TruncateAt.END; maxLines = 2
                 setLineSpacing(0f, 1.22f); letterSpacing = -0.006f; includeFontPadding = false
                 setPadding(dp(10), dp(4), dp(12), dp(4))
             }
             cap.addView(tv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-            cap.addView(songRow, LinearLayout.LayoutParams(dp(180), LinearLayout.LayoutParams.WRAP_CONTENT))
+            cap.addView(songRow, LinearLayout.LayoutParams(dp(128), LinearLayout.LayoutParams.WRAP_CONTENT))
             want[cap] = true
 
             talkRow.orientation = LinearLayout.HORIZONTAL; talkRow.gravity = Gravity.CENTER_VERTICAL
@@ -616,6 +581,9 @@ class OverlayManager(internal val ctx: Context) {
             tray.refresh(lastLiveMode)
         }
 
+        /** Back to the pill, for when a card that stood in for it closes. */
+        fun openPill() { orbOnly = false; relayout() }
+
         fun collapseTray() { tray.animate().cancel(); tray.visibility = GONE; relayout() }
 
         /** The open tray is much bigger than the pill, so pull the card back inside the screen. */
@@ -638,7 +606,7 @@ class OverlayManager(internal val ctx: Context) {
         }
 
         override fun onAttachedToWindow() { super.onAttachedToWindow(); post(wear) }
-        override fun onDetachedFromWindow() { removeCallbacks(wear); super.onDetachedFromWindow() }
+        override fun onDetachedFromWindow() { removeCallbacks(wear); removeCallbacks(quietAgain); super.onDetachedFromWindow() }
 
         fun applyLook(style: OverlayStyle, look: WidgetLook) {
             val base = Color.parseColor(com.tarx.app.data.ThemeMode.surface(ctx, style.bg))
@@ -653,19 +621,18 @@ class OverlayManager(internal val ctx: Context) {
             val corner = dp(style.corner)
             bg.cornerRadius = corner.toFloat()
             val fill = Color.argb(a, Color.red(base), Color.green(base), Color.blue(base))
-            bg.setColor(fill); plainFill = fill; worn = null; backdrop = null
+            bg.setColor(fill)
             surfRadius = corner; surfColor = Color.argb(a, Color.red(base), Color.green(base), Color.blue(base))
             // a hairline edge; the accent outline only when it is switched on in Settings
-            outlined = style.outline
             bg.setStroke(if (style.outline) dp(1) else 0, liveAccent)
             lift = if (a > 24 && isLight) dp(10).toFloat() else 0f
             val orbPx = dp(style.orb.coerceIn(44, 100)) * 8 / 15
             smallOrbPx = orbPx
             val dm = ctx.resources.displayMetrics
-            val islandW = minOf(dp(236), dm.widthPixels - pad * 2 - shH * 2)
+            val islandW = minOf(dp(168), dm.widthPixels - pad * 2 - shH * 2)
             // fixed width: the island never jumps as words arrive
             tv.minWidth = islandW - orbPx - dp(2); tv.maxWidth = tv.minWidth
-            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, (style.text * 0.85f).coerceIn(10f, 30f))
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, (style.text * 0.8f).coerceIn(10f, 30f))
             val capLum = ColorUtils.calculateLuminance(look.cap)
             val lblLum = ColorUtils.calculateLuminance(look.label)
             val timeLum = ColorUtils.calculateLuminance(look.time)
@@ -686,7 +653,8 @@ class OverlayManager(internal val ctx: Context) {
             }
             val iconColor = if (isLight) Color.parseColor("#111827") else Color.WHITE
             tv.setTextColor(capColor)
-            plainText = tv.currentTextColor
+            songName.setTextColor(tv.currentTextColor)
+            songIcon.setColor(ColorUtils.setAlphaComponent(tv.currentTextColor, 0x99))
             tray.tint(capColor)
             refreshTray()
             tLabel.setTextColor(lblColor)
@@ -849,20 +817,15 @@ class OverlayManager(internal val ctx: Context) {
         }
 
         private fun singleTap(onOrb: Boolean) {
-            val song = worn
-            // while the song pill is showing, a tap opens the music card
-            if (song != null && songRow.visibility == VISIBLE && !timerFaceShowing()) {
-                if (com.tarx.app.browser.FloatingBrowser.open(ctx, song.title))
-                    com.tarx.app.browser.FloatingBrowser.show(org.json.JSONObject().put("lyrics", org.json.JSONObject().put("named", "")))
+            // a tap on the song name opens the music card; the orb only switches between pill and orb
+            if (!onOrb && songRow.visibility == VISIBLE && !timerFaceShowing()) {
+                com.tarx.app.browser.FloatingBrowser.music(ctx)
                 return
             }
             if (timerFaceShowing()) {
                 animatePresence(tBtns, want[tBtns] != true, slideY = -dp(4).toFloat())
-            } else if (onOrb && expanded == true) {
-                orbOnly = true; tray.animate().cancel(); tray.visibility = GONE; relayout()
-            } else {
-                orbOnly = false
-                relayout()   // no button panel: a tap only opens or folds the caption
+            } else if (onOrb) {
+                orbOnly = !orbOnly; tray.animate().cancel(); tray.visibility = GONE; relayout()
             }
         }
     }
@@ -924,7 +887,7 @@ class OverlayManager(internal val ctx: Context) {
 
     internal fun removeLiveNow() {
         glowAnim?.cancel(); glowAnim = null; glowColor = 0; hideEdgeGlow(); removeDragTarget(); closeTypeBox()
-        main.removeCallbacks(idleToTimer); main.removeCallbacks(collapsePill)
+        main.removeCallbacks(idleToTimer)
         card?.let { v -> v.animate().cancel(); runCatching { wm()?.removeView(v) } }
         card = null
     }
@@ -950,8 +913,8 @@ class OverlayManager(internal val ctx: Context) {
 
     fun hideAll() {
         removeLiveNow()
-        pill?.let { runCatching { wm()?.removeView(it) } }; bubble?.let { runCatching { wm()?.removeView(it) } }; floatBtn?.let { runCatching { wm()?.removeView(it) } }
-        pill = null; bubble = null; bubbleText = null; floatBtn = null
+        bubble?.let { runCatching { wm()?.removeView(it) } }; floatBtn?.let { runCatching { wm()?.removeView(it) } }
+        bubble = null; bubbleText = null; floatBtn = null
     }
 
     // ------------------------------------------------------------------ live text / modes

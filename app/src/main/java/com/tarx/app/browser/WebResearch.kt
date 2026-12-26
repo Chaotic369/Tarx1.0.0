@@ -61,12 +61,6 @@ object WebResearch {
 
     fun usablePicture(url: String) = url.startsWith("https://") && !NOT_A_PICTURE.containsMatchIn(url)
 
-    /** The picture a page names as its own. */
-    private fun pagePicture(html: String): String? =
-        Regex("(?i)<meta[^>]+(?:property|name)=[\"'](?:og:image|twitter:image)[\"'][^>]*>").find(html)?.value
-            ?.let { Regex("(?i)content=[\"']([^\"']+)").find(it)?.groupValues?.get(1) }
-            ?.replace("&amp;", "&")?.takeIf { usablePicture(it) }
-
     private val FILLER = setOf("the", "and", "for", "with", "what", "who", "how", "when", "where", "latest", "news", "today", "about", "show", "tell", "explained", "detail", "details", "kya", "hai")
 
     /** Image search thumbnails (quick to load) whose titles name what was asked; the best matches first. */
@@ -76,9 +70,10 @@ object WebResearch {
         val all = Regex("murl&quot;:&quot;(.*?)&quot;.*?turl&quot;:&quot;(.*?)&quot;.*?&quot;t&quot;:&quot;(.*?)&quot;").findAll(html).take(20)
             .map { m -> Triple(m.groupValues[1], m.groupValues[2].replace("&amp;", "&"), m.groupValues[3].lowercase()) }
             .filter { usablePicture(it.first) && usablePicture(it.second) }.toList()
-        val matched = all.map { it to words.count { w -> w in it.third } }.filter { it.second * 2 >= words.size && it.second > 0 }
-            .sortedByDescending { it.second }.map { it.first }
-        return matched.ifEmpty { all }.map { it.second }.distinct().take(6)
+        // Only pictures whose title names most of what was asked. No picture is better than a wrong one.
+        fun hits(title: String) = title.split(Regex("[^\\p{L}\\p{M}\\p{N}]+")).toSet().let { t -> words.count { it in t } }
+        return all.map { it to hits(it.third) }.filter { it.second > 0 && it.second * 3 >= words.size * 2 }
+            .sortedByDescending { it.second }.map { it.first.second }.distinct().take(6)
     }
 
     /** The passages of a page that mention the most asked words, in page order. */
@@ -106,7 +101,6 @@ object WebResearch {
             rss(get("https://news.google.com/rss/search?hl=en-IN&gl=IN&ceid=IN:en&q=" + Uri.encode(q)), "Google News")
         }
         val found = async(Dispatchers.IO) { pictures(q) }
-        val pagePictures = java.util.Collections.synchronizedList(ArrayList<String>())
         val lists = sources.map { (name, find) ->
             async(Dispatchers.IO) {
                 find().also { hits ->
@@ -134,7 +128,6 @@ object WebResearch {
             async(Dispatchers.IO) {
                 val html = get(h.url, quick)
                 val body = passages(html, words)
-                if (body.isNotEmpty()) pagePicture(html)?.let { pagePictures.add(it) }
                 if (body.isNotEmpty()) step("Read " + Uri.parse(h.url).host.orEmpty().removePrefix("www."))
                 h to body
             }
@@ -157,8 +150,7 @@ object WebResearch {
             .distinctBy { it.first.lowercase() }
             .sortedByDescending { (s, _) -> words.count { s.contains(it, true) } }
             .take(5).forEach { (s, h) -> facts.put(JSONObject().put("text", s).put("url", h.url)) }
-        // Only matched image search results; a page's own picture is often an advert or a banner, so it is a last resort.
-        val images = JSONArray(found.await().ifEmpty { pagePictures.toList() }.distinct().take(6))
+        val images = JSONArray(found.await().take(3))
         Found(JSONObject().put("url", (read.firstOrNull()?.first ?: news.first()).url).put("results", results).put("images", images).put("facts", facts).put("query", q).put("research", true).put("text", ""), evidence.toString(), read.size)
     }
 }

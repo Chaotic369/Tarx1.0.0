@@ -1,14 +1,7 @@
 package com.tarx.app.browser
 
-import android.content.Context
-import android.graphics.Color
-import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
-import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
-import android.widget.ProgressBar
-import android.widget.TextView
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
@@ -97,42 +90,23 @@ object TrainCard {
         return card("trains", "${from.second} \u2192 ${to.second}", rows).put("data", JSONArray(trains.take(12)))
     }
 
-    /** The card's content. [keep] holds the card open. */
-    fun view(c: Context, k: JSONObject, ink: Int, mute: Int, pill: Int, keep: () -> Unit): View {
-        fun dp(v: Int) = (v * c.resources.displayMetrics.density).toInt()
-        fun round(color: Int, r: Int) = GradientDrawable().apply { setColor(color); cornerRadius = dp(com.tarx.app.executor.cornerFor(c, r)).toFloat() }
-        fun text(s: String, size: Float, color: Int = ink, bold: Boolean = false) = TextView(c).apply {
-            text = s; textSize = maxOf(8.5f, size * 0.85f); setTextColor(color); includeFontPadding = false
-            if (bold) typeface = Typeface.DEFAULT_BOLD
-        }
-        fun column() = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
-        fun LinearLayout.put(v: View, gap: Int = 7) = addView(v, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(gap) })
-        val green = Color.parseColor("#4ADE80")
-        val red = Color.parseColor("#F87171")
-        val blue = Color.parseColor("#60A5FA")
-        val root = column()
+    /** The card's body. */
+    internal fun view(k: Kit, card: JSONObject): View {
+        val root = k.column()
 
         fun draw(card: JSONObject) {
             root.removeAllViews()
             if (card.getString("kind") == "trains") {
                 val list = card.getJSONArray("data")
-                root.put(text(card.getString("title"), 15f, ink, true), 3)
-                root.put(text("${list.length()} trains \u2022 departure time se", 10f, mute))
+                k.put(root, k.text(card.getString("title"), 13f, k.ink, true, 2))
                 for (i in 0 until list.length()) {
                     val t = list.getJSONObject(i)
                     val train = t.getJSONObject("train")
-                    root.put(column().apply {
-                        background = round(pill, 14); setPadding(dp(11), dp(9), dp(11), dp(10))
-                        put(text(train.optString("number") + "  " + train.optString("name"), 11f, blue, true).apply { maxLines = 1 }, 6)
-                        put(LinearLayout(c).apply {
-                            gravity = Gravity.CENTER_VERTICAL
-                            addView(text(clock(t.getJSONObject("from"), "departure"), 18f, ink, true))
-                            addView(text("\u2500\u2500  ${train.optString("type")}  \u2500\u2500", 9.5f, mute).apply { gravity = Gravity.CENTER },
-                                LinearLayout.LayoutParams(0, -2, 1f))
-                            addView(text(clock(t.getJSONObject("to"), "arrival"), 18f, ink, true))
-                        }, 0)
+                    k.divider(root)
+                    k.put(root, k.column().apply {
+                        k.put(this, k.text(train.optString("number") + "  " + train.optString("name"), 10.5f, k.mute, lines = 1))
+                        k.put(this, k.text(clock(t.getJSONObject("from"), "departure") + "  \u2192  " + clock(t.getJSONObject("to"), "arrival"), 14f, k.ink, true), 3)
                         setOnClickListener {
-                            keep()
                             val pick = train.optString("number")
                             Thread {
                                 val next = find("train $pick")
@@ -148,53 +122,24 @@ object TrainCard {
                 val at = here?.optInt("sequence") ?: -1
                 val stops = d.optJSONArray("route") ?: JSONArray()
                 val halts = (0 until stops.length()).map { stops.getJSONObject(it) }
-                root.put(column().apply {
-                    background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                        intArrayOf(Color.parseColor("#1E3A8A"), Color.parseColor("#312E81"))).apply { cornerRadius = dp(com.tarx.app.executor.cornerFor(c, 18)).toFloat() }
-                    setPadding(dp(13), dp(12), dp(13), dp(12))
-                    put(text(card.getString("title"), 12f, Color.WHITE, true), 8)
-                    put(text(if (late > 0) "$late min late" else "On time", 26f, if (late > 0) red else green, true), 5)
-                    put(text(here?.optString("stationName").orEmpty(), 12f, Color.WHITE), 8)
-                    val done = halts.count { it.optInt("sequence") <= at }
-                    put(ProgressBar(c, null, android.R.attr.progressBarStyleHorizontal).apply {
-                        max = maxOf(1, halts.size); progress = done
-                        progressTintList = android.content.res.ColorStateList.valueOf(green)
-                    }, 0)
-                })
+                k.put(root, k.text(card.getString("title"), 11f, k.mute, lines = 1))
+                k.put(root, k.text(if (late > 0) "$late min late" else "On time", 20f, if (late > 0) 0xFFEF6A6A.toInt() else 0xFF3FBF7F.toInt(), true), 4)
+                here?.optString("stationName")?.takeIf { it.isNotBlank() }?.let { k.put(root, k.text("At $it", 11f), 4) }
                 halts.forEach { s ->
                     val seq = s.optInt("sequence")
-                    val passed = seq < at
-                    val now = seq == at
-                    root.put(LinearLayout(c).apply {
-                        gravity = Gravity.CENTER_VERTICAL; setPadding(dp(9), dp(7), dp(9), dp(7))
-                        if (now) background = round(pill, 12)
-                        alpha = if (passed) 0.45f else 1f
-                        addView(text(if (now) "\u25c9" else if (passed) "\u25cf" else "\u25cb", 12f, if (now) green else blue),
-                            LinearLayout.LayoutParams(dp(20), -2))
-                        addView(column().apply {
-                            put(text(s.optString("stationName"), 12f, ink, now), 3)
-                            val platform = s.optString("platform").takeIf { it.isNotBlank() && it != "null" }
-                            put(text(s.optString("stationCode") + if (platform != null) " \u2022 PF $platform" else "", 9.5f, mute), 0)
-                        }, LinearLayout.LayoutParams(0, -2, 1f))
-                        addView(text(clock(s, if (s.isNull("scheduledArrival")) "scheduledDeparture" else "scheduledArrival"), 12f, ink, true))
-                    }, 1)
+                    k.divider(root)
+                    k.put(root, k.row().apply {
+                        alpha = if (seq < at) 0.4f else 1f
+                        val platform = s.optString("platform").takeIf { it.isNotBlank() && it != "null" }
+                        addView(k.text(s.optString("stationName") + if (platform != null) "  \u00b7 PF $platform" else "", 11f, if (seq == at) k.accent else k.ink, seq == at, 1),
+                            LinearLayout.LayoutParams(0, -2, 1f))
+                        addView(k.text(clock(s, if (s.isNull("scheduledArrival")) "scheduledDeparture" else "scheduledArrival"), 11f, k.ink, true))
+                    })
                 }
-                root.put(text("\u21bb  Refresh", 12f, Color.WHITE, true).apply {
-                    gravity = Gravity.CENTER; setPadding(0, dp(10), 0, dp(10)); background = round(Color.parseColor("#4F55C9"), 14)
-                    setOnClickListener {
-                        keep(); text = "Refreshing\u2026"
-                        val number = card.getString("title").substringBefore(' ')
-                        Thread {
-                            val next = find("train $number")
-                            root.post { if (next != null && next.getString("kind") == "train") draw(next) else text = "\u21bb  Try again" }
-                        }.start()
-                    }
-                })
             }
-            root.put(text("Unofficial data \u2022 RailRadar. Station par NTES se confirm karein.", 9.5f, mute), 0)
-            CardUi.stagger(root)
+            k.put(root, k.text("Unofficial data \u00b7 RailRadar. Confirm on NTES.", 9f, k.mute), 10)
         }
-        draw(k)
+        draw(card)
         return root
     }
 }

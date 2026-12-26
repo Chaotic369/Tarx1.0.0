@@ -8,9 +8,47 @@ import org.json.JSONObject
 /** One command set for spoken phrases and the Gemini Live "browser" tool. Main thread only. */
 object BrowserVoice {
     var space: BrowserWorkspace? = null
+    var app: android.content.Context? = null
     private val sites = mapOf("gemini" to "Gemini", "claude" to "Claude", "chatgpt" to "ChatGPT", "chat gpt" to "ChatGPT")
 
+    @Volatile private var openedLink = ""
+    @Volatile private var openedAt = 0L
+
+    /** [url] full screen in Tarx's own browser, from anywhere, without waiting for the voice model. */
+    fun openFull(ctx: android.content.Context, url: String) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        // the phone's fast path and the model's tool call may both ask
+        if (url == openedLink && now - openedAt < 5_000L) return
+        openedLink = url; openedAt = now
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        main.post {
+            FloatingBrowser.hide()
+            if (space?.isOnScreen() != true) runCatching {
+                ctx.startActivity(Intent(ctx, com.tarx.app.ui.MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP))
+            }
+            fun load(tries: Int) {
+                val s = space
+                if (s != null && s.isOnScreen()) s.openWeb(url) else if (tries > 0) main.postDelayed({ load(tries - 1) }, 50)
+            }
+            load(100)
+        }
+    }
+
+    /** "open the first link" / "open in browser" after a search. False when that was not said or nothing was searched. */
+    fun openResult(ctx: android.content.Context, phrase: String): Boolean {
+        val index = LastSearch.pick(phrase) ?: return false
+        openFull(ctx, LastSearch.address(index) ?: return false)
+        return true
+    }
+
     fun command(action: String, target: String = "", text: String = "", pane: String = "", done: (String) -> Unit) {
+        if (action == "open_result") {
+            val ctx = app ?: return done("error: open Tarx first")
+            val number = text.filter { it.isDigit() }.toIntOrNull() ?: target.filter { it.isDigit() }.toIntOrNull() ?: 1
+            val link = LastSearch.address(number - 1) ?: return done("error: nothing was searched in the last few minutes, or there is no result $number")
+            openFull(ctx, link)
+            return done("ok")
+        }
         val s = space?.takeIf { it.isOnScreen() } ?: return done("error: open Tarx first")
         if (action !in setOf("open", "dual", "show_player") && !s.isOpen) return done("error: the browser is closed")
         // Using the page is more than reading data from it: bring the whole page up first.
@@ -126,6 +164,7 @@ object BrowserVoice {
                 FloatingBrowser.hold(if (it.groupValues[2].startsWith("m", true)) n * 60 else n)
                 return true
             }
+        if (app?.let { openResult(it, phrase) } == true) { say("Done"); return true }
         val s = space?.takeIf { it.isOnScreen() } ?: return false
         var t = phrase.trim().trimEnd('.', '!', '?')
         var pane = ""

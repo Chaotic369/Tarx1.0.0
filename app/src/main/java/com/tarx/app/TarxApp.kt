@@ -1,7 +1,6 @@
 package com.tarx.app
 
 import com.tarx.app.executor.themeChanged
-import com.tarx.app.executor.showPill
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -67,7 +66,7 @@ class TarxApp : Application() {
                 .collect { (rules, actions) -> runCatching { com.tarx.app.data.MemoryFile.write(this@TarxApp, rules, actions) } }
         }
         com.tarx.app.data.CloudSync.start(this)
-        controller.onStatus = { overlay.showPill(it) }
+        com.tarx.app.browser.BrowserVoice.app = this
         runCatching { reportLastExit() }
         com.tarx.app.data.ExitLog.add("app started")
         runCatching { com.tarx.app.executor.ClipWatcher.start(this) }                 // clipboard history (item 7)

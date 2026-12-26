@@ -1696,6 +1696,7 @@ class LiveSession(internal val app: TarxApp) {
                             act(Step(StepType.SET_TEXT, null, value = q, timeoutMs = 3000, retries = 0))
                             act(Step(StepType.SUBMIT, timeoutMs = 2000, retries = 0))
                         }.isSuccess
+                        if (boxDone || inApp != null) com.tarx.app.browser.LastSearch.clear()
                         val r = if (boxDone) "Searched \"$q\" inside the app"
                         else if (inApp != null) act(Step(StepType.OPEN_URL, value = inApp.url, retries = 0, appPkg = inApp.pkg ?: front))
                         else com.tarx.app.browser.WebData.fetch(app, q).let { if (!it.ok) throw StepFailure(it.text); it.text }
@@ -2626,6 +2627,18 @@ class LiveSession(internal val app: TarxApp) {
     private fun wordsOf(x: String): List<String> = x.lowercase().split(Regex("[^a-z0-9]+")).filter { it.isNotEmpty() }
     private fun noteTarxWords(s: String) { recentTarxWords.add(wordsOf(s).toSet()); while (recentTarxWords.size > 3) recentTarxWords.removeAt(0); recentTarxActions = actionCount }
 
+    private var linkJob: Job? = null
+
+    private fun openLinkFromLive(heard: String): Boolean {
+        linkJob?.cancel()
+        val said = Roman.of(heard)
+        val index = com.tarx.app.browser.LastSearch.pick(said) ?: return false
+        if (standby || com.tarx.app.browser.LastSearch.address(index) == null) return false
+        // a short wait, so "open the link" can still grow into something longer
+        linkJob = scope.launch { delay(250L); com.tarx.app.browser.BrowserVoice.openResult(app, said) }
+        return true
+    }
+
     internal fun addSpeech(kind: String, t: String) {
         // The rest of "...until I call you Tarx" arrives after standby began: that "Tarx" is not a call.
         if (kind == "you" && standby && System.currentTimeMillis() - armedChunkAt < 1_500L) { armedChunkAt = System.currentTimeMillis(); return }
@@ -2645,7 +2658,8 @@ class LiveSession(internal val app: TarxApp) {
         if (kind == "you" && !localMode && !standby) TorchReflex.switchOf(buf.toString())?.let { instantTorch(it) }
         if (kind == "you" && autoScroll?.isActive == true && SCROLL_STOP.containsMatchIn(Roman.of(buf.toString()))) autoScroll?.cancel()
         if (kind == "tarx" && isRepeatOfLast(buf.toString())) { muteTurn = true; runCatching { clearPlayback() }; buf.setLength(0); lastKind = ""; return }
-        val song = kind == "you" && !localMode && songFromLive(buf.toString())
+        // "open the first link" is done on the phone at once; the other quick paths stay out of it.
+        val song = kind == "you" && !localMode && (openLinkFromLive(buf.toString()) || songFromLive(buf.toString()))
         if (kind == "you") { speechSeq++; if (InstantSteps.isStop(buf.toString())) { stopSeq++; TaskPlan.clear(app) } }
         if (kind == "you" && !localMode && standbyCommand(buf.toString())) return
         if (kind == "you" && addressed(buf.toString())) askedAt = System.currentTimeMillis()

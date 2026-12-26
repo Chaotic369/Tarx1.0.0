@@ -80,12 +80,13 @@ fun OverlayManager.blackoutChanged(on: Boolean) = main.post {
 }
 
 internal fun OverlayManager.drawLive(text: String) = main.post {
-    com.tarx.app.browser.FloatingBrowser.transcript(text)
     val c = card ?: return@post
+    if (text.startsWith("You:") || text.startsWith("Tarx:")) c.talk()
     c.refreshTray()
     val tv = c.tv
     val you = text.startsWith("You:"); val tarx = text.startsWith("Tarx:")
     var line = if (you) text.substring(4).trim() else if (tarx) text.substring(5).trim() else text
+    if (line.isBlank()) return@post
     // Two lines at most, so keep the newest words.
     if (line.length > 56) line = "…" + line.takeLast(56).substringAfter(' ')
     val who = if (you) 1 else if (tarx) 2 else 0
@@ -99,10 +100,6 @@ internal fun OverlayManager.drawLive(text: String) = main.post {
         setSpan(android.text.style.RelativeSizeSpan(0.72f), 0, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         setSpan(android.text.style.StyleSpan(Typeface.BOLD), 0, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
     }
-    val quiet = listOf("Listening", "Connecting", "Live ·", "Local ·").any { text.startsWith(it) }
-    val step = listOf("▶", "⚡", "✓").any { text.startsWith(it) }   // progress marks leave the shape as it is
-    if (lastLiveMode != OverlayManager.ORB_SPEAKING && (you || quiet)) { main.removeCallbacks(collapsePill); c.setReply(false) }
-    else if (!you && !quiet && !step && line.isNotBlank()) { c.setReply(true); closePillIn(maxOf(2500L, line.length * 60L)) }
     if (who != c.lastWho) {   // fade only on a change of speaker, not on every streamed word
         c.lastWho = who
         val to = tv.alpha
@@ -113,8 +110,8 @@ internal fun OverlayManager.drawLive(text: String) = main.post {
 
 /** 0 connecting / idle, 1 listening, 2 speaking, 3 working. */
 fun OverlayManager.setLiveMode(m: Int) {
-    val spoke = lastLiveMode == OverlayManager.ORB_SPEAKING
     LiveStatus.mode.value = m; lastLiveMode = m
+    if (m == OverlayManager.ORB_SPEAKING || m == OverlayManager.ORB_WORKING) main.post { card?.talk() }
     card?.orb?.mode = m; BlackoutOverlay.mode(m); BlackoutOverlay.speaking(m == OverlayManager.ORB_SPEAKING)
     main.post {
         if (!timerModeOn || forceOrbOverTimer) {
@@ -125,7 +122,6 @@ fun OverlayManager.setLiveMode(m: Int) {
             }
         }
         card?.refreshTray()
-        if (spoke && m != OverlayManager.ORB_SPEAKING) closePillIn(1500L)
         hideEdgeGlow()
     }
 }
@@ -150,7 +146,7 @@ internal fun OverlayManager.hideEdgeGlow() {
 
 internal fun OverlayManager.applyPassThrough(active: Boolean): Boolean {
     var changed = false
-    listOfNotNull<View>(card, pill, bubble, floatBtn, floating, typeBox, extraWindow, BlackoutOverlay.view).forEach { v ->
+    listOfNotNull<View>(card, bubble, floatBtn, floating, typeBox, extraWindow, BlackoutOverlay.view).forEach { v ->
         val p = v.layoutParams as? WindowManager.LayoutParams ?: return@forEach
         val had = (p.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) != 0
         if (had == active) return@forEach
@@ -163,7 +159,7 @@ internal fun OverlayManager.applyPassThrough(active: Boolean): Boolean {
 fun OverlayManager.setHiddenForCaptureRaw(hide: Boolean) {
     val active = if (hide) hideCount.incrementAndGet() > 0 else hideCount.updateAndGet { maxOf(0, it - 1) } > 0
     runOnMainSync {
-        val views = listOfNotNull<View>(card, edgeGlow, pill, bubble, floatBtn, extraWindow, BlackoutOverlay.view)
+        val views = listOfNotNull<View>(card, edgeGlow, bubble, floatBtn, extraWindow, BlackoutOverlay.view)
         if (active) {
             views.forEach { v -> if (v !in savedVis) savedVis[v] = v.visibility; v.visibility = View.INVISIBLE }
         } else {
