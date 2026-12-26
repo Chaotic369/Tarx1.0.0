@@ -17,7 +17,6 @@ object SongPlay {
     // Questions and negations that merely mention "play".
     private val NOT_COMMAND = Regex("^(?:how|what|why|where|when|who|did|do|does|don't|dont|is|are|mat)\\b|\\b(?:don't|dont|mat) (?:play|bajao|chalao)\\b")
     private val FILLER = Regex("\\b(?:tarx|tars|tarz|hey|ok|okay|please|pls|can you|could you|i want to|i wanna|mujhe|zara|play|karo|kro|kar do|kr do|krdo|kardo|bajao|bjao|chalao|baja do|bja do|chala do|the song|song|gaana|gana|(?:in|on) (?:the |my )?(?:youtube music|yt music|youtube app|yt app|youtube|spotify|browser|chrome|brave|app))\\b")
-    private val JUNK = listOf("reaction", "cover", "remix", "slowed", "reverb", "karaoke", "live", "status", "shorts", "8d")
     private const val BRAVE = "com.brave.browser"
     @Volatile private var askedPlayer: String? = null
 
@@ -107,7 +106,7 @@ object SongPlay {
         return ok
     }
 
-    private fun prefs(ctx: Context) = ctx.getSharedPreferences("song_ids_v4", Context.MODE_PRIVATE)
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("song_ids_v5", Context.MODE_PRIVATE)
     /** One entry however the name was spaced, punctuated or scripted: "Tum Hi Ho" and "tumhiho" are the same song. */
     private fun songKey(q: String) = NameKey.squash(NameKey.of(Roman.of(q))).ifEmpty { q }
     private fun cached(ctx: Context, q: String): String? = prefs(ctx).let { it.getString(songKey(q), null) ?: it.getString(q, null) }
@@ -144,7 +143,7 @@ object SongPlay {
         val who = JSONObject().put("clientName", "WEB").put("clientVersion", "2.20261201.00.00")
             .put("hl", "en").put("gl", "IN")
         val body = JSONObject().put("context", JSONObject().put("client", who))
-            .put("query", q).put("params", "EgIQAQ==") // videos only
+            .put("query", SongPick.term(q)).put("params", "EgIQAQ==") // videos only
         val req = Request.Builder().url("https://www.youtube.com/youtubei/v1/search?prettyPrint=false")
             .post(body.toString().toRequestBody("application/json".toMediaType())).build()
         return client.newCall(req).execute().use { r ->
@@ -154,7 +153,7 @@ object SongPlay {
 
     /** Second source: the first video in YouTube's own results page, read from its HTML. */
     private fun searchHtml(q: String): String? {
-        val req = Request.Builder().url("https://www.youtube.com/results?sp=EgIQAQ%3D%3D&search_query=" + android.net.Uri.encode(q))
+        val req = Request.Builder().url("https://www.youtube.com/results?sp=EgIQAQ%3D%3D&search_query=" + android.net.Uri.encode(SongPick.term(q)))
             .header("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124.0 Safari/537.36")
             .header("Cookie", "SOCS=CAI")
             .header("Accept-Language", "en-IN,en;q=0.8").build()
@@ -162,7 +161,7 @@ object SongPlay {
         return Regex("\"videoRenderer\":\\{\"videoId\":\"([\\w-]{11})\"").find(html)?.groupValues?.get(1)
     }
 
-    /** The most watched of the first 12 videos that match the spoken words as well as the best one does. */
+    /** Reads the first 12 videos; [SongPick] chooses among them. */
     private fun best(q: String, root: JSONObject): String? {
         val found = mutableListOf<JSONObject>()
         fun walk(n: Any?) {
@@ -175,23 +174,16 @@ object SongPlay {
         walk(root.opt("contents"))
         // Titles in Hindi script are matched too: both sides go through the same Roman spelling.
         fun text(v: JSONObject, k: String) = Roman.of(v.optJSONObject(k)?.optJSONArray("runs")?.optJSONObject(0)?.optString("text").orEmpty())
-        val split = Regex("[^\\p{L}\\p{M}\\p{N}]+")
-        val words = q.lowercase().split(split).filter { it.length > 1 }
-        val asked = words.toSet()
-        val many = listOf("jukebox", "mashup", "nonstop", "playlist", "collection", "teaser", "trailer", "lofi", "instrumental")
-        fun junk(v: JSONObject): Int {
-            val titleWords = text(v, "title").lowercase().split(split).toSet()
-            return (JUNK + many).count { it in titleWords && it !in asked }
-        }
-        fun matched(v: JSONObject): Int {
-            val all = (text(v, "title") + " " + text(v, "ownerText")).lowercase()
-            return words.count { it in all }
-        }
-        fun views(v: JSONObject): Long =
-            v.optJSONObject("viewCountText")?.optString("simpleText").orEmpty().filter { it.isDigit() }.toLongOrNull() ?: 0L
-        // Remixes, covers and jukeboxes are left out unless asked for, however many views they have.
-        val clean = found.filter { junk(it) == 0 }.ifEmpty { found }
-        val top = clean.maxOfOrNull { matched(it) } ?: return null
-        return clean.filter { matched(it) == top }.maxByOrNull { views(it) }?.optString("videoId")?.ifBlank { null }
+        fun plain(v: JSONObject, k: String) = v.optJSONObject(k)?.optString("simpleText").orEmpty()
+        return SongPick.best(q, found.mapNotNull { v ->
+            val id = v.optString("videoId")
+            if (id.isBlank()) return@mapNotNull null
+            SongPick.Video(
+                id, text(v, "title"), text(v, "ownerText"),
+                plain(v, "viewCountText").filter { it.isDigit() }.toLongOrNull() ?: 0L,
+                plain(v, "lengthText").split(':').fold(0) { t, p -> t * 60 + (p.toIntOrNull() ?: 0) },
+                v.optJSONArray("ownerBadges")?.toString()?.contains("VERIFIED") == true,
+            )
+        })
     }
 }

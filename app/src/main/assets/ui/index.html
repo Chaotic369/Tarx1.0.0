@@ -736,6 +736,11 @@ html[data-theme] #acts .bar{position:static;background:transparent!important;bac
 html[data-theme=dark] body #acts #apps .acard.card,html[data-theme=dark] body #acts #apps .acard,html[data-theme=dark] body #acts#acts details.acx{background:var(--sf)!important}
 html[data-theme=light] body #acts #apps .acard.card,html[data-theme=light] body #acts #apps .acard,html[data-theme=light] body #acts#acts details.acx{background:#fff!important}
 </style>
+<style>
+/* live (stop) button: soft tint of the accent, same family as the selected nav pill */
+html body #nvfab#nvfab.live{background:color-mix(in srgb,var(--ac) 22%,#1f1f1e)!important;color:color-mix(in srgb,var(--ac) 68%,#fff)!important;border:0!important;box-shadow:none!important;animation:none!important}
+html[data-theme=light] body #nvfab#nvfab.live{background:color-mix(in srgb,var(--ac) 16%,#fff)!important;color:var(--ac)!important}
+</style>
 </head><body>
 <div id="ph" data-tab="home">
  <div id="acglow" aria-hidden="true"></div>
@@ -973,6 +978,10 @@ function resyncBars(){const ph=$('ph');syncStatusBg(ph&&ph.dataset.tab)}
 new MutationObserver(resyncBars).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});setTimeout(resyncBars,0);
 function tab(t){const cur=document.querySelector('.scr.on');if(cur&&cur.id===t)return;document.querySelectorAll('.scr').forEach(s=>s.classList.toggle('on',s.id===t));document.querySelectorAll('#nv button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));syncStatusBg(t);syncFab();if(t==='set')setTimeout(refreshPerms,0)}
 document.querySelectorAll('#nv button').forEach(b=>b.onclick=()=>tab(b.dataset.t));
+/* bounce on every tap of the nav bar and the mic button (scales the contents, so the sliding pill is unaffected) */
+function navBounce(el){if(!el.animate||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+  el.animate([{transform:'scale(1)'},{transform:'scale(.72)',offset:.18},{transform:'scale(1.22) translateY(-4px)',offset:.45},{transform:'scale(.92)',offset:.68},{transform:'scale(1.06) translateY(-1px)',offset:.84},{transform:'scale(1)'}],{duration:520,easing:'ease-out'})}
+document.querySelectorAll('#nv button,#nvfab').forEach(b=>b.addEventListener('click',()=>b.querySelectorAll(b.id==='nvfab'?'i':'.ni,.nl').forEach(navBounce)));
 const sheetOpen=()=>$('sheet').classList.contains('on');
 function openSheet(h){const sh=$('sheet');sh.classList.remove('closing');$('shb').innerHTML=h;sh.classList.add('on')}
 function closeSheet(){const sh=$('sheet');sh.classList.remove('on','closing');$('shb').innerHTML='';ED=null}
@@ -1684,7 +1693,7 @@ function renderSettings(){
   const q=(S.sq||'').trim().toLowerCase(),pick=(...t)=>t.map(k=>SEC[k]||'').join('');
   const sick=S.health&&S.health.show,need=core.filter(x=>!x.granted);
   const setup=!q&&(!p.hasGeminiKey||need.length)?'<div class="card" style="gap:10px"><h3>Finish setup</h3>'+(p.hasGeminiKey?'':'<button class="btn" data-a="jump" data-s="Gemini">Add your API key</button>')+(need.length?'<button class="btn g" data-a="perm" data-id="'+esc(need[0].id)+'">Allow '+esc(need[0].title)+' ('+need.length+' left)</button>':'')+'</div>':'';
-  sec('Sound & word triggers','wave',soundCard(),fl?'Flash':'');
+  sec('Sound & word triggers','wave',soundCard(),flashOn()?'Flash':'');
   sec('Human touch','zap',touchCard(),TG.length?String(TG.length):'');
   const adv=pick(...ADV.filter(k=>!(sick&&k==='Service health'))),showAdv=S.adv||ADV.some(k=>S.sec.has(k)&&!(sick&&k==='Service health'));
   const sm=p.speedMode||'custom',fl=flashOn();

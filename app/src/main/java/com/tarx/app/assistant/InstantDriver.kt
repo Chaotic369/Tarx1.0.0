@@ -18,10 +18,10 @@ import kotlinx.serialization.json.put
 /** The longest song name the user says: once that many words are heard there is nothing left to wait for. */
 private const val SONG_WORDS = 4
 /** A button's name said alone runs once the words stop: sooner when it is a whole name that nothing on screen continues. */
-private const val BARE_SETTLE_MS = 280L
+private const val BARE_SETTLE_MS = 0L
 private const val BARE_WHOLE_MS = 0L
 /** Shorter names must stop changing this long first: partial words arrive up to about half a second apart. */
-private const val SONG_SETTLE_MS = 200L
+private const val SONG_SETTLE_MS = 0L
 /** First words of a longer command: never taken as a button's name before the sentence ends. */
 private val NOT_BARE = setOf("open", "launch", "start", "search", "play", "watch", "send", "type", "write", "tell", "read")
 internal fun songWait(q: String): Long = if (SongPlay.clean(q).split(' ').size >= SONG_WORDS) 0L else SONG_SETTLE_MS
@@ -77,9 +77,24 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
         val now = System.currentTimeMillis()
         engine.caption(words, now - partialAt > 1_500L)
         partialAt = now
+        if (typeNow(words)) return
         song(words)
         bare(words)
         settle(words, engine)
+    }
+
+    @Volatile private var typedNow: String? = null
+    /** "type X press enter" is complete the moment "enter" is heard: do not wait for the end of speech. */
+    private fun typeNow(words: String): Boolean {
+        val t = TypeCommand.parse(TarxGate.strip(words) ?: words)?.takeIf { it.submit } ?: return false
+        moveSettle?.cancel(); bareSettle?.cancel()
+        engine.swallow(words)
+        if (t.text == typedNow) return true   // the same sentence, heard again
+        typedNow = t.text
+        live.scope.launch {
+            live.runLocalTool("type_text", buildJsonObject { put("text", t.text); put("submit", "true") })
+        }
+        return true
     }
 
     private var moveSettle: Job? = null
@@ -87,9 +102,21 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
     private fun settle(words: String, target: StreamEngine<InstantStep>) {
         moveSettle?.cancel()
         val said = StreamText.words(words).dropWhile { it in InstantGrammar.SKIP }.joinToString(" ")
-        if (com.tarx.app.executor.ScreenItems.parse(said) == null && GestureWords.parse(said) == null && !said.startsWith("scroll ") &&
-            PhraseBook.canon(said).let { it == null || it.startsWith("search ") || it.startsWith("play ") }) return
-        moveSettle = live.scope.launch(Dispatchers.Default) { kotlinx.coroutines.delay(220L); target.flush() }
+        val moves = !(com.tarx.app.executor.ScreenItems.parse(said) == null && GestureWords.parse(said) == null && !said.startsWith("scroll ") &&
+            PhraseBook.canon(said).let { it == null || it.startsWith("search ") || it.startsWith("play ") })
+        val wait = commandWait(said) ?: if (moves) 0L else return
+        moveSettle = live.scope.launch(Dispatchers.Default) { kotlinx.coroutines.delay(wait); target.flush() }
+    }
+
+    /** No wait: 0 as soon as a command has formed; null = not something to run before the end of speech (calls, messages, alarms). */
+    private fun commandWait(said: String): Long? {
+        val hit = runCatching { InstantControls.find(app, said, app.repo.appsNow(), actions = app.repo.actionsNow()) }.getOrNull() ?: return null
+        if (hit.waitMs != 0L) return null
+        return when (hit) {
+            is InstantControls.Hit.Open -> 0L
+            is InstantControls.Hit.Ctl -> LocalControls.earlyDelayMs(said, hit.control)?.let { 0L }
+            is InstantControls.Hit.Action -> null
+        }
     }
 
     private var bareSettle: Job? = null
@@ -155,6 +182,7 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
 
     /** The recogniser's final text for an utterance, before the engine takes it. */
     fun finalText(words: String) {
+        typedNow = null
         if (songPlayed != null) songNow(words)
         songPlayed = null
     }

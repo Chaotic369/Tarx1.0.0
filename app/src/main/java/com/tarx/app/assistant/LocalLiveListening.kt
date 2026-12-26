@@ -364,7 +364,7 @@ internal fun LocalLive.startListening() {
                             return
                         }
 
-                        if (isPartialFastHit(effective)) {
+                        if (isPartialFastHit(effective) || TypeCommand.parse(effective)?.submit == true) {
                             partialHandled = true
                             val mySeq = ++turnSeq
                             turnJob?.cancel()

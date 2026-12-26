@@ -821,6 +821,13 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
                 scheduleListen(30L); return
             }
         }
+        // "type X press enter": typed on the phone, before any rewording can change the words.
+        TypeCommand.parse(text)?.let { t ->
+            logBrain("rules", "type", text)
+            val (ok, note) = live.runLocalTool("type_text", buildJsonObject { put("text", t.text); put("submit", t.submit.toString()) })
+            if (!ok) say(note.take(120), false)
+            scheduleListen(30L); return
+        }
         // Hinglish, Hindi or jumbled wording: rewritten only when nothing understands the words as they are.
         PhraseBook.canon(text)?.let { plain ->
             val known = matchLocalIntent(normalizeCmd(text)).let { it is LocalIntent.Control || it is LocalIntent.OpenApp || it is LocalIntent.CallContact || it is LocalIntent.RunAction }
