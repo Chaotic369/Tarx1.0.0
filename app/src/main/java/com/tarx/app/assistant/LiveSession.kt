@@ -1471,10 +1471,19 @@ class LiveSession(internal val app: TarxApp) {
                     val bd = s("board").split(",").mapNotNull { it.trim().toDoubleOrNull() }
                     val rect = if (bd.size == 4) intArrayOf((bd[0] * cw).toInt(), (bd[1] * ch).toInt(), (bd[2] * cw).toInt(), (bd[3] * ch).toInt()) else null
                     val mv = s("move").trim().lowercase().replace(" ", "").replace("-", "").takeIf { it.length >= 4 }
-                    val cr = com.tarx.app.executor.ChessTap.play(
-                        drv, mv, s("color").ifBlank { null }, d("thinkMs")?.toLong() ?: 1200L, s("castling").ifBlank { null },
+                    val stopAt = stopSeq; val speechAt = speechSeq
+                    val began = System.currentTimeMillis()
+                    var cr = com.tarx.app.executor.ChessTap.play(
+                        drv, mv, s("color").ifBlank { null }, 150L, s("castling").ifBlank { null },
                         s("placement").ifBlank { null }, rect, if (s("whiteAtBottom").isBlank()) null else b("whiteAtBottom"),
-                        if (b("noWait")) 0L else 12_000L)
+                        if (b("noWait")) 0L else 1_000L)
+                    // Keep answering the opponent here, without a trip to the model between moves. Ends before the 45 s step limit, or when the user speaks.
+                    if (!b("noWait") && s("placement").isBlank()) {
+                        while ((cr.ok || cr.note.startsWith("WAITING")) && !cr.note.contains("CHECKMATE") && !cr.note.contains("stalemate") &&
+                            stopSeq == stopAt && speechSeq == speechAt && active.value && System.currentTimeMillis() - began < 38_000L) {
+                            cr = com.tarx.app.executor.ChessTap.play(drv, null, s("color").ifBlank { null }, 150L, null, null, null, null, 1_000L)
+                        }
+                    }
                     if (!cr.ok && !cr.note.startsWith("WAITING")) throw StepFailure(cr.note)
                     cr.note
                 }

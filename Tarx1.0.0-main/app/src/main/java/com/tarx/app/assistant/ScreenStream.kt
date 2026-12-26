@@ -1,0 +1,326 @@
+package com.tarx.app.assistant
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.PixelFormat
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
+import android.media.ImageReader
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
+import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.IBinder
+import android.os.SystemClock
+import android.util.Base64
+import android.view.WindowManager
+import androidx.core.app.NotificationCompat
+import com.tarx.app.ui.MainActivity
+import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
+import kotlin.math.min
+
+/**
+ * Live screen feed for Gemini.
+ *
+ * MediaProjection -> VirtualDisplay (scaled by the GPU to [SHORT_SIDE] px on the short side) -> ImageReader.
+ * Only the NEWEST frame is ever kept (older ones are dropped, nothing queues). A cheap 36x72 pixel-sample hash says
+ * whether the screen changed: a static screen sends nothing. Changed frames go out at most every [MIN_GAP_MS]
+ * (about 3 per second), with a trailing send so the final state of an animation is never lost.
+ * JPEG quality [QUALITY]. Gemini Live reads video at about 1 frame per second whatever is sent; the point of the
+ * faster feed is that the frame it reads is fresh (well under a second old), not smoother motion.
+ *
+ * These frames are plain screen pictures: Tarx's own overlay is visible in them and they carry no #numbers.
+ * Exact tapping still uses the annotated screenshot (look_screen / screenForCalls), which hides the overlay first.
+ */
+object ScreenStream {
+    const val SHORT_SIDE = 720
+    const val QUALITY = 60
+    const val MIN_GAP_MS = 350L
+
+    @Volatile var active = false
+        private set
+
+    /** Receives a Base64 JPEG for every frame the pump decides to send. Set by LiveSession while a session is ready. */
+    @Volatile var sink: ((String) -> Unit)? = null
+
+    private var proj: MediaProjection? = null
+
+    /** Dev mode watch: send 3 frames a second even when nothing moves. */
+    @Volatile var continuous = false
+        set(v) { field = v; if (v) handler?.post(beat) }
+    private val beat: Runnable = object : Runnable {
+        override fun run() {
+            val h = handler ?: return
+            h.removeCallbacks(this)
+            if (!continuous || !active) return
+            synchronized(frameLock) { if (frame != null) dirty = true }
+            pump()
+            h.postDelayed(this, 333L)
+        }
+    }
+    private var projCb: MediaProjection.Callback? = null
+    private var thread: HandlerThread? = null
+    private var handler: Handler? = null
+    private var reader: ImageReader? = null
+    private var vd: VirtualDisplay? = null
+    private var outW = 0
+    private var outH = 0
+
+    private val frameLock = Any()
+    private var frame: Bitmap? = null
+    private var scratch: ByteBuffer? = null
+    private var frameW = 0
+    private var frameH = 0
+    private var frameAt = 0L
+    private var dirty = false
+    private var lastHash = 0
+    private var haveHash = false
+    private var lastSendAt = 0L
+    private var sendPending = false
+
+    private var statAt = 0L
+    private var statSent = 0
+    private var statStatic = 0
+    private var statBytes = 0L
+
+    /** Called by the service once the user has agreed and the foreground service is running. */
+    fun begin(ctx: Context, mp: MediaProjection) {
+        val t0 = SystemClock.elapsedRealtime()
+        teardown()
+        val th = HandlerThread("TarxStream").also { it.start() }
+        val h = Handler(th.looper)
+        thread = th; handler = h; proj = mp
+        val cb = object : MediaProjection.Callback() {
+            override fun onStop() {
+                Perf.log("stream.stop", detail = "projection ended (the system or you stopped it)")
+                ScreenStreamService.stop(ctx.applicationContext)
+            }
+        }
+        projCb = cb
+        mp.registerCallback(cb, h)   // Android 14 needs the callback before the display exists
+        if (!buildDisplay(ctx)) { stop(); return }
+        active = true
+        if (continuous) h.post(beat)
+        Perf.log("stream.start", SystemClock.elapsedRealtime() - t0, "${outW}x$outH q$QUALITY max ${1000 / MIN_GAP_MS} fps")
+    }
+
+    /** Safe to call any time, more than once. */
+    fun stop() {
+        val was = active
+        teardown()
+        if (was) Perf.log("stream.stop", detail = "stream off")
+    }
+
+    /** Screen rotated: resize the same display (Android 14 allows only one createVirtualDisplay per consent). */
+    fun onRotate(ctx: Context) {
+        val h = handler ?: return
+        if (!active) return
+        h.post {
+            val t0 = SystemClock.elapsedRealtime()
+            try {
+                val (w, hh) = targetSize(ctx)
+                if (w == outW && hh == outH) return@post
+                val old = reader
+                val r = newReader(w, hh)
+                vd?.resize(w, hh, ctx.resources.displayMetrics.densityDpi)
+                vd?.surface = r.surface
+                reader = r; outW = w; outH = hh
+                synchronized(frameLock) { frame = null; haveHash = false; dirty = false }
+                runCatching { old?.close() }
+                Perf.log("stream.rotate", SystemClock.elapsedRealtime() - t0, "${w}x$hh")
+            } catch (e: Throwable) {
+                Perf.log("stream.rotate", detail = e.javaClass.simpleName + ": " + e.message, ok = false)
+            }
+        }
+    }
+
+    /**
+     * The newest screen as a Base64 JPEG, encoded right now (no waiting for a frame slot), or null when the stream
+     * is off or no frame has arrived yet. Used right after an action so Gemini sees the result at once.
+     */
+    fun forceJpeg(): String? {
+        if (!active) return null
+        val t0 = System.nanoTime()
+        val e = encode() ?: return null
+        Perf.logUs("stream.force", (System.nanoTime() - t0) / 1000, "${outW}x$outH ${e.bytes / 1024}KB frame ${SystemClock.elapsedRealtime() - e.at} ms old")
+        return e.b64
+    }
+
+    /** A private copy of the newest frame and when it arrived; no encoding and no rate limit. */
+    fun latest(): Pair<android.graphics.Bitmap, Long>? = synchronized(frameLock) {
+        frame?.takeIf { active }?.let { android.graphics.Bitmap.createBitmap(it, 0, 0, frameW, frameH) to frameAt }
+    }
+
+    // ---------- internals ----------
+
+    private fun teardown() {
+        active = false
+        val p = proj; val cb = projCb
+        proj = null; projCb = null
+        runCatching { vd?.release() }; vd = null
+        runCatching { reader?.setOnImageAvailableListener(null, null); reader?.close() }; reader = null
+        if (p != null) { runCatching { if (cb != null) p.unregisterCallback(cb) }; runCatching { p.stop() } }
+        runCatching { thread?.quitSafely() }; thread = null; handler = null
+        synchronized(frameLock) { frame = null; scratch = null; dirty = false; haveHash = false }
+        sendPending = false
+    }
+
+    private fun targetSize(ctx: Context): Pair<Int, Int> {
+        val wm = ctx.getSystemService(WindowManager::class.java)
+        val (rw, rh) = if (Build.VERSION.SDK_INT >= 30) wm.maximumWindowMetrics.bounds.let { it.width() to it.height() }
+        else android.util.DisplayMetrics().also { @Suppress("DEPRECATION") wm.defaultDisplay.getRealMetrics(it) }.let { it.widthPixels to it.heightPixels }
+        val k = min(1f, SHORT_SIDE.toFloat() / min(rw, rh))
+        fun even(v: Float) = ((v.toInt() / 2) * 2).coerceAtLeast(2)
+        return even(rw * k) to even(rh * k)
+    }
+
+    private fun newReader(w: Int, h: Int): ImageReader =
+        ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 2).also { it.setOnImageAvailableListener({ r -> onImage(r) }, handler) }
+
+    private fun buildDisplay(ctx: Context): Boolean = try {
+        val (w, h) = targetSize(ctx)
+        val r = newReader(w, h)
+        val d = proj!!.createVirtualDisplay("TarxStream", w, h, ctx.resources.displayMetrics.densityDpi,
+            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, r.surface, null, handler)
+        reader = r; vd = d; outW = w; outH = h
+        true
+    } catch (e: Throwable) {
+        Perf.log("stream.build", detail = e.javaClass.simpleName + ": " + e.message, ok = false)
+        false
+    }
+
+    private fun onImage(r: ImageReader) {
+        val img = try { r.acquireLatestImage() } catch (e: Throwable) { null } ?: return
+        val t0 = System.nanoTime()
+        try {
+            val plane = img.planes[0]
+            val buf = plane.buffer
+            val rowStride = plane.rowStride
+            val px = plane.pixelStride
+            val w = img.width
+            val h = img.height
+            val hash = sampleHash(buf, rowStride, px, w, h)
+            if (haveHash && hash == lastHash) { statStatic++; return }   // nothing moved: send nothing
+            lastHash = hash; haveHash = true
+            synchronized(frameLock) {
+                val bw = rowStride / px
+                var bmp = frame
+                if (bmp == null || bmp.width != bw || bmp.height != h) { bmp = Bitmap.createBitmap(bw, h, Bitmap.Config.ARGB_8888); frame = bmp }
+                buf.rewind()
+                if (rowStride == w * px) bmp!!.copyPixelsFromBuffer(buf)
+                else {   // padded rows: the last row is shorter than a full stride, so copy through a full-size scratch buffer
+                    var s = scratch
+                    if (s == null || s.capacity() != bw * h * px) { s = ByteBuffer.allocateDirect(bw * h * px); scratch = s }
+                    s!!.clear(); s.put(buf); s.rewind()
+                    bmp!!.copyPixelsFromBuffer(s)
+                }
+                frameW = w; frameH = h; frameAt = SystemClock.elapsedRealtime(); dirty = true
+            }
+        } catch (e: Throwable) {
+            Perf.log("stream.copy", detail = e.javaClass.simpleName + ": " + e.message, ok = false)
+        } finally {
+            img.close()
+        }
+        Perf.logUs("stream.copy", (System.nanoTime() - t0) / 1000)
+        com.tarx.app.executor.HotFrame.onStreamFrame?.invoke()
+        scheduleSend()
+    }
+
+    /** 36 x 72 sample points over the whole frame; cheap enough to run on every callback. */
+    private fun sampleHash(buf: ByteBuffer, rowStride: Int, px: Int, w: Int, h: Int): Int {
+        var x = -2128831035
+        val cols = 36; val rows = 72
+        for (j in 0 until rows) {
+            val base = ((j * (h - 1)) / (rows - 1)) * rowStride
+            for (i in 0 until cols) x = (x xor buf.getInt(base + ((i * (w - 1)) / (cols - 1)) * px)) * 16777619
+        }
+        return x
+    }
+
+    private fun scheduleSend() {
+        val h = handler ?: return
+        if (sendPending || continuous) return
+        sendPending = true
+        h.postDelayed({ sendPending = false; pump() }, maxOf(0L, lastSendAt + MIN_GAP_MS - SystemClock.elapsedRealtime()))
+    }
+
+    private fun pump() {
+        val sk = sink
+        if (!dirty || sk == null) return
+        val e = encode() ?: return
+        synchronized(frameLock) { dirty = false }
+        val now = SystemClock.elapsedRealtime()
+        lastSendAt = now
+        sk(e.b64)
+        statSent++; statBytes += e.bytes
+        Perf.logUs("stream.encode", e.encUs, "${outW}x$outH ${e.bytes / 1024}KB")
+        Perf.log("stream.age", now - e.at, "screen change to frame sent")
+        if (statAt == 0L) statAt = now
+        if (now - statAt >= 5_000L) {
+            val secs = (now - statAt) / 1000.0
+            Perf.log("stream.rate", detail = String.format("%.1f fps sent, %d static frames skipped, avg %d KB", statSent / secs, statStatic, if (statSent > 0) statBytes / statSent / 1024 else 0))
+            statAt = now; statSent = 0; statStatic = 0; statBytes = 0
+        }
+    }
+
+    private class Enc(val b64: String, val bytes: Int, val encUs: Long, val at: Long)
+
+    private fun encode(): Enc? = synchronized(frameLock) {
+        val b = frame ?: return null
+        val t0 = System.nanoTime()
+        val src = if (b.width == frameW) b else Bitmap.createBitmap(b, 0, 0, frameW, frameH)   // crop row padding
+        val bo = ByteArrayOutputStream(64 * 1024)
+        src.compress(Bitmap.CompressFormat.JPEG, QUALITY, bo)
+        if (src !== b) src.recycle()
+        val bytes = bo.toByteArray()
+        Enc(Base64.encodeToString(bytes, Base64.NO_WRAP), bytes.size, (System.nanoTime() - t0) / 1000, frameAt)
+    }
+}
+
+/** Foreground service of type mediaProjection: Android 14+ requires it to be running before the projection is created. */
+class ScreenStreamService : Service() {
+    override fun onBind(i: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel("stream", "Screen stream", NotificationManager.IMPORTANCE_LOW))
+        val n = NotificationCompat.Builder(this, "stream").setSmallIcon(com.tarx.app.R.drawable.ic_launcher)
+            .setContentTitle("Tarx is sharing your screen with Gemini")
+            .setContentText("Live screen stream is on. Turn it off in Tarx settings.")
+            .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)).build()
+        if (Build.VERSION.SDK_INT >= 29) startForeground(44, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION) else startForeground(44, n)
+        val code = intent?.getIntExtra("code", 0) ?: 0
+        val data: Intent? = if (Build.VERSION.SDK_INT >= 33) intent?.getParcelableExtra("data", Intent::class.java)
+        else @Suppress("DEPRECATION") intent?.getParcelableExtra("data")
+        if (data == null || code == 0) { stopSelf(); return START_NOT_STICKY }
+        try {
+            val mp = getSystemService(MediaProjectionManager::class.java).getMediaProjection(code, data)
+            if (mp == null) { stopSelf(); return START_NOT_STICKY }
+            ScreenStream.begin(applicationContext, mp)
+            if (!ScreenStream.active) stopSelf()
+        } catch (e: Throwable) {
+            Perf.log("stream.start", detail = e.javaClass.simpleName + ": " + e.message, ok = false)
+            stopSelf()
+        }
+        return START_NOT_STICKY
+    }
+
+    override fun onConfigurationChanged(c: Configuration) { super.onConfigurationChanged(c); ScreenStream.onRotate(applicationContext) }
+    override fun onDestroy() { ScreenStream.stop(); super.onDestroy() }
+
+    companion object {
+        fun start(c: Context, code: Int, data: Intent) {
+            c.startForegroundService(Intent(c, ScreenStreamService::class.java).putExtra("code", code).putExtra("data", data))
+        }
+        fun stop(c: Context) { c.stopService(Intent(c, ScreenStreamService::class.java)) }
+    }
+}

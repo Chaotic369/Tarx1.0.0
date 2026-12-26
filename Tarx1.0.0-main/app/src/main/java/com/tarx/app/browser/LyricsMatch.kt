@@ -1,0 +1,59 @@
+package com.tarx.app.browser
+
+/** Decides whether a lyrics entry is really the song that is playing. Plain Kotlin, no Android. */
+object LyricsMatch {
+    class Candidate(val track: String, val artist: String, val seconds: Long)
+
+    private val BRACKETS = Regex("\\([^)]*\\)|\\[[^\\]]*\\]|\\{[^}]*\\}")
+    private val NOISE = Regex("(?i)\\b(official|music video|lyric(al)? video|full (audio|video|song)|video song|audio|video|lyrical|lyrics|4k|8k|hd|hq|visuali[sz]er|vevo)\\b|- topic$")
+    private val FEAT = Regex("(?i)\\b(feat|ft|featuring)\\b\\.?.*$")
+    private val SPLIT = Regex("\\s[-\u2013\u2014]\\s|\\||:\\s|\\s//\\s")
+    private val VERSIONS = setOf("reprise", "remix", "unplugged", "acoustic", "live", "lofi", "slowed", "reverb", "female", "male", "sad", "mashup", "instrumental", "karaoke", "cover")
+    private val GENERIC = setOf("the", "and", "music", "official", "records", "series", "topic", "vevo", "youtube", "films", "company", "india", "entertainment")
+    private val LABEL = Regex("(?i)music|records|series|official|youtube|vevo|films|entertainment")
+
+    private fun tidy(s: String) = s.replace(BRACKETS, " ").replace(NOISE, " ").replace(FEAT, " ")
+        .replace(Regex("[\"\u201c\u201d]"), " ").replace(Regex("\\s+"), " ").trim().trim('-', '|', ',', ':').trim()
+
+    private fun key(s: String) = s.lowercase().replace(Regex("[^\\p{L}\\p{M}\\p{N}]+"), "")
+    private fun words(s: String) = s.lowercase().split(Regex("[^\\p{L}\\p{M}\\p{N}]+")).filter { it.length > 1 }.toSet()
+    private fun versions(s: String) = words(s.replace(Regex("(?i)lo-fi"), "lofi")).intersect(VERSIONS)
+
+    /** The title as shown on screen: without "(Official Video)" and whatever follows a bar. */
+    fun display(raw: String) = tidy(raw.substringBefore('|')).ifEmpty { raw.trim() }
+
+    /** Names the song could go by inside a video title, most likely first. */
+    fun names(title: String): List<String> = (title.split(SPLIT).map { tidy(it) } + tidy(title))
+        .filter { key(it).length > 1 }.distinctBy { key(it) }
+
+    /** Higher is better; null means it cannot be trusted to be this song. [seconds] is 0 when unknown. */
+    fun score(title: String, artist: String, seconds: Long, found: Candidate): Double? {
+        val track = key(tidy(found.track))
+        if (track.isEmpty() || names(title).none { key(it) == track }) return null
+        if (versions(title) != versions(found.track)) return null
+        val gap = if (seconds <= 0L || found.seconds <= 0L) null else kotlin.math.abs(found.seconds - seconds)
+        val ours = words("$title $artist") - GENERIC - words(found.track)
+        val hits = (words(found.artist) - GENERIC).count { it in ours }
+        if (hits > 0) return if (gap != null && gap > 45) null else hits * 100.0 - (gap ?: 30L)
+        // No artist in common: only trusted when nothing names an artist at all and the length is the same.
+        val noArtist = (artist.isBlank() || LABEL.containsMatchIn(artist)) && title.split(SPLIT).size == 1
+        return if (noArtist && gap != null && gap <= 2) 10.0 - gap else null
+    }
+
+    /** Second pass when no artist agrees: same song name and nearly the same length. */
+    fun loose(title: String, seconds: Long, found: Candidate): Double? {
+        val track = key(tidy(found.track))
+        if (track.isEmpty() || names(title).none { key(it) == track } || versions(title) != versions(found.track)) return null
+        if (seconds <= 0L || found.seconds <= 0L) return null
+        val gap = kotlin.math.abs(found.seconds - seconds)
+        return if (gap <= 8) 10.0 - gap else null
+    }
+
+    fun sameName(title: String, track: String) = key(tidy(track)).let { t -> t.isNotEmpty() && names(title).any { key(it) == t } }
+
+    /** True for lyrics written in English (Latin) letters. */
+    fun latin(text: String): Boolean {
+        val letters = text.count { it.isLetter() }
+        return letters > 20 && text.count { it.isLetter() && it < '\u0250' } >= letters * 0.95
+    }
+}

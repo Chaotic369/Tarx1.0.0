@@ -149,11 +149,14 @@ object ChessTap {
         val prev = lastAfter
         if (uci == null && prev != null && board.key() == prev && waitOpponentMs > 0) {
             val end = System.currentTimeMillis() + waitOpponentMs
+            var seen: String? = null   // a changed board must read the same twice, so a half-made move is not acted on
             while (System.currentTimeMillis() < end) {
-                driver.pause(250)
+                driver.pause(40)
                 root = driver.root()
                 val nb = read(root) ?: continue
-                if (nb.key() != prev) { board = nb; break }
+                val k = nb.key()
+                if (k != prev && k == seen) { board = nb; break }
+                seen = k
             }
             if (board.key() == prev) return Result(false, "WAITING: the opponent has not moved yet. Nothing was tapped. Say nothing about it; call chess_play again in a moment.")
         }
@@ -168,7 +171,7 @@ object ChessTap {
             eng.legalMoves().firstOrNull { ChessEngine.from(it) == f && ChessEngine.to(it) == t && (ChessEngine.promo(it) == pr || (pr == 0 && ChessEngine.promo(it) == ChessEngine.Q)) }
                 ?: return Result(false, "FAILED: $uci is not a legal move in this position. Nothing was tapped.")
         } else {
-            val m = eng.bestMove(thinkMs.coerceIn(150, 4000), 7)
+            val m = eng.bestMove(thinkMs.coerceIn(100, 150), 7)
             if (m == -1) return Result(false, "GAME OVER: ${eng.status()}. Nothing to play.")
             m
         }
@@ -178,7 +181,7 @@ object ChessTap {
 
         // Both squares, centre to centre, straight after each other.
         if (!driver.tapAt(board.x(from), board.y(from))) return Result(false, "FAILED: the tap on ${ChessEngine.name(from)} was refused by the phone.")
-        driver.pause(70)
+        driver.pause(30)
         if (!driver.tapAt(board.x(to), board.y(to))) return Result(false, "FAILED: the tap on ${ChessEngine.name(to)} was refused by the phone. The piece may be selected: tap it again to deselect.")
 
         val label = ChessEngine.uci(move)
@@ -200,7 +203,7 @@ object ChessTap {
         var after: Board? = null
         var done = false
         while (System.currentTimeMillis() < end) {
-            driver.pause(140)
+            driver.pause(40)
             val nb = read(driver.root()) ?: continue
             after = nb
             if (nb.pieces[to] == wantPiece && nb.pieces[from] == 0) { done = true; break }
