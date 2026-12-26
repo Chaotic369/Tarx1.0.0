@@ -102,7 +102,7 @@ object FloatingBrowser {
         return build(c, type, atPill)
     }
 
-    private fun ui() = CardUi(kit!!, { link -> open(link) }, { hide() })
+    private fun ui() = CardUi(kit!!, { link -> open(link) }, { hide() }, { seconds -> hold(seconds) })
 
     private fun open(link: String) {
         val c = root?.context?.applicationContext ?: return
@@ -240,6 +240,7 @@ object FloatingBrowser {
             runCatching { TarxApp.get(r.context).overlay.restorePill() }
         }
         root = null
+        CardCommands.clear()
         r.removeCallbacks(dismiss); r.removeCallbacks(watch); lastBusy = 0L
         val w = web; val manager = wm
         web = null; agent = null; slot = null; kit = null; music = false

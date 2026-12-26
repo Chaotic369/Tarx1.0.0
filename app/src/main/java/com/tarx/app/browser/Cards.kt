@@ -24,7 +24,7 @@ object Cards {
     private fun plain(s: String) = Html.fromHtml(s.replace("<![CDATA[", "").replace("]]>", ""), Html.FROM_HTML_MODE_LEGACY).toString().replace(Regex("\\s+"), " ").trim()
     private fun row(top: String, body: String, url: String = "") = JSONObject().put("top", top).put("body", body).put("url", url)
     private fun card(kind: String, title: String, rows: List<JSONObject> = emptyList()) = JSONObject().put("kind", kind).put("title", title).put("rows", JSONArray(rows))
-    private fun strip(q: String, words: String) = q.replace(Regex("(?i)\\b($words|kya|hai|ka|ki|ke|of|the|show|dikhao|batao|me|about)\\b|[?!]"), " ").replace(Regex("\\s+"), " ").trim()
+    private fun strip(q: String, words: String) = q.replace(Regex("(?i)\\b($words|graph|chart|map|timeline|history|kya|hai|ka|ki|ke|of|the|show|dikhao|batao|me|about)\\b|[?!]"), " ").replace(Regex("\\s+"), " ").trim()
     private fun has(q: String, words: String) = Regex("(?i)\\b($words)\\b").containsMatchIn(q)
 
     private val NEAR = "near me|nearby|nearest|ke paas|paas mein"
@@ -61,7 +61,7 @@ object Cards {
         val all = (listOf(runCatching { picture(name) }.getOrDefault("")) + WebResearch.pictures(name, 30)).filter { it.isNotBlank() }.distinct()
         val shown = shownPics.getOrPut(name.lowercase()) { HashSet() }
         if (all.all { it in shown }) shown.clear()   // every picture has been seen: start over
-        val found = all.filter { it !in shown }.take(3)
+        val found = all.filter { it !in shown }.take(8)
         shown += found
         return if (found.isEmpty()) null else card("images", name).put("images", JSONArray(found))
     }
@@ -89,7 +89,16 @@ object Cards {
         val amount = m.groupValues[1].toDoubleOrNull() ?: 1.0
         val d = JSONObject(get("https://open.er-api.com/v6/latest/$from"))
         val value = amount * d.getJSONObject("rates").getDouble(to)
+        // a year of daily European Central Bank rates for the graph; not every currency is there, then no graph is drawn
+        val history = JSONArray()
+        runCatching {
+            val since = java.util.Calendar.getInstance().apply { add(java.util.Calendar.DAY_OF_YEAR, -365) }
+            val start = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(since.time)
+            val days = JSONObject(get("https://api.frankfurter.dev/v1/$start..?base=$from&symbols=$to")).getJSONObject("rates")
+            days.keys().asSequence().toList().sorted().forEach { history.put(JSONObject().put("d", it).put("v", days.getJSONObject(it).getDouble(to))) }
+        }
         return card("currency", "$amount $from").put("big", String.format("%,.2f %s", value, to))
+            .put("from", from).put("to", to).put("amount", amount).put("rate", d.getJSONObject("rates").getDouble(to)).put("history", history)
             .put("note", "Rates By Exchange Rate API \u2022 " + d.optString("time_last_update_utc").take(16))
     }
 
@@ -99,7 +108,11 @@ object Cards {
 
     private fun news(topic: String): JSONObject? {
         val base = "https://news.google.com/rss" + (if (topic.isEmpty()) "?" else "/search?q=" + enc(topic) + "&")
-        val rows = rss(base + "hl=en-IN&gl=IN&ceid=IN:en").take(4).map { t -> row(t("source") + " \u2022 " + t("pubDate").take(22), t("title"), t("link")) }
+        val stamp = java.text.SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss zzz", java.util.Locale.US)
+        val rows = rss(base + "hl=en-IN&gl=IN&ceid=IN:en").take(10).map { t ->
+            row(t("source") + " \u2022 " + t("pubDate").take(22), t("title").removeSuffix(" - " + t("source")), t("link"))
+                .put("source", t("source")).put("time", runCatching { stamp.parse(t("pubDate"))!!.time }.getOrDefault(0L))
+        }.sortedByDescending { it.getLong("time") }
         return if (rows.isEmpty()) null else card("news", if (topic.isEmpty()) "Top headlines" else "$topic news", rows)
     }
 
@@ -135,10 +148,12 @@ object Cards {
             val full = o.getString("display_name")
             val title = o.optString("name").ifBlank { full.substringBefore(",") }
             row(title, full.substringAfter(", "), maps(o.getString("lat") + "," + o.getString("lon")))
+                .put("lat", o.getString("lat").toDouble()).put("lon", o.getString("lon").toDouble())
                 .put("far", if (metres < 0f) "" else if (metres < 1000f) "${metres.toInt()} m" else String.format("%.1f km", metres / 1000f))
         }.ifEmpty { listOf(row("Open in Maps", if (near) "$asked near you" else asked, maps(asked))) }
         val image = if (near) "" else runCatching { picture(asked) }.getOrDefault("")
         return card("place", if (near) "$asked near you" else asked, rows).put("image", image).put("note", "\u00a9 OpenStreetMap")
+            .apply { if (near && at != null) put("me", JSONObject().put("lat", at.latitude).put("lon", at.longitude)) }
     }
 
     /** The lead picture of the article with exactly this name; nothing when the name differs, so it is never a wrong one. */
@@ -148,10 +163,10 @@ object Cards {
         return if (key(p.getString("title")) == key(name)) p.optJSONObject("thumbnail")?.optString("source").orEmpty() else ""
     }
 
-    private fun wiki(name: String): JSONObject? {
+    private fun wiki(name: String, sentences: Int = 3): JSONObject? {
         if (name.isEmpty()) return null
         val pages = JSONObject(get("https://en.wikipedia.org/w/api.php?action=query&format=json&generator=search&gsrlimit=4&gsrsearch=" + enc(name) +
-            "&prop=extracts%7Cpageimages&exintro=1&explaintext=1&exsentences=3&piprop=thumbnail&pithumbsize=600")).getJSONObject("query").getJSONObject("pages")
+            "&prop=extracts%7Cpageimages&exintro=1&explaintext=1&exsentences=$sentences&piprop=thumbnail&pithumbsize=600")).getJSONObject("query").getJSONObject("pages")
         return pages.keys().asSequence().map { pages.getJSONObject(it) }.sortedBy { it.optInt("index") }
             .firstOrNull { !it.optString("extract").contains(Regex("(?i)(may|most often|commonly|usually) refers? to")) }
     }
@@ -166,7 +181,8 @@ object Cards {
     private fun compare(q: String): JSONObject? {
         val sides = q.split(Regex("(?i)\\b(vs\\.?|versus)\\b")).map { strip(it, "compare") }.filter { it.isNotEmpty() }
         if (sides.size != 2) return null
-        val rows = sides.map { val p = wiki(it) ?: return null; row(p.getString("title"), p.getString("extract")).put("image", p.optJSONObject("thumbnail")?.optString("source").orEmpty()) }
+        val rows = sides.map { val p = wiki(it, 8) ?: return null; row(p.getString("title"), p.getString("extract"),
+            "https://en.wikipedia.org/wiki/" + enc(p.getString("title").replace(' ', '_'))).put("image", p.optJSONObject("thumbnail")?.optString("source").orEmpty()) }
         return card("compare", "${sides[0]} vs ${sides[1]}", rows)
     }
 
@@ -197,9 +213,13 @@ object Cards {
 
     private fun video(name: String): JSONObject? {
         if (name.isEmpty()) return null
-        val m = Regex("\"videoId\":\"([\\w-]{11})\".{0,1500}?\"title\":\\{\"runs\":\\[\\{\"text\":\"(.*?)\"\\}").find(get("https://www.youtube.com/results?search_query=" + enc(name))) ?: return null
-        val id = m.groupValues[1]
-        return card("video", m.groupValues[2].replace("\\u0026", "&").replace("\\\"", "\""))
-            .put("image", "https://i.ytimg.com/vi/$id/hqdefault.jpg").put("play", "https://www.youtube.com/watch?v=$id")
+        val found = Regex("\"videoId\":\"([\\w-]{11})\".{0,1500}?\"title\":\\{\"runs\":\\[\\{\"text\":\"(.*?)\"\\}")
+            .findAll(get("https://www.youtube.com/results?search_query=" + enc(name))).distinctBy { it.groupValues[1] }.take(5)
+            .map { it.groupValues[1] to it.groupValues[2].replace("\\u0026", "&").replace("\\\"", "\"") }.toList()
+        val (id, title) = found.firstOrNull() ?: return null
+        fun thumb(v: String) = "https://i.ytimg.com/vi/$v/hqdefault.jpg"
+        fun watch(v: String) = "https://www.youtube.com/watch?v=$v"
+        val more = found.drop(1).map { (v, t) -> row(t, "", watch(v)).put("image", thumb(v)) }
+        return card("video", title).put("image", thumb(id)).put("play", watch(id)).put("more", JSONArray(more))
     }
 }

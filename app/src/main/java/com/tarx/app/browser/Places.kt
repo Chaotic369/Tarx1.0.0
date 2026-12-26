@@ -11,7 +11,7 @@ import org.json.JSONObject
 object Places {
     private val ASK = Regex("(?i)\\b(picnic|waterfalls?|jharna|tourist|sightseeing|ghoo?mne|view ?points?|places? to visit|spots?|parks?|temples?|mandir|dams?)\\b")
     private val AREA = Regex("(?i)\\b(near|nearby|around|aas ?paas|aspas|paas|pass)\\b|\\bin\\s+\\p{L}")
-    private val NOISE = Regex("(?i)\\b(picnic|spots?|places?|tourist|sightseeing|ghoo?mne|view ?points?|waterfalls?|jharna|parks?|temples?|mandir|dams?|near|nearby|around|in|me|mein|k|ke|ki|aas|paas|aspas|pass|best|good|top|show|find|search|dikhao|dhoo?ndho?|batao|to|visit|wale|jagah|the|of|some|please|kahan|hai)\\b")
+    private val NOISE = Regex("(?i)\\b(picnic|spots?|places?|tourist|sightseeing|ghoo?mne|view ?points?|waterfalls?|jharna|parks?|temples?|mandir|dams?|map|graph|chart|near|nearby|around|in|me|mein|k|ke|ki|aas|paas|aspas|pass|best|good|top|show|find|search|dikhao|dhoo?ndho?|batao|to|visit|wale|jagah|the|of|some|please|kahan|hai)\\b")
     private val http = OkHttpClient.Builder().callTimeout(25, java.util.concurrent.TimeUnit.SECONDS).build()
 
     /** The last search, so "more spots" and "compare 1 and 3" work. */
@@ -69,6 +69,7 @@ object Places {
         }
         val data = JSONObject().put("query", q).put("area", area.ifEmpty { "you" }).put("radius", radius).put("shown", 5).put("mode", "list")
             .put("from", if (me != null) "from you" else "from $area").put("spots", JSONArray(spots))
+            .put("lat", from.first).put("lon", from.second)
         photos(data, 0, 5)
         last = data
         return data

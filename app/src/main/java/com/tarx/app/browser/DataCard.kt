@@ -45,19 +45,20 @@ class DataCard(private val a: Activity, private val onFull: (String) -> Unit, pr
     }
     private fun pause() { view.removeCallbacks(tick) }
     private fun arm(ms: Long = 7_000L) {
-        view.removeCallbacks(tick); until = android.os.SystemClock.uptimeMillis() + ms
+        view.removeCallbacks(tick); until = maxOf(until, android.os.SystemClock.uptimeMillis() + ms)
         if (view.visibility == View.VISIBLE) view.postDelayed(tick, 300L)
     }
 
     private fun put(idle: Long) {
         if (heading.isEmpty()) return
         val k = Kit(a)
-        val ui = CardUi(k, onFull, onClose)
+        val ui = CardUi(k, onFull, onClose) { seconds -> arm(maxOf(7_000L, seconds * 1000L)) }
         val dm = a.resources.displayMetrics
         val overlay = com.tarx.app.TarxApp.get(a).overlay.surfaceBounds()
         val at = IntArray(2); (view.parent as? View)?.getLocationOnScreen(at)
         val top = overlay?.let { it.bottom - at[1] + k.dp(6) }?.takeIf { it < dm.heightPixels / 2 } ?: k.dp(72)
         val limit = (dm.heightPixels - top - k.dp(180)).coerceIn(k.dp(120), maxOf(k.dp(120), (dm.heightPixels * 0.45f).toInt()))
+        until = 0L   // a new card starts its own time; what it asks to keep is added while it is built
         val card = data?.let { ui.build(heading, it, limit) } ?: ui.loading(heading, "")
         view.removeAllViews()
         view.addView(card, FrameLayout.LayoutParams(minOf(k.dp(340), dm.widthPixels - k.dp(24)), -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = top })
@@ -74,5 +75,5 @@ class DataCard(private val a: Activity, private val onFull: (String) -> Unit, pr
     /** Brings the card back after the full page is minimised. */
     fun restore() = put(7_000L)
 
-    fun hide() { view.removeCallbacks(tick); view.visibility = View.GONE }
+    fun hide() { view.removeCallbacks(tick); view.visibility = View.GONE; CardCommands.clear() }
 }

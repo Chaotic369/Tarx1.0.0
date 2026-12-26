@@ -99,6 +99,17 @@ object TrainCard {
             if (card.getString("kind") == "trains") {
                 val list = card.getJSONArray("data")
                 k.put(root, k.text(card.getString("title"), 13f, k.ink, true, 2))
+                fun took(t: JSONObject): Int? {
+                    fun mins(o: JSONObject, key: String) = clock(o, key).split(":").takeIf { it.size == 2 }
+                        ?.let { (h, m) -> (h.toIntOrNull() ?: return@let null) * 60 + (m.toIntOrNull() ?: return@let null) }
+                    val a = mins(t.getJSONObject("from"), "departure") ?: return null
+                    val b = mins(t.getJSONObject("to"), "arrival") ?: return null
+                    return ((b - a) % 1440 + 1440) % 1440
+                }
+                // clock times only: a journey longer than a day cannot be told apart, so this is a guide
+                val times = (0 until list.length()).mapNotNull { took(list.getJSONObject(it)) }
+                val longest = times.maxOrNull()?.coerceAtLeast(1) ?: 1
+                val fastest = times.minOrNull()
                 for (i in 0 until list.length()) {
                     val t = list.getJSONObject(i)
                     val train = t.getJSONObject("train")
@@ -106,6 +117,10 @@ object TrainCard {
                     k.put(root, k.column().apply {
                         k.put(this, k.text(train.optString("number") + "  " + train.optString("name"), 10.5f, k.mute, lines = 1))
                         k.put(this, k.text(clock(t.getJSONObject("from"), "departure") + "  \u2192  " + clock(t.getJSONObject("to"), "arrival"), 14f, k.ink, true), 3)
+                        took(t)?.let { m ->
+                            k.put(this, k.text("%dh %02dm".format(m / 60, m % 60) + if (m == fastest) "  \u00b7 fastest" else "", 10f, if (m == fastest) k.accent else k.mute), 3)
+                            k.put(this, k.meter(m.toDouble() / longest, if (m == fastest) k.accent else k.mute), 4)
+                        }
                         setOnClickListener {
                             val pick = train.optString("number")
                             Thread {
@@ -125,6 +140,11 @@ object TrainCard {
                 k.put(root, k.text(card.getString("title"), 11f, k.mute, lines = 1))
                 k.put(root, k.text(if (late > 0) "$late min late" else "On time", 20f, if (late > 0) 0xFFEF6A6A.toInt() else 0xFF3FBF7F.toInt(), true), 4)
                 here?.optString("stationName")?.takeIf { it.isNotBlank() }?.let { k.put(root, k.text("At $it", 11f), 4) }
+                if (halts.isNotEmpty() && at >= 0) {
+                    val passed = halts.count { it.optInt("sequence") <= at }
+                    k.put(root, k.meter(passed.toDouble() / halts.size), 8)
+                    k.put(root, k.text("$passed of ${halts.size} halts reached", 9.5f, k.mute), 4)
+                }
                 halts.forEach { s ->
                     val seq = s.optInt("sequence")
                     k.divider(root)

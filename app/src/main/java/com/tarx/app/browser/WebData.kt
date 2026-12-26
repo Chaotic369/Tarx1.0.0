@@ -61,6 +61,11 @@ object WebData {
         withContext(Dispatchers.Main) {
             val q = input.trim()
             val heading = q.ifEmpty { "Current page" }
+            // "show the graph", "next step", "swap": for the card already on screen, not a new search
+            CardCommands.run(q)?.let { reply ->
+                spokenText = reply.take(280)
+                return@withContext Out(true, "DONE on the card that is open. Say briefly: $reply")
+            }
             // Lyrics are never fetched or shown from here: only the person's tap on the music card does that.
             if (LYRICS.containsMatchIn(q)) {
                 val playing = NowPlaying.read(ctx) != null

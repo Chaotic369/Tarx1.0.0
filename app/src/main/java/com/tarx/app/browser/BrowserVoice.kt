@@ -164,6 +164,7 @@ object BrowserVoice {
                 FloatingBrowser.hold(if (it.groupValues[2].startsWith("m", true)) n * 60 else n)
                 return true
             }
+        CardCommands.run(phrase)?.let { say(it.take(400)); return true }
         if (app?.let { openResult(it, phrase) } == true) { say("Done"); return true }
         val s = space?.takeIf { it.isOnScreen() } ?: return false
         var t = phrase.trim().trimEnd('.', '!', '?')

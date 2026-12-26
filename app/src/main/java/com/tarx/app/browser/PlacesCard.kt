@@ -44,7 +44,50 @@ internal object PlacesCard {
             runCatching { c.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
         }
 
+        CardCommands.bind(body) { said ->
+            val mode = when {
+                CardCommands.asks(said, "map|radar") -> "map"
+                CardCommands.asks(said, "graph|chart|distance graph") -> "graph"
+                CardCommands.asks(said, "list|places") -> "list"
+                else -> null
+            }
+            if (mode == null) null else { data.put("mode", mode); draw(); FloatingBrowser.hold(120); "Showing the $mode." }
+        }
+        val views = k.chipRow(listOf("list" to "List", "map" to "Map", "graph" to "Graph").map { (m, name) ->
+            chip(name, data.optString("mode") == m) { data.put("mode", m); draw() }
+        })
+        val visible = (0 until minOf(data.getInt("shown"), spots.length())).map { spots.getJSONObject(it) }
         when (data.optString("mode")) {
+            "map" -> {
+                k.put(body, views)
+                val read = k.column()
+                k.put(body, Radar(k, data.getDouble("lat") to data.getDouble("lon"), visible.map { it.getDouble("lat") to it.getDouble("lon") }) { i ->
+                    val p = visible[i]
+                    read.removeAllViews()
+                    k.put(read, k.text("${i + 1}. " + p.getString("name"), 12f, bold = true, lines = 2))
+                    k.put(read, k.text(label(p), 10f, k.mute), 3)
+                    k.put(read, chips(chip("Directions") { directions(p) }), 6)
+                    FloatingBrowser.hold(120)
+                }, 8, k.dp(210))
+                k.put(body, read, 8)
+                k.put(body, k.text("Straight-line direction from the centre. Tap a number.", 9.5f, k.mute))
+            }
+            "graph" -> {
+                k.put(body, views)
+                val names = visible.indices.map { "${it + 1}" }
+                val km = k.text("Distance in km", 10.5f, k.mute, lines = 2)
+                k.put(body, km, 10)
+                k.put(body, Plot(k, visible.map { dist(it) }, names, true, { "%.1f km".format(it) }, 0.0) { i ->
+                    km.text = visible[i].getString("name") + "  \u2022  " + label(visible[i])
+                }, 6, k.dp(96))
+                if (visible.all { it.has("min") }) {
+                    val time = k.text("Drive time in minutes", 10.5f, k.mute, lines = 2)
+                    k.put(body, time, 12)
+                    k.put(body, Plot(k, visible.map { it.getDouble("min") }, names, true, { "${it.toInt()} min" }, 0.0) { i ->
+                        time.text = visible[i].getString("name") + "  \u2022  " + visible[i].getInt("min") + " min"
+                    }, 6, k.dp(96))
+                }
+            }
             "photos" -> {
                 val p = spots.getJSONObject(pick.firstOrNull() ?: 0)
                 k.put(body, chips(chip("Back") { data.put("mode", "list"); draw() }, chip("Directions") { directions(p) }))
@@ -78,6 +121,7 @@ internal object PlacesCard {
             }
             else -> {
                 val shown = minOf(data.getInt("shown"), spots.length())
+                k.put(body, views)
                 k.put(body, k.text("$shown of ${spots.length()} \u2022 within ${data.getInt("radius") / 1000} km \u2022 ${data.getString("from")}", 10f, k.mute))
                 for (i in 0 until shown) {
                     val p = spots.getJSONObject(i)
