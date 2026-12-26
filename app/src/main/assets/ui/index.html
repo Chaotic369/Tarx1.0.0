@@ -1268,6 +1268,66 @@ function sec(title,icon,inner,val){
   const o=q?true:S.sec.has(title);
   return SEC[title]='<div class="card acc '+(o?'open':'')+'" data-k="'+icon+'"><button class="acch" data-a="sec" data-s="'+esc(title)+'"><span class="acci">'+ic(icon)+'</span><b>'+nm+'</b>'+(val?'<span class="accv">'+val+'</span>':'')+'<span class="accc">'+ic('chev')+'</span></button><div class="accw"><div class="accb">'+inner+'</div></div></div>';
 }
+/* ---------- sound triggers ---------- */
+let SND=null,sndName='clap',sndWord='',sndT=0;
+const SND_ACTS=[['','Nothing'],['torch','Torch on / off'],['torchon','Torch on'],['torchoff','Torch off'],['play','Play'],['pause','Pause'],['playpause','Play / pause'],['next','Next track'],['prev','Previous track'],['volup','Volume up'],['voldown','Volume down'],['mute','Mute / unmute'],['back','Back'],['home','Home'],['recents','Recent apps'],['notifications','Notifications'],['screenshot','Screenshot'],['lock','Lock screen'],['scrollup','Scroll up'],['scrolldown','Scroll down'],['live','Start Live mode'],['tap:','Tap a button by name']];
+function sndSelect(s,slot){
+  const v=s[slot]||'',tap=v.startsWith('tap:');
+  const all=SND_ACTS.concat(((SND&&SND.controls)||[]).map(c=>['say:'+c,'My control: '+c]),(S.actions||[]).map(a=>['action:'+a.name,'Saved: '+a.name]),(S.apps||[]).map(a=>['app:'+a.packageName,'Open '+a.label]));
+  const at='data-n="'+esc(s.name)+'" data-slot="'+slot+'"';
+  return '<div class="row"><span class="mut">'+(slot==='single'?'Once':slot==='double'?'Twice':'Does')+'</span><select class="f sp" data-snd="map" '+at+'>'+all.map(o=>'<option value="'+esc(o[0])+'"'+((tap?'tap:':v)===o[0]?' selected':'')+'>'+esc(o[1])+'</option>').join('')+'</select></div>'
+    +(tap?'<input class="f" data-snd="tap" '+at+' placeholder="Button name, e.g. send" value="'+esc(v.slice(4))+'">':'');
+}
+function soundCard(){
+  const d=SND;if(!d)return '';
+  let h='<div class="card" style="gap:8px"><div class="row"><div class="sp"><h3>Sound triggers</h3><div class="mut">Clap, tongue click or any short sharp sound. Runs on this phone.</div></div><button class="sw'+(d.on?' on':'')+'" role="switch" aria-checked="'+!!d.on+'" data-a="sndOn"></button></div>';
+  if(d.on||d.teaching){
+    h+='<div class="mut">'+(d.running?'Listening':'Paused (Tarx is using the mic, or permission is missing)')+(d.last?' · '+esc(d.last):'')+'</div>';
+    h+=(d.sounds||[]).map(s=>'<div class="row"><b class="sp">'+esc(s.name)+'</b><button class="chip" data-a="sndTeach" data-n="'+esc(s.name)+'">Re-record</button><button class="chip" data-a="sndDel" data-n="'+esc(s.name)+'">Delete</button></div>'+sndSelect(s,'single')+sndSelect(s,'double')).join('');
+    if(d.teaching)h+='<div class="row"><span class="sp">Make the “'+esc(d.teaching)+'” sound: '+d.count+' of '+d.need+'</span><button class="chip" data-a="sndCancel">Cancel</button></div>';
+    else h+='<span class="albl">Add a sound</span><div class="chips">'+['clap','tongue click','finger snap','whistle'].map(n=>'<button class="chip'+(sndName===n?' p':'')+'" data-a="sndPick" data-n="'+n+'">'+n+'</button>').join('')+'</div><div class="row"><input class="f sp" data-snd="name" value="'+esc(sndName)+'" aria-label="Sound name"><button class="chip p" data-a="sndTeach">Record 5</button></div>';
+    if(d.note)h+='<div class="mut">'+esc(d.note)+'</div>';
+    const sl=(k,t)=>'<div class="row"><span class="mut">'+t+'</span><input class="sp" type="range" min="0" max="1" step="0.05" value="'+d[k]+'" data-snd="'+k+'" aria-label="'+t+'"></div>';
+    h+=sl('sensitivity','Hear quieter sounds')+sl('loose','Match loosely')
+      +'<div class="row"><span class="sp">Ignore while media plays</span><button class="sw'+(d.ignoreMedia?' on':'')+'" role="switch" aria-checked="'+!!d.ignoreMedia+'" data-a="sndMedia"></button></div>'
+      +'<div class="mut">A “Twice” action makes that sound’s single action wait 0.45 s. Leave it on Nothing for the fastest response.</div>'
+  }
+  return h+'</div>'+wordCard(d.words||{})+tfCard(d.tf||{});
+}
+function sndRow(t,sub,op,on){return '<div class="row"><div class="sp"><div>'+t+'</div><div class="mut">'+sub+'</div></div><button class="sw'+(on?' on':'')+'" role="switch" aria-checked="'+!!on+'" data-a="sndFlag" data-op="'+op+'" data-v="'+(!on)+'"></button></div>'}
+function tfCard(t){
+  let h='<div class="card" style="gap:8px">'+sndRow('<h3>Ten-word triggers</h3>','TensorFlow Lite: yes, no, up, down, left, right, on, off, stop, go.','tfOn',t.on);
+  if(t.on){
+    h+=(t.words||[]).map(x=>'<b>'+esc(x.phrase)+'</b>'+sndSelect({name:x.phrase,tf:x.action},'tf')).join('')
+      +sndRow('Only when said alone','Fewer false triggers, about 0.2 s slower.','tfAlone',t.alone)
+      +'<div class="row"><span class="mut">Sensitivity</span><input class="sp" type="range" min="0" max="1" step="0.05" value="'+t.sensitivity+'" data-snd="tfSens" aria-label="Ten-word sensitivity"></div>';
+    if(t.note)h+='<div class="mut">'+esc(t.note)+'</div>';
+    if(t.last)h+='<div class="mut">'+esc(t.last)+'</div>';
+  }
+  return h+'</div>';
+}
+function wordCard(w){
+  let h='<div class="card" style="gap:8px"><div class="row"><div class="sp"><h3>Word triggers</h3><div class="mut">sherpa-onnx, English, on this phone.</div></div><button class="sw'+(w.on?' on':'')+'" role="switch" aria-checked="'+!!w.on+'" data-a="sndWords"></button></div>';
+  if(w.on){
+    h+=sndRow('Basic controls','play music, next song, torch on, go home…','wordBasic',w.basic)+sndRow('My control words','From your Instant controls.','wordMine',w.mine)+sndRow('My saved actions','Say an action’s name or phrase.','wordActions',w.actions)
+      +'<div class="mut">'+(w.imported||0)+' phrases added automatically. Imports need two words or six letters.</div>';
+    h+=(w.words||[]).map(x=>'<div class="row"><b class="sp">'+esc(x.phrase)+'</b><button class="chip" data-a="sndWordDel" data-n="'+esc(x.phrase)+'">Delete</button></div>'+sndSelect({name:x.phrase,word:x.action},'word')).join('')
+      +'<div class="row"><input class="f sp" data-snd="word" placeholder="e.g. next song" value="'+esc(sndWord)+'" aria-label="New phrase"><button class="chip p" data-a="sndWordAdd">Add</button></div>'
+      +'<div class="row"><span class="mut">Sensitivity</span><input class="sp" type="range" min="0" max="1" step="0.05" value="'+w.sensitivity+'" data-snd="wordSens" aria-label="Word sensitivity"></div>';
+    if(w.note)h+='<div class="mut">'+esc(w.note)+'</div>';
+    if(w.last)h+='<div class="mut">'+esc(w.last)+'</div>';
+  }
+  return h+'</div>';
+}
+function sndCall(a){return native('sound',a).then(d=>{if(!d)return;const was=JSON.stringify(SND);SND=d;const el=document.activeElement;if(was!==JSON.stringify(d)&&!(el&&el.dataset&&el.dataset.snd))renderSettings();sndPoll()}).catch(fail)}
+function sndPoll(){clearTimeout(sndT);if(SND&&(SND.teaching||SND.on||(SND.words&&SND.words.on)||(SND.tf&&SND.tf.on))&&$('set')&&$('set').classList.contains('on'))sndT=setTimeout(()=>sndCall({op:'get'}),SND.teaching?300:1500)}
+document.addEventListener('change',e=>{const el=e.target,k=el.dataset&&el.dataset.snd;if(!k)return;
+  if(k==='name'){sndName=el.value;return}
+  if(k==='word'){sndWord=el.value;return}
+  const a=k==='map'||k==='tap'?{op:'map',name:el.dataset.n,slot:el.dataset.slot,value:k==='tap'?'tap:'+el.value.trim():el.value}:{op:k,value:el.value};
+  el.blur();sndCall(a).then(()=>renderSettings())});
+document.addEventListener('click',e=>{if(e.target.closest&&e.target.closest('#nv button'))setTimeout(()=>sndCall({op:'get'}),50)});
+setTimeout(()=>sndCall({op:'get'}),600);
 const sw=(k,on)=>'<button class="sw '+(on?'on':'')+'" role="switch" aria-checked="'+!!on+'" data-a="pref" data-k="'+k+'" data-v="'+(!on)+'"></button>';
 function trow(t,sub,k,on){return '<div class="row"><div class="sp"><div>'+t+'</div>'+(sub?'<div class="mut">'+sub+'</div>':'')+'</div>'+sw(k,on)+'</div>'}
 function ovOrbInner(dark){
@@ -1542,7 +1602,7 @@ function renderSettings(){
   const adv=pick(...ADV.filter(k=>!(sick&&k==='Service health'))),showAdv=S.adv||ADV.some(k=>S.sec.has(k)&&!(sick&&k==='Service health'));
   const sm=p.speedMode||'custom';
   const modes='<div class="card" style="gap:8px"><h3>Mode</h3><div class="chips">'+[['fastest','Fastest'],['balanced','Balanced'],['accuracy','Accuracy'],['custom','Custom']].map(x=>'<button class="chip'+(sm===x[0]?' p':'')+'" data-a="speedMode" data-id="'+x[0]+'">'+x[1]+'</button>').join('')+'</div><div class="mut">'+({fastest:'No pause after you speak and shortest waits. More mistakes are possible.',balanced:'Good speed with screen checks.',accuracy:'Waits longer and checks carefully. Slower.',custom:'Your own settings. Change any of them below.'})[sm]+'</div></div>';
-  const body=(q?'':modes)+grp('Basics',pick(sick?'Service health':'','Gemini','Permissions'))
+  const body=(q?'':modes+soundCard())+grp('Basics',pick(sick?'Service health':'','Gemini','Permissions'))
     +grp('Talking with Tarx',pick('Live mode','Voice','Voice output','Personality','Humour','Tarx check-ins'))
     +grp('Starting Tarx',pick('Wake word','Triggers')+(!q||'play songs in youtube brave'.includes(q)?songs:''))
     +grp('Look',g3)+grp('Privacy and data',pick('Safety','Sending and speed','Cloud backup','Data'));
@@ -1726,6 +1786,16 @@ const ACT={
     ovbg(d){S.prefs.overlayBg=d.id;sp('overlayBg',d.id).then(renderSettings);renderSettings()},
   async ovreset(){const rs=[['overlayOpacity',96],['overlayBg','auto'],['overlayText',14.5],['overlayRadius',20],['overlayOrb',60],['overlayOutline',false]];
     Object.assign(S.prefs,Object.fromEntries(rs));for(const [k,v] of rs)await sp(k,v);renderSettings()},
+  sndOn(){sndCall({op:'enable',value:String(!(SND&&SND.on))})},
+  sndMedia(){sndCall({op:'ignoreMedia',value:String(!(SND&&SND.ignoreMedia))})},
+  sndFlag(d){sndCall({op:d.op,value:d.v})},
+  sndWords(){sndCall({op:'wordsOn',value:String(!(SND&&SND.words&&SND.words.on))})},
+  sndWordAdd(){const n=sndWord;sndWord='';sndCall({op:'wordAdd',name:n}).then(()=>renderSettings())},
+  sndWordDel(d){sndCall({op:'wordDel',name:d.n})},
+  sndPick(d){sndName=d.n;renderSettings()},
+  sndTeach(d){sndCall({op:'teach',name:d.n||sndName})},
+  sndCancel(){sndCall({op:'cancel'})},
+  sndDel(d){sndCall({op:'delete',name:d.n})},
   async pref(d,el){
     const v=d.v==='true';
     if(el&&el.classList.contains('sw')){el.classList.toggle('on',v);el.setAttribute('aria-checked',String(v));el.dataset.v=String(!v)}

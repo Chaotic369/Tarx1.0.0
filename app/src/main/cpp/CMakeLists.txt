@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.22.1)
+project(tarxsound CXX)
+set(CMAKE_CXX_STANDARD 17)
+find_package(oboe REQUIRED CONFIG)
+add_library(tarxsound SHARED sound_engine.cpp)
+target_compile_options(tarxsound PRIVATE -O3 -Wall)
+target_link_libraries(tarxsound oboe::oboe log)
+target_link_options(tarxsound PRIVATE "-Wl,-z,max-page-size=16384")

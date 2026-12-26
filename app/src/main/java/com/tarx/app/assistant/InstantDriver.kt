@@ -1,6 +1,8 @@
 package com.tarx.app.assistant
 
 import com.tarx.app.TarxApp
+import com.tarx.app.data.*
+import com.tarx.app.executor.*
 import com.tarx.app.executor.HotFrame
 import com.tarx.app.executor.LiveTap
 import com.tarx.app.executor.ScreenIndex

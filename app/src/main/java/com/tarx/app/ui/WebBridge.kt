@@ -614,6 +614,15 @@ class WebBridge(private val a: MainActivity) {
         "liveStart" -> { app.live.start(); JsonNull }
         "liveStop" -> { app.live.stop(); JsonNull }
         "liveStartLocal" -> { if (app.live.active.value) app.live.stop() else app.live.start("Settings", mic = true, forceLocal = true); JsonNull }
+        "sound" -> {
+            com.tarx.app.sound.SoundEngine.init(app)
+            val op = q.str("op")
+            if (op.isNotEmpty() && op != "get") withContext(Dispatchers.Default) { com.tarx.app.sound.SoundEngine.command(q.keys.associateWith { q.str(it) }) }
+            if ((op == "teach" || ((op == "enable" || op == "wordsOn" || op == "tfOn") && q.str("value") == "true")) && app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+                a.runOnUiThread { a.requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 77) }
+            else com.tarx.app.sound.SoundService.ensure(a)
+            Json.parseToJsonElement(com.tarx.app.sound.SoundEngine.status().toString())
+        }
         "liveState" -> JsonPrimitive(app.live.active.value)
         "liveSessions" -> LiveHistory.sessionsJson(app)
         "clearLive" -> { LiveHistory.clear(app); JsonNull }

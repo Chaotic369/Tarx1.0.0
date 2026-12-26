@@ -34,12 +34,14 @@ android {
         versionName = verName
         ndk { abiFilters += ((project.findProperty("abi") as String?)?.split(",") ?: listOf("arm64-v8a")) }
     }
+    externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.22.1" } }
+    defaultConfig { externalNativeBuild { cmake { arguments += "-DANDROID_STL=c++_shared" } } }
     flavorDimensions += "dist"
     productFlavors {
         create("play") { dimension = "dist"; applicationIdSuffix = ".play"; buildConfigField("boolean", "ALL_PACKAGES", "false") }
         create("personal") { dimension = "dist"; buildConfigField("boolean", "ALL_PACKAGES", "true") }
     }
-    buildFeatures { buildConfig = true }
+    buildFeatures { buildConfig = true; prefab = true }
     compileOptions { isCoreLibraryDesugaringEnabled = true; sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
     buildTypes {
@@ -49,7 +51,7 @@ android {
         }
     }
     androidResources { noCompress += listOf("onnx", "task", "tflite", "bin") }
-    packaging { resources { excludes += listOf("META-INF/DEPENDENCIES", "META-INF/LICENSE*", "META-INF/NOTICE*", "OSGI-INF/**", "plugin.properties", "about.html") } }
+    packaging { jniLibs { pickFirsts += "**/libc++_shared.so" }; resources { excludes += listOf("META-INF/DEPENDENCIES", "META-INF/LICENSE*", "META-INF/NOTICE*", "OSGI-INF/**", "plugin.properties", "about.html") } }
 }
 dependencies {
     implementation(libs.androidx.core.ktx)
@@ -65,6 +67,9 @@ dependencies {
     implementation("com.google.mlkit:text-recognition-devanagari:16.0.1")
     implementation(libs.mediapipe.genai)
     implementation(libs.jgit)
+    implementation("com.google.ai.edge.litert:litert:1.0.1")   // ten-word model
+    implementation("com.k2fsa:sherpa-onnx:1.13.4@aar")   // word triggers
+    implementation("com.google.oboe:oboe:1.9.3")   // sound triggers: low-latency capture
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
     // native song player: personal build only (NewPipeExtractor is GPL-3.0)
     "personalImplementation"("androidx.media3:media3-exoplayer:1.8.0")
