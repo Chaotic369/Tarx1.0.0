@@ -59,6 +59,15 @@ object IntentBypass {
             host == "open.spotify.com" -> "spotify"
             else -> null
         }
+        if (media == "spotify" || media == "ytmusic") {
+            val u = Uri.parse(target)
+            val q = u.getQueryParameter("q") ?: if (u.pathSegments.firstOrNull() == "search") u.lastPathSegment else null
+            val id = if (media == "ytmusic") u.getQueryParameter("v") else null
+            // A song link plays in Tarx's player; one that names no song is refused, never handed to another app.
+            if (q == null && id == null) return false
+            com.tarx.app.browser.TarxPlayer.playAsync(ctx, id, q ?: "Music")
+            return true
+        }
         if (media == "youtube" && com.tarx.app.assistant.SongPlay.direct(ctx)) {
             val u = Uri.parse(target)
             val id = if (host == "youtu.be") u.lastPathSegment else u.getQueryParameter("v")

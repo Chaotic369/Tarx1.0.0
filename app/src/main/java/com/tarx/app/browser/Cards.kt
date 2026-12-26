@@ -35,16 +35,25 @@ object Cards {
 
     fun find(q: String, at: android.location.Location? = null): JSONObject? = runCatching {
         TrainCard.find(q) ?: calculator(q) ?: currency(q) ?: when {
+            has(q, PICS) -> images(strip(q, "$PICS|her|his|their"))
             has(q, WHERE) -> place(q, at)
             has(q, "video") -> video(strip(q, "video|play"))
             has(q, "vs|versus") && !has(q, "score|match") -> compare(q)
             has(q, "news|khabar|headlines") -> news(strip(q, "news|khabar|headlines|latest|today|aaj"))
             has(q, "price|kimat|keemat") -> price(strip(q, "price|kimat|keemat|in|india"))
-            has(q, "how to|recipe|kaise banaye|kaise banate|steps") -> steps(q)
+            has(q, "how to|how do i|how can i|step by step|recipe|kaise banaye|kaise banate|steps") -> steps(q)
             has(q, "who is|kaun hai|kaun tha") -> about(strip(q, "who is|kaun|tha"))
             else -> null
         }
     }.getOrNull()
+
+    private val PICS = "image|images|photo|photos|picture|pictures|pic|pics|tasveer"
+
+    private fun images(name: String): JSONObject? {
+        if (name.isEmpty()) return null
+        val found = (listOf(runCatching { picture(name) }.getOrDefault("")) + WebResearch.pictures(name)).filter { it.isNotBlank() }.distinct().take(3)
+        return if (found.isEmpty()) null else card("images", name).put("images", JSONArray(found))
+    }
 
     private fun calculator(q: String): JSONObject? {
         val s = q.lowercase().replace(",", "").replace("x", "*").replace("\u00d7", "*").replace("\u00f7", "/")

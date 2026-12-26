@@ -202,14 +202,14 @@ internal fun OverlayManager.addCard(style: OverlayStyle, onEnd: () -> Unit, time
     removeLiveNow()
     if (!canDraw()) return
     val prefs = TarxApp.get(ctx).latestPrefs
-    val acc = runCatching { Color.parseColor(prefs.accent) }.getOrDefault(Color.parseColor("#6C72F5"))
+    val acc = runCatching { Color.parseColor(prefs.accent) }.getOrDefault(Color.parseColor("#EA580C"))
     accentLight = ColorUtils.blendARGB(acc, Color.WHITE, 0.25f); liveAccent = acc; lastAccentHex = prefs.accent
     val v = this@addCard.LiveCard(svc ?: ctx, onEnd, timerOnly)
     v.orb.accent = acc
     v.tv.text = if (timerOnly) "" else "Connecting…"
     v.applyLook(style, WidgetLook.from(prefs.widgets))
     v.setTimer(lastTimer)
-    v.showFace(timerOnly || (timerModeOn && !forceOrbOverTimer), immediate = true)
+    v.showFace(timerOnly || (timerModeOn && !forceOrbOverTimer))
     val d = if (BlackoutOverlay.black) 0L else dur(540L)
     if (d > 0L) { v.alpha = 0f; v.scaleX = 0.94f; v.scaleY = 0.94f; v.translationY = dp(8).toFloat() }
     if (!runCatching { wm()?.addView(v, v.params) }.isSuccess) return

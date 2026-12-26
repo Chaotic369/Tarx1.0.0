@@ -22,7 +22,7 @@ class DataCard(private val a: Activity, private val onFull: (String) -> Unit, pr
     /** Full screen and see-through: whatever is tapped outside the card closes it. */
     val view: FrameLayout = object : FrameLayout(a) {
         override fun dispatchTouchEvent(e: MotionEvent): Boolean {
-            if (e.actionMasked == MotionEvent.ACTION_DOWN) removeCallbacks(dismiss)
+            if (e.actionMasked == MotionEvent.ACTION_DOWN) pause()
             if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) arm()
             return super.dispatchTouchEvent(e)
         }
@@ -34,15 +34,33 @@ class DataCard(private val a: Activity, private val onFull: (String) -> Unit, pr
 
     fun layoutParams() = FrameLayout.LayoutParams(-1, -1)
 
-    private fun arm(ms: Long = 7_000L) { view.removeCallbacks(dismiss); if (view.visibility == View.VISIBLE) view.postDelayed(dismiss, ms) }
+    private var until = 0L
+    private val tick: Runnable = object : Runnable {
+        override fun run() {
+            val now = android.os.SystemClock.uptimeMillis()
+            val mode = com.tarx.app.executor.LiveStatus.mode.value
+            if (mode == 2 || mode == 3) until = maxOf(until, now + 6_000L)
+            if (now >= until) dismiss.run() else view.postDelayed(this, 300L)
+        }
+    }
+    private fun pause() { view.removeCallbacks(tick) }
+    private fun arm(ms: Long = 7_000L) {
+        view.removeCallbacks(tick); until = android.os.SystemClock.uptimeMillis() + ms
+        if (view.visibility == View.VISIBLE) view.postDelayed(tick, 300L)
+    }
 
     private fun put(idle: Long) {
         if (heading.isEmpty()) return
         val k = Kit(a)
         val ui = CardUi(k, onFull, onClose)
-        val card = data?.let { ui.build(heading, it, k.dp(250)) } ?: ui.loading(heading, "")
+        val dm = a.resources.displayMetrics
+        val overlay = com.tarx.app.TarxApp.get(a).overlay.surfaceBounds()
+        val at = IntArray(2); (view.parent as? View)?.getLocationOnScreen(at)
+        val top = overlay?.let { it.bottom - at[1] + k.dp(6) }?.takeIf { it < dm.heightPixels / 2 } ?: k.dp(72)
+        val limit = (dm.heightPixels - top - k.dp(180)).coerceIn(k.dp(120), maxOf(k.dp(120), (dm.heightPixels * 0.45f).toInt()))
+        val card = data?.let { ui.build(heading, it, limit) } ?: ui.loading(heading, "")
         view.removeAllViews()
-        view.addView(card, FrameLayout.LayoutParams(k.dp(256), -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = k.dp(120) })
+        view.addView(card, FrameLayout.LayoutParams(minOf(k.dp(340), dm.widthPixels - k.dp(24)), -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = top })
         view.visibility = View.VISIBLE
         arm(idle)
     }
@@ -56,5 +74,5 @@ class DataCard(private val a: Activity, private val onFull: (String) -> Unit, pr
     /** Brings the card back after the full page is minimised. */
     fun restore() = put(7_000L)
 
-    fun hide() { view.removeCallbacks(dismiss); view.visibility = View.GONE }
+    fun hide() { view.removeCallbacks(tick); view.visibility = View.GONE }
 }

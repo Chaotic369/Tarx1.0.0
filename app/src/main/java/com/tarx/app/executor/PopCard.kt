@@ -29,8 +29,8 @@ internal class PopCard(private val c: Context, private val type: Int, private va
     private val overlay = TarxApp.get(c).overlay
     private val ease = DecelerateInterpolator(1.8f)
     private val pad = dp(16)
-    private val width get() = minOf(dp(264), dm.widthPixels - dp(16))
-    private val pageHeight get() = minOf(dp(300), dm.heightPixels / 2)
+    private val width get() = minOf(dp(360), dm.widthPixels - dp(24))
+    private val pageHeight get() = (dm.heightPixels * 0.5f).toInt().coerceAtMost(dp(460))
     private var big = false
     private var kept = false
     private var folded = false
@@ -54,7 +54,7 @@ internal class PopCard(private val c: Context, private val type: Int, private va
         val style = OverlayStyle.from(TarxApp.get(c).latestPrefs)
         val surface = Color.parseColor(com.tarx.app.data.ThemeMode.surface(c, style.bg))
         setColor(ColorUtils.setAlphaComponent(surface, style.opacity.coerceIn(0, 100) * 255 / 100))
-        cornerRadius = dp(if (style.radius == 20) 28 else style.radius.coerceIn(0, 34)).toFloat()
+        cornerRadius = dp(if (style.radius == 20) 24 else style.radius.coerceIn(0, 34)).toFloat()
         if (style.outline) setStroke(dp(1), overlay.edgeColor())
     }
 
@@ -67,7 +67,7 @@ internal class PopCard(private val c: Context, private val type: Int, private va
         val light = ColorUtils.calculateLuminance(surface) > 0.35
         val ink = Color.parseColor(if (light) "#111827" else "#F2F4F8")
         val mute = Color.parseColor(if (light) "#4B5263" else "#A7AFC2")
-        val accent = overlay.orbAccent ?: runCatching { Color.parseColor(TarxApp.get(c).latestPrefs.accent) }.getOrDefault(Color.parseColor("#6C72F5"))
+        val accent = overlay.orbAccent ?: runCatching { Color.parseColor(TarxApp.get(c).latestPrefs.accent) }.getOrDefault(Color.parseColor("#EA580C"))
 
         // Lay the card out around the overlay orb, so the orb itself never moves.
         val spot = overlay.orbSpot() ?: intArrayOf(dm.widthPixels / 2, dp(72), dp(40))
@@ -76,7 +76,8 @@ internal class PopCard(private val c: Context, private val type: Int, private va
         val wanted = spot[0] - dp(26)
         val left = if (inside(wanted) == wanted) wanted else inside(spot[0] - width / 2)
         val orbX = (spot[0] - left - dp(ORB / 2)).coerceIn(dp(15), width - dp(37))
-        val top = (spot[1] - dp(HEAD / 2)).coerceIn(margin, maxOf(margin, dm.heightPixels - pageHeight - dp(80)))
+        val below = overlay.surfaceBounds()?.let { it.bottom + dp(6) }
+        val top = (below ?: (spot[1] - dp(HEAD / 2))).coerceIn(margin, maxOf(margin, dm.heightPixels - pageHeight - dp(80)))
 
         heading = TextView(c).apply {
             text = name; textSize = 13f; typeface = uiFont(c, true); setTextColor(ink)

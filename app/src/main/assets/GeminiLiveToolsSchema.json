@@ -330,6 +330,11 @@
           "type": "NUMBER",
           "description": "Finger span as a fraction of the screen, 0.15 to 0.9 (default 0.7)"
         },
+        "speed": {
+          "type": "STRING",
+          "enum": ["slow", "fast"],
+          "description": "Only when the user asks for a slower or faster zoom"
+        },
         "scale": {
           "type": "NUMBER",
           "description": "Optional. How much bigger (zoom in) or smaller (zoom out) the content should end up, e.g. 2 = twice as big, 2 with zoom out = half the size. The result is measured and corrected once. Leave out for a normal zoom step."

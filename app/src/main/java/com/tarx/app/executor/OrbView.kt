@@ -55,6 +55,23 @@ class OrbView(ctx: Context) : View(ctx) {
     @Volatile private var level = 0f
     private var swell = 0f   // the voice level, eased, so the orb breathes instead of jumping
     fun push(l: Float) { if (boost(l) > level) level = boost(l) }
+    /** The main overlay's orb also listens to the music that is playing and ripples its own lines, like the in-app orb. */
+    var musicViz = false
+    private var music = 0f
+    private var wave = 0f
+    private var polledAt = 0L
+
+    private fun listen(now: Long, dt: Float) {
+        if (now - polledAt > 50_000_000L) {
+            polledAt = now
+            val l = com.tarx.app.assistant.OrbAudio.read(context)
+            music = if (mode == 0 && com.tarx.app.assistant.OrbAudio.audible()) boost(l) else 0f
+        }
+        if (music > level) level = music
+        val fine = if (music > 0f) com.tarx.app.assistant.OrbAudio.detail else 0f
+        wave += (fine - wave) * min(1f, dt * if (fine > wave) 30f else 12f)
+    }
+
     private fun boost(l: Float) = (kotlin.math.sqrt(l.coerceIn(0f, 1f)) * 1.35f).coerceAtMost(1f)
 
     private val base = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -63,8 +80,8 @@ class OrbView(ctx: Context) : View(ctx) {
     // Android 13+: the orb is computed per pixel on the GPU at full resolution. Older phones use the frames.
     private val shader: android.graphics.RuntimeShader? = if (android.os.Build.VERSION.SDK_INT >= 33) runCatching {
         val src = ctx.assets.open("shader/orb.js").bufferedReader().use { it.readText() }.substringAfter('`').substringBeforeLast('`')
-        android.graphics.RuntimeShader("uniform float2 uC; uniform float uH; uniform float uT; uniform float uL;\n" + src +
-            "\nhalf4 main(float2 f){ return half4(orb((f-uC)/uH,uT,uL,0.0)); }")
+        android.graphics.RuntimeShader("uniform float2 uC; uniform float uH; uniform float uT; uniform float uL; uniform float uF;\n" + src +
+            "\nhalf4 main(float2 f){ return half4(orb((f-uC)/uH,uT,uL,uF)); }")
     }.onFailure { android.util.Log.e("OrbView", "shader", it) }.getOrNull() else null
     private val live = Paint(Paint.ANTI_ALIAS_FLAG)
     private var flow = 0f
@@ -115,6 +132,7 @@ class OrbView(ctx: Context) : View(ctx) {
         val dt = if (last == 0L) 0.016f else min(0.05f, (now - last) / 1_000_000_000f)
         last = now
         t += dt
+        if (musicViz) listen(now, dt)
         level *= exp(-dt * 7f)
         swell += (level - swell) * min(1f, dt * if (level > swell) 22f else 9f)
 
@@ -128,6 +146,7 @@ class OrbView(ctx: Context) : View(ctx) {
             gpu.setFloatUniform("uH", h)
             gpu.setFloatUniform("uT", flow)
             gpu.setFloatUniform("uL", swell * 2.2f)
+            gpu.setFloatUniform("uF", wave)
             c.drawRect(width / 2f - h, height / 2f - h, width / 2f + h, height / 2f + h, live)
             nextFrame()
             return

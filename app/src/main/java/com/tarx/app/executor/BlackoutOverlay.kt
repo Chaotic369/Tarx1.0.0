@@ -248,8 +248,6 @@ object BlackoutOverlay {
             if (!black) {
                 val clock = if (timerDone) "Done" else formatMs(displayMs)
                 val paused = timerPausedAtMs > 0L
-                val prog = if (timerDone) 1f else if (timerType == "sw") ((elapsed % 60_000L).toFloat() / 60_000f) else (elapsed.toFloat() / timerLenMs.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
-                svc()?.let { s -> TarxApp.get(s).overlay.updateTimerProgress(prog) }
                 if (clock != lastPushedClock || timerLabel != lastPushedLabel || paused != lastPushedPaused || timerDone != lastPushedDone) {
                     lastPushedClock = clock; lastPushedLabel = timerLabel; lastPushedPaused = paused; lastPushedDone = timerDone
                     svc()?.let { s ->
@@ -1038,75 +1036,14 @@ object BlackoutOverlay {
         @JavascriptInterface fun media(): String {
             val m = player()
             if (m == null) {
-                val am = c.getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager
-                return if (am?.isMusicActive == true && lastMode != OverlayManager.ORB_SPEAKING) {
-                    JSONObject().put("key", "active_audio").put("title", "Playing audio").put("artist", "")
-                        .put("art", "").put("playing", true).put("pos", 0L).put("dur", 0L).toString()
-                } else ""
-            }
-            val md = m.metadata
-            val ps = m.playbackState
-            val playing = ps?.state == PlaybackState.STATE_PLAYING || ps?.state == PlaybackState.STATE_BUFFERING
-            val rawTitle = md?.getString(MediaMetadata.METADATA_KEY_TITLE)?.takeIf { it.isNotBlank() }
-                ?: md?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)?.takeIf { it.isNotBlank() } ?: ""
-            if (rawTitle.isBlank() && !playing) return ""
-            val pkg = m.packageName ?: ""
-            val title = rawTitle.ifBlank { appLabel(pkg).ifBlank { "Now playing" } }
-            val artist = md?.getString(MediaMetadata.METADATA_KEY_ARTIST)?.takeIf { it.isNotBlank() }
-                ?: md?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)?.takeIf { it.isNotBlank() }
-                ?: md?.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE)?.takeIf { it.isNotBlank() }
-                ?: md?.getString(MediaMetadata.METADATA_KEY_AUTHOR)?.takeIf { it.isNotBlank() }
-                ?: if (rawTitle.isBlank()) "" else appLabel(pkg)
-            val dur = md?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
-            var pos = (ps?.position ?: 0L).coerceAtLeast(0L)
-            if (ps?.state == PlaybackState.STATE_PLAYING) pos += ((android.os.SystemClock.elapsedRealtime() - ps.lastPositionUpdateTime) * ps.playbackSpeed).toLong()
-            if (dur > 0L) pos = pos.coerceIn(0L, dur)
-            val key = "$pkg|$title|$artist"
-            if (key != artKey) {
-                artKey = key
-                art = runCatching {
-                    var b = md?.getBitmap(MediaMetadata.METADATA_KEY_ART)
-                        ?: md?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
-                        ?: md?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
-                    if (b == null) {
-                        val us = md?.getString(MediaMetadata.METADATA_KEY_ART_URI)
-                            ?: md?.getString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI)
-                            ?: md?.getString(MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI)
-                        if (!us.isNullOrBlank() && (us.startsWith("content:") || us.startsWith("file:"))) {
-                            b = c.contentResolver.openInputStream(android.net.Uri.parse(us))?.use { android.graphics.BitmapFactory.decodeStream(it) }
-                        }
-                    }
-                    val bmp = b ?: return@runCatching ""
-                    val side = minOf(bmp.width, bmp.height).coerceAtLeast(1)
-                    val sq = if (bmp.width != bmp.height) Bitmap.createBitmap(bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side) else bmp
-                    val target = minOf(side, 288)
-                    val sb = if (side > target) Bitmap.createScaledBitmap(sq, target, target, true) else sq
-                    val o = java.io.ByteArrayOutputStream()
-                    try { sb.compress(Bitmap.CompressFormat.JPEG, 88, o) } finally {
-                        if (sb !== sq && sb !== bmp) sb.recycle()
-                        if (sq !== bmp) sq.recycle()
-                    }
-                    "data:image/jpeg;base64," + Base64.encodeToString(o.toByteArray(), Base64.NO_WRAP)
-                }.getOrDefault("")
-            }
-            return JSONObject().put("key", key).put("title", title).put("artist", artist).put("art", art)
-                .put("playing", playing).put("pos", pos).put("dur", dur).toString()
-        }
-
-        @JavascriptInterface fun ctl(cmd: String, ms: Double) {
-            val m = player()
-            if (m == null) {
-                val am = c.getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager ?: return
-                val code = when (cmd) {
-                    "prev" -> android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS
-                    "next" -> android.view.KeyEvent.KEYCODE_MEDIA_NEXT
-                    "seek" -> return
-                    else -> android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
-                }
-                am.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, code))
-                am.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, code))
+                if (cmd != "seek") com.tarx.app.browser.TarxPlayer.control(when (cmd) {
+                    "prev" -> "previous"
+                    "next" -> "next"
+                    else -> if (com.tarx.app.browser.PlayerService.current()?.playing == true) "pause" else "play"
+                })
                 return
             }
+            if (m.packageName != c.packageName && m.playbackState?.state != android.media.session.PlaybackState.STATE_PLAYING) return
             val t = m.transportControls
             when (cmd) {
                 "prev" -> t.skipToPrevious()

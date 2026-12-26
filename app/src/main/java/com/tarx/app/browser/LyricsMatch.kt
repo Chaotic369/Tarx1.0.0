@@ -40,6 +40,17 @@ object LyricsMatch {
         return if (noArtist && gap != null && gap <= 2) 10.0 - gap else null
     }
 
+    /** Second pass when no artist agrees: same song name and nearly the same length. */
+    fun loose(title: String, seconds: Long, found: Candidate): Double? {
+        val track = key(tidy(found.track))
+        if (track.isEmpty() || names(title).none { key(it) == track } || versions(title) != versions(found.track)) return null
+        if (seconds <= 0L || found.seconds <= 0L) return null
+        val gap = kotlin.math.abs(found.seconds - seconds)
+        return if (gap <= 8) 10.0 - gap else null
+    }
+
+    fun sameName(title: String, track: String) = key(tidy(track)).let { t -> t.isNotEmpty() && names(title).any { key(it) == t } }
+
     /** True for lyrics written in English (Latin) letters. */
     fun latin(text: String): Boolean {
         val letters = text.count { it.isLetter() }

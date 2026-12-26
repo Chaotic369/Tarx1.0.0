@@ -66,7 +66,7 @@ internal class Kit(val c: Context) {
     val line = Color.parseColor(if (dark) "#1FFFFFFF" else "#16000000")
     val soft = Color.parseColor(if (dark) "#14FFFFFF" else "#0D000000")
     val accent = androidx.core.graphics.ColorUtils.blendARGB(
-        runCatching { Color.parseColor(prefs.accent) }.getOrDefault(Color.parseColor("#6C72F5")),
+        runCatching { Color.parseColor(prefs.accent) }.getOrDefault(Color.parseColor("#EA580C")),
         if (dark) Color.WHITE else Color.BLACK, 0.2f)
 
     fun dp(v: Int) = (v * c.resources.displayMetrics.density).toInt()

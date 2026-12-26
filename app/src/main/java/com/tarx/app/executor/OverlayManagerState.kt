@@ -93,11 +93,11 @@ internal fun OverlayManager.drawLive(text: String) = main.post {
     // A small coloured name says who is speaking; your own words are slightly softer.
     tv.alpha = if (you) 0.82f else 1f
     tv.maxLines = if (who == 0) 2 else 3
-    tv.text = if (who == 0) line else SpannableString((if (you) "YOU" else "TARX") + "\n" + line).apply {
+    tv.text = if (who == 0) line else SpannableString((if (you) "You" else "Tarx") + "\n" + line).apply {
         val end = if (you) 3 else 4
         val tag = if (you) Color.parseColor(if (c.isLightSurface) "#08727E" else "#45CFDB") else if (c.isLightSurface) liveAccent else accentLight
         setSpan(ForegroundColorSpan(tag), 0, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        setSpan(android.text.style.RelativeSizeSpan(0.72f), 0, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        setSpan(android.text.style.RelativeSizeSpan(0.8f), 0, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         setSpan(android.text.style.StyleSpan(Typeface.BOLD), 0, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
     }
     if (who != c.lastWho) {   // fade only on a change of speaker, not on every streamed word

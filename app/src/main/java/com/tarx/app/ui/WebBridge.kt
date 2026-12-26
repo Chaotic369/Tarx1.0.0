@@ -94,11 +94,13 @@ class WebBridge(private val a: MainActivity) {
 
 
 
-    /** MainActivity already keeps the page clear of the system bars: the page must add nothing. */
-    private fun measureTopInsetPx(): Int = 0
+    private var barTop = 0
+    private var barBottom = 0
+    /** The bar sizes the page must keep clear, sent by MainActivity. */
+    fun setInsets(top: Int, bottom: Int) { barTop = top; barBottom = bottom; updateInsetsAndPush(force = true) }
+    private fun measureTopInsetPx(): Int = barTop
 
-    /** MainActivity already keeps the page clear of the system bars: the page must add nothing. */
-    private fun measureBottomInsetPx(): Int = 0
+    private fun measureBottomInsetPx(): Int = barBottom
 
     private fun updateInsetsAndPush(force: Boolean) {
         val topPx = measureTopInsetPx()

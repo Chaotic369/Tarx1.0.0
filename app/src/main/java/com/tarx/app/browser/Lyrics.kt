@@ -6,7 +6,7 @@ import java.net.URLEncoder
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Plain lyrics for one exact song, fetched only when the person asks. Data: lrclib.net. */
+/** Lyrics for one song, fetched only when the person asks: lrclib.net first, then YouTube Music. Always in Latin letters. */
 object Lyrics {
     private val STAMP = Regex("\\[\\d+:\\d+(\\.\\d+)?\\]")
 
@@ -25,14 +25,19 @@ object Lyrics {
         return plain.ifBlank { timed.replace(STAMP, "") }.lines().joinToString("\n") { it.trim() }.trim()
     }
 
-    /** The lyrics, or null when no entry is surely this song in English letters. Blocking. */
-    fun find(title: String, artist: String, seconds: Long): String? {
+    /** The lyrics in Latin letters, or null when no source has this song. [video] is its YouTube id, if known. Blocking. */
+    fun find(title: String, artist: String, seconds: Long, video: String = ""): String? {
         val singer = artist.removeSuffix(" - Topic").takeIf { it != "YouTube" }.orEmpty()
-        val queries = LyricsMatch.names(title).take(3).flatMap { name ->
+        val names = LyricsMatch.names(title).take(3)
+        val queries = names.flatMap { name ->
             listOfNotNull(if (singer.isNotBlank()) "track_name=" + enc(name) + "&artist_name=" + enc(singer) else null, "q=" + enc(name))
         }
-        var best: String? = null
+        var best: String? = null      // already in Latin letters in the source
+        var other: String? = null     // another script, to be romanized
+        var looser: String? = null    // song name and length agree, artist unknown
         var top = -1e9
+        var otherTop = -1e9
+        var looseTop = -1e9
         var failed: Throwable? = null
         var answered = false
         for (q in queries) {
@@ -40,16 +45,92 @@ object Lyrics {
             answered = true
             for (i in 0 until found.length()) {
                 val o = found.getJSONObject(i)
-                val score = LyricsMatch.score(title, singer, seconds,
-                    LyricsMatch.Candidate(o.optString("trackName"), o.optString("artistName"), o.optDouble("duration", 0.0).toLong())) ?: continue
-                if (score <= top) continue
+                val c = LyricsMatch.Candidate(o.optString("trackName"), o.optString("artistName"), o.optDouble("duration", 0.0).toLong())
                 val text = words(o)
-                if (LyricsMatch.latin(text)) { best = text; top = score }
+                if (text.isBlank()) continue
+                val score = LyricsMatch.score(title, singer, seconds, c)
+                if (score == null) {
+                    val l = LyricsMatch.loose(title, seconds, c) ?: continue
+                    if (l > looseTop) { looser = text; looseTop = l }
+                } else if (LyricsMatch.latin(text)) {
+                    if (score > top) { best = text; top = score }
+                } else if (score > otherTop) { other = text; otherTop = score }
             }
             // an artist matched and the length is close: no need to ask again
             if (top >= 95) break
         }
-        if (best == null && !answered) failed?.let { throw it }
-        return best
+        best?.let { return it }
+        other?.let { roman(it) }?.let { return it }
+        val fromMusic = runCatching { youtubeMusic(video, names, singer) }.onFailure { failed = it }
+        if (fromMusic.isSuccess) answered = true
+        fromMusic.getOrNull()?.let { text -> roman(text)?.let { return it } }
+        looser?.let { roman(it) }?.let { return it }
+        if (!answered) failed?.let { throw it }
+        return null
+    }
+
+    // ---------- YouTube Music: exact for the playing video, else for the matching song ----------
+
+    private fun music(path: String, body: JSONObject): JSONObject {
+        val c = URL("https://music.youtube.com/youtubei/v1/$path?prettyPrint=false").openConnection() as HttpURLConnection
+        c.connectTimeout = 4000; c.readTimeout = 6000; c.doOutput = true
+        c.setRequestProperty("Content-Type", "application/json")
+        c.setRequestProperty("Origin", "https://music.youtube.com")
+        val client = JSONObject().put("clientName", "WEB_REMIX").put("clientVersion", "1.20261201.01.00").put("hl", "en").put("gl", "IN")
+        body.put("context", JSONObject().put("client", client))
+        return try {
+            c.outputStream.use { it.write(body.toString().toByteArray()) }
+            JSONObject(c.inputStream.bufferedReader().use { it.readText() })
+        } finally { c.disconnect() }
+    }
+
+    /** Every object stored under [key], anywhere in the answer. */
+    private fun all(node: Any?, key: String, out: MutableList<Any> = mutableListOf()): List<Any> {
+        if (node is JSONObject) node.keys().forEach { k -> val v = node.opt(k); if (k == key && v != null) out.add(v); all(v, key, out) }
+        else if (node is JSONArray) for (i in 0 until node.length()) all(node.opt(i), key, out)
+        return out
+    }
+
+    private fun ofVideo(id: String): String? {
+        val page = all(music("next", JSONObject().put("videoId", id)), "browseId").map { it.toString() }.firstOrNull { it.startsWith("MPLY") } ?: return null
+        val shelf = all(music("browse", JSONObject().put("browseId", page)), "musicDescriptionShelfRenderer").firstOrNull() as? JSONObject ?: return null
+        val runs = shelf.optJSONObject("description")?.optJSONArray("runs") ?: return null
+        return (0 until runs.length()).joinToString("") { runs.getJSONObject(it).optString("text") }.trim().ifBlank { null }
+    }
+
+    private fun youtubeMusic(video: String, names: List<String>, singer: String): String? {
+        if (video.isNotEmpty()) ofVideo(video)?.let { return it }
+        val name = names.firstOrNull() ?: return null
+        val found = music("search", JSONObject().put("query", "$name $singer".trim()).put("params", "EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D"))
+        var tried = 0
+        for (item in all(found, "musicResponsiveListItemRenderer")) {
+            val o = item as? JSONObject ?: continue
+            val track = all(o.optJSONArray("flexColumns")?.optJSONObject(0), "text").filterIsInstance<String>().firstOrNull() ?: continue
+            if (names.none { LyricsMatch.sameName(it, track) }) continue
+            val id = o.optJSONObject("playlistItemData")?.optString("videoId").orEmpty()
+            if (id.isEmpty() || id == video) continue
+            ofVideo(id)?.let { return it }
+            if (++tried == 3) break
+        }
+        return null
+    }
+
+    // ---------- any script to Latin letters ----------
+
+    private val DEVA_WORD = Regex("[\\u0900-\\u0963\\u0971-\\u097F]+")
+
+    /** Null when the text cannot be shown in Latin letters (phones older than Android 10). */
+    private fun roman(text: String): String? {
+        if (LyricsMatch.latin(text)) return text
+        if (android.os.Build.VERSION.SDK_INT < 29) return null
+        val deva = android.icu.text.Transliterator.getInstance("Devanagari-Latin; Latin-ASCII")
+        // Hindi drops the last "a" of a word that ends in a consonant: "tuma" is written "tum".
+        val hindi = DEVA_WORD.replace(text) { m ->
+            val w = m.value
+            val out = deva.transliterate(w.replace("\u0902", "n"))
+            if (w.length > 1 && (w.last() in '\u0915'..'\u0939' || w.last() == '\u093C') && out.length > 2 && out.endsWith("a")) out.dropLast(1) else out
+        }
+        val latin = android.icu.text.Transliterator.getInstance("Any-Latin; Latin-ASCII").transliterate(hindi)
+        return latin.takeIf { LyricsMatch.latin(it) }
     }
 }

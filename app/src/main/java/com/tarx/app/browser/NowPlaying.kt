@@ -41,7 +41,7 @@ object NowPlaying {
     fun toggle(t: Track) {
         val p = t.controller
         if (p == null) TarxPlayer.control(if (t.playing) "pause" else "play")
-        else if (t.playing) p.transportControls.pause() else p.transportControls.play()
+        else if (t.playing) p.transportControls.pause()   // another app is only ever paused, never started
     }
 
     fun next(t: Track) { t.controller?.transportControls?.skipToNext() ?: run { TarxPlayer.control("next") } }

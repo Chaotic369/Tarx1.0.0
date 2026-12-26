@@ -532,9 +532,9 @@ class TarxAccessibilityService : AccessibilityService() {
 
         override suspend fun swipe(direction: String, gentle: Boolean): Boolean {
             val (w, h) = realScreenSize()
-            val aUp = if (gentle) .35f else .18f; val aDown = if (gentle) .36f else .22f
-            val b = if (gentle) .65f else .80f
-            val hL = if (gentle) .22f else .12f; val hR = if (gentle) .78f else .88f
+            val aUp = if (gentle) .35f else .08f; val aDown = if (gentle) .36f else .20f
+            val b = if (gentle) .65f else .88f
+            val hL = if (gentle) .22f else .08f; val hR = if (gentle) .78f else .92f
             return when (direction) {
                 "up" -> swipeBy(w / 2, (h * b).toInt(), w / 2, (h * aUp).toInt(), 300)
                 "down" -> swipeBy(w / 2, (h * aDown).toInt(), w / 2, (h * b).toInt(), 300)
@@ -591,7 +591,7 @@ class TarxAccessibilityService : AccessibilityService() {
             val (w, h) = realScreenSize()
             val pts = points.map { (x, y) -> clampPt(x, y, w, h) }
             val dropHold = if (fling) 0L else dropHoldMs
-            val moveDur = if (fling) HumanGesture.flickMs(HumanGesture.polylineLength(pts).toDouble()) else moveMs.coerceIn(120, 4000)
+            val moveDur = if (!fling) moveMs.coerceIn(120, 4000) else if (moveMs > 450L && moveMs != 650L) moveMs.coerceAtMost(2000L) else HumanGesture.flickMs(HumanGesture.polylineLength(pts).toDouble())
             if (holdMs <= 0L && dropHold <= 0L) {
                 val travel = HumanGesture.polylineLength(pts)
                 if (!fling && moveDur >= 200L && travel >= 120f &&

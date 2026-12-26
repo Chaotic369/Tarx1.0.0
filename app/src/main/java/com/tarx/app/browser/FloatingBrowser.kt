@@ -38,12 +38,32 @@ object FloatingBrowser {
 
     val showing get() = root != null
 
-    private val dismiss = Runnable { hide() }
+    private var lastBusy = 0L
+    private val dismiss: Runnable = Runnable { expire() }
+
+    /** A card stays while Tarx is working or speaking, and for 6 s of quiet after. */
+    private fun expire() {
+        val now = SystemClock.uptimeMillis()
+        val mode = com.tarx.app.executor.LiveStatus.mode.value
+        if (!music && (mode == 2 || mode == 3)) lastBusy = now
+        val wait = if (music) 0L else lastBusy + 6_000L - now
+        if (wait > 0L) root?.postDelayed(dismiss, minOf(wait, 500L)) else hide()
+    }
 
     private fun arm(ms: Long = IDLE) {
         val r = root ?: return
         r.removeCallbacks(dismiss)
         r.postDelayed(dismiss, maxOf(ms, keepUntil - SystemClock.uptimeMillis()))
+        r.removeCallbacks(watch); r.post(watch)
+    }
+
+    /** Notes speech while the card is up, so the 6 s are counted from its end. */
+    private val watch: Runnable = object : Runnable {
+        override fun run() {
+            val mode = com.tarx.app.executor.LiveStatus.mode.value
+            if (mode == 2 || mode == 3) lastBusy = SystemClock.uptimeMillis()
+            root?.postDelayed(this, 300L)
+        }
     }
 
     /** "keep it for 30 seconds". */
@@ -101,15 +121,15 @@ object FloatingBrowser {
         val manager = c.getSystemService(Context.WINDOW_SERVICE) as WindowManager
         val dm = c.resources.displayMetrics
         val pad = k.dp(8)
-        val width = minOf(k.dp(if (atPill) 224 else 256), dm.widthPixels - k.dp(24))
+        val width = minOf(k.dp(if (atPill) 224 else 340), dm.widthPixels - k.dp(24))
         val screen = if (android.os.Build.VERSION.SDK_INT >= 30) manager.maximumWindowMetrics.bounds.height() else dm.heightPixels
         // below the main overlay, or above it when the overlay sits low, so the two never cover each other
         val overlay: Rect? = TarxApp.get(c).overlay.surfaceBounds()
-        val top = overlay?.let { maxOf(it.bottom, it.top + k.dp(84)) } ?: k.dp(72)
+        val top = overlay?.let { it.bottom + k.dp(6) - pad } ?: k.dp(72)
         val above = overlay != null && overlay.top > screen / 2
         val room = if (atPill && overlay != null) (if (above) overlay.bottom - k.dp(48) else screen - overlay.top - k.dp(64))
             else if (above) overlay!!.top - k.dp(48) else screen - top - k.dp(64)
-        limit = (room - k.dp(64)).coerceIn(k.dp(120), k.dp(250))
+        limit = (room - k.dp(64)).coerceIn(k.dp(120), maxOf(k.dp(120), (screen * 0.45f).toInt()))
 
         val w = WebView(c).apply {
             settings.javaScriptEnabled = true
@@ -144,12 +164,16 @@ object FloatingBrowser {
         @Suppress("DEPRECATION")
         val p = WindowManager.LayoutParams(width + pad * 2, -2, type,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT).apply {
             gravity = (if (above) Gravity.BOTTOM else Gravity.TOP) or Gravity.CENTER_HORIZONTAL
             y = if (atPill && overlay != null) (if (above) screen - overlay.bottom else overlay.top) - pad
                 else if (above) screen - overlay!!.top else top
-            if (atPill && overlay != null) x = overlay.centerX() - dm.widthPixels / 2
+            if (overlay != null) {
+                val free = maxOf(0, (dm.widthPixels - width - pad * 2) / 2)
+                x = (overlay.centerX() - dm.widthPixels / 2).coerceIn(-free, free)
+            }
         }
         manager.addView(frame, p)
         s.alpha = 0f; s.translationY = -k.dp(8).toFloat()
@@ -185,7 +209,7 @@ object FloatingBrowser {
             runCatching { TarxApp.get(r.context).overlay.restorePill() }
         }
         root = null
-        r.removeCallbacks(dismiss)
+        r.removeCallbacks(dismiss); r.removeCallbacks(watch); lastBusy = 0L
         val w = web; val manager = wm
         web = null; agent = null; slot = null; kit = null; music = false
         runCatching { TarxApp.get(r.context).overlay.extraWindow = null }

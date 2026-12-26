@@ -166,7 +166,7 @@ object SystemControl {
                 "Media is now ${if (nowMuted) "muted" else "unmuted"} (volume ${am.getStreamVolume(AudioManager.STREAM_MUSIC)}/${am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)}). The player itself keeps playing silently; use media pause to stop it."
             }
             "media" -> {
-                if (com.tarx.app.browser.TarxPlayer.active) com.tarx.app.browser.TarxPlayer.control(v)?.let { return it }
+                if (com.tarx.app.browser.TarxPlayer.active && v.lowercase() !in setOf("play", "resume")) com.tarx.app.browser.TarxPlayer.control(v)?.let { return it }
                 val am = ctx.getSystemService(AudioManager::class.java)
                 fun key(code: Int) { am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code)); am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code)) }
                 // Exact control of the player's own session (needs Notification access); null when unavailable.
@@ -193,13 +193,13 @@ object SystemControl {
                     return "Sent pause, stop and an audio-focus grab, but audio is STILL playing. Do not say it stopped: open the player (or pull down the media notification), read the screen and tap its pause button."
                 }
                 suspend fun doPlay(): String {
-                    if (playing()) return "Already playing."
-                    runCatching { session()?.transportControls?.play() } .onFailure { key(KeyEvent.KEYCODE_MEDIA_PLAY) }
-                    if (session() == null) key(KeyEvent.KEYCODE_MEDIA_PLAY)
-                    // Never send PLAY_PAUSE before the player had time to start: that toggled it straight back to paused.
-                    if (settle(true, 1500)) return "Playing now."
-                    key(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
-                    return if (settle(true, 1200)) "Playing now." else "Sent play but nothing is playing: no player app has a session. Open the music app and tap play."
+                    // Only Tarx's own player is ever started: no media key that could wake another app.
+                    val own = com.tarx.app.browser.PlayerService.current() ?: return "No song is loaded in Tarx. Ask which song to play."
+                    if (own.playing) return "Already playing."
+                    com.tarx.app.browser.TarxPlayer.control("play")
+                    // the player is asked for its state about every 2 s
+                    repeat(30) { delay(100); if (com.tarx.app.browser.PlayerService.current()?.playing == true) return "Playing in Tarx." }
+                    return "Sent play, but the song has NOT started. Do not say it is playing."
                 }
                 val now = System.currentTimeMillis()
                 // Flash the music card the moment a media command arrives (voice, model tool or fast path alike).
@@ -227,8 +227,8 @@ object SystemControl {
                         if (now - lastToggleAt < 1200L) "Already handled; audio is ${if (playing()) "playing" else "not playing"}."
                         else { lastToggleAt = now; if (playing()) doPause() else doPlay() }
                     }
-                    "next" -> if (session() == null && !am.isMusicActive) "Nothing is playing, so there is no track to skip." else { runCatching { session()?.transportControls?.skipToNext() }.onFailure { key(KeyEvent.KEYCODE_MEDIA_NEXT) }; if (session() == null) key(KeyEvent.KEYCODE_MEDIA_NEXT); "Skipped to the next track." }
-                    "previous", "prev" -> if (session() == null && !am.isMusicActive) "Nothing is playing, so there is no track to go back to." else { runCatching { session()?.transportControls?.skipToPrevious() }.onFailure { key(KeyEvent.KEYCODE_MEDIA_PREVIOUS) }; if (session() == null) key(KeyEvent.KEYCODE_MEDIA_PREVIOUS); "Went to the previous track." }
+                    "next" -> if (com.tarx.app.browser.PlayerService.current() != null) { com.tarx.app.browser.TarxPlayer.control("next"); "Done." } else if (session() == null && !am.isMusicActive) "Nothing is playing, so there is no track to skip." else { runCatching { session()?.transportControls?.skipToNext() }.onFailure { key(KeyEvent.KEYCODE_MEDIA_NEXT) }; if (session() == null) key(KeyEvent.KEYCODE_MEDIA_NEXT); "Skipped to the next track." }
+                    "previous", "prev" -> if (com.tarx.app.browser.PlayerService.current() != null) { com.tarx.app.browser.TarxPlayer.control("previous"); "Done." } else if (session() == null && !am.isMusicActive) "Nothing is playing, so there is no track to go back to." else { runCatching { session()?.transportControls?.skipToPrevious() }.onFailure { key(KeyEvent.KEYCODE_MEDIA_PREVIOUS) }; if (session() == null) key(KeyEvent.KEYCODE_MEDIA_PREVIOUS); "Went to the previous track." }
                     else -> throw StepFailure("media needs play, pause, stop, next or previous")
                 }
             }

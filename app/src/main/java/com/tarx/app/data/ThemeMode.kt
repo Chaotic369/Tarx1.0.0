@@ -15,7 +15,7 @@ object ThemeMode {
     val changes: StateFlow<Int> = version
 
     private fun store(c: Context) = c.applicationContext.getSharedPreferences("tarx_ui", Context.MODE_PRIVATE)
-    fun get(c: Context): String = store(c).getString("theme", DARK) ?: DARK
+    fun get(c: Context): String = store(c).getString("theme", LIGHT) ?: LIGHT
     fun set(c: Context, v: String) {
         val m = if (v == LIGHT || v == SYSTEM) v else DARK
         store(c).edit().putString("theme", m).apply()

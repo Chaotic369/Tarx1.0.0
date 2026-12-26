@@ -159,6 +159,7 @@ class BrowserWorkspace(val activity: ComponentActivity, val top: AiPane, private
         closeWeb()
         if (m == "full" && mode != "full") beforeFull = if (mode == "half") "half" else "hidden"
         mode = m
+        view.requestApplyInsets()
         if (m != "hidden" && top.view.visibility != View.VISIBLE) top.show()
         if (m == "dual") bottom.show(if (top.current == "Claude") "Gemini" else "Claude")
         top.view.visibility = if (m == "hidden") View.GONE else View.VISIBLE

@@ -617,6 +617,11 @@ html[data-theme=dark] #nvfab{color:#fff;background:radial-gradient(circle at 32%
 
 /* settings: no press pop on tap */
 #setb :is(*,button,summary):active{transform:none!important}
+@font-face{font-family:Manrope;font-weight:500;src:url(file:///android_asset/fonts/manrope_medium.ttf)}
+@font-face{font-family:Manrope;font-weight:700;src:url(file:///android_asset/fonts/manrope_bold.ttf)}
+#home #orb::before,#home #orb.gl::before,#home #orb.frames::before{box-shadow:none!important}
+#hcap{font-family:Manrope,sans-serif;font-size:16px;line-height:1.55;font-weight:500;letter-spacing:-.005em}
+#hcap b{font-size:12px;font-weight:700;letter-spacing:.01em}
 </style>
 <style id="patch">
 /* Position knobs: bigger --orb-down moves the home orb lower, bigger --nav-up lifts the bottom bar. */
@@ -806,7 +811,7 @@ const $=id=>document.getElementById(id);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const HAS=!!window.TarxNative;
 function sysDark(){try{return HAS?!!TarxNative.isDark():matchMedia('(prefers-color-scheme: dark)').matches}catch(e){return false}}
-const themeMode=()=>(typeof S!=='undefined'&&S.prefs&&S.prefs.theme)||'dark';
+const themeMode=()=>(typeof S!=='undefined'&&S.prefs&&S.prefs.theme)||'light';
 function isAppDark(){const m=themeMode();return m==='light'?false:m==='system'?sysDark():true}
 function hexLum(h){const n=parseInt(h.slice(1),16),c=[n>>16&255,n>>8&255,n&255].map(v=>{v/=255;return v<=.03928?v/12.92:Math.pow((v+.055)/1.055,2.4)});return .2126*c[0]+.7152*c[1]+.0722*c[2]}
 function contrast(a,b){const x=hexLum(a),y=hexLum(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05)}
@@ -830,12 +835,12 @@ function solidAccent(h,shown){const n=parseInt(h.slice(1),16),r=n>>16,g=n>>8&255
   if(Math.max(r,g,b)-Math.min(r,g,b)<24||contrast(h,'#131722')<2.4)c=shown;
   else if(contrast(c,'#ffffff')>=3.6)for(let i=0;i<12&&contrast(c,'#ffffff')<4.5;i++)c=mixHex(c,'#000000',.04);
   return [c,contrast(c,'#ffffff')>=4.5?'#ffffff':'#0b0d14']}
-const ACC=[['Iris','#6c72f5'],['Indigo','#4f46e5'],['Sky','#0284c7'],['Cyan','#0891b2'],['Lime','#65a30d'],['Gold','#ca8a04'],['Coral','#f43f5e'],['Magenta','#c026d3'],['Lavender','#9333ea'],['Brown','#92400e'],['Graphite','#18181b'],['Blue','#2563eb'],['Purple','#7c3aed'],['Teal','#0d9488'],['Green','#16a34a'],['Amber','#d97706'],['Orange','#ea580c'],['Red','#dc2626'],['Pink','#db2777']];
-let ACCNOW='#6c72f5';
+const ACC=[['Iris','#ea580c'],['Indigo','#4f46e5'],['Sky','#0284c7'],['Cyan','#0891b2'],['Lime','#65a30d'],['Gold','#ca8a04'],['Coral','#f43f5e'],['Magenta','#c026d3'],['Lavender','#9333ea'],['Brown','#92400e'],['Graphite','#18181b'],['Blue','#2563eb'],['Purple','#7c3aed'],['Teal','#0d9488'],['Green','#16a34a'],['Amber','#d97706'],['Orange','#ea580c'],['Red','#dc2626'],['Pink','#db2777']];
+let ACCNOW='#ea580c';
 const accName=h=>{const m=ACC.find(c=>c[1]===h);return m?m[0]:'Custom'};
 const accFg=h=>{const n=parseInt(h.slice(1),16),r=n>>16,g=n>>8&255,b=n&255;return (r*299+g*587+b*114)/1000>150?'#111':'#fff'};
 function orbHue(h){var n=parseInt(h.slice(1),16),r=(n>>16)/255,g=(n>>8&255)/255,b=(n&255)/255,x=Math.max(r,g,b),m=Math.min(r,g,b),d=x-m,l=(x+m)/2,s=d?d/(1-Math.abs(2*l-1)):0,u=0;if(d)u=60*(x===r?((g-b)/d+6)%6:x===g?(b-r)/d+2:(r-g)/d+4);var k=(s<.25||l<.15||l>.9?0:Math.round(u-211));document.documentElement.style.setProperty('--hspread',k?'.3':'1');document.documentElement.style.setProperty('--orbhue',k+'deg')}
-function applyAccent(h){h=/^#[0-9a-f]{6}$/i.test(h||'')?h.toLowerCase():'#6c72f5';
+function applyAccent(h){h=/^#[0-9a-f]{6}$/i.test(h||'')?h.toLowerCase():'#ea580c';
   ACCNOW=h;try{if(!HAS)localStorage.setItem('tarx.accent',h)}catch(e){}
   const shown=themedAccent(h);document.documentElement.style.setProperty('--ac',shown);orbHue(h);
   const sol=solidAccent(h,shown);document.documentElement.style.setProperty('--ac-solid',sol[0]);document.documentElement.style.setProperty('--ac-solid-fg',sol[1]);
@@ -907,7 +912,7 @@ document.querySelectorAll('[data-ic]').forEach(e=>{e.innerHTML=ic(e.dataset.ic)}
 const waiting={};let nid=1;const EV={};
 window.__tarx={res(id,ok,d){const w=waiting[id];delete waiting[id];if(w)ok?w.r(d):w.j(new Error(d))},ev(n,d){if(EV[n])EV[n](d)}};
 const MK={apps:[{packageName:'com.whatsapp',label:'WhatsApp',manual:false},{packageName:'com.spotify.music',label:'Spotify',manual:false}],actions:[{id:1,packageName:'com.whatsapp',name:'Message {contact}',steps:[{type:'LAUNCH',value:'com.whatsapp',timeoutMs:5000,retries:1},{type:'TAP',target:{text:'{contact}'},timeoutMs:5000,retries:1}],phrases:[]},{id:2,packageName:'com.whatsapp',name:'Delete chat',steps:[],phrases:[]}],aliases:[{alias:'mom',contactName:'Mother',number:'+91 98765 43210'}],runs:[{at:Date.now(),title:'Open Spotify',ok:true,detail:'Completed 1 steps'}]};
-const MP={autoSaveTasks:true,voiceOutput:'speaker',accent:'#6c72f5',theme:'dark',overlayOpacity:96,overlayBg:'auto',overlayText:14.5,overlayRadius:20,overlayOrb:60,overlayOutline:false,silenceSec:0.8,tarxFirst:false,turboSteps:false,model:'gemini-3.5-flash-lite',liveModel:'gemini-4-live',liveModels:[{id:'gemini-4-live',desc:'Gemini 4 Live'},{id:'gemini-3.8-live',desc:'Gemini 3.8 Live'}],volumeDoubleDown:true,volumeUpDown:false,floatingButton:false,confirmRisky:true,hasGeminiKey:false};
+const MP={autoSaveTasks:true,voiceOutput:'speaker',accent:'#ea580c',theme:'light',overlayOpacity:96,overlayBg:'auto',overlayText:14.5,overlayRadius:20,overlayOrb:60,overlayOutline:false,silenceSec:0.8,tarxFirst:false,turboSteps:false,model:'gemini-3.5-flash-lite',liveModel:'gemini-4-live',liveModels:[{id:'gemini-4-live',desc:'Gemini 4 Live'},{id:'gemini-3.8-live',desc:'Gemini 3.8 Live'}],volumeDoubleDown:true,volumeUpDown:false,floatingButton:false,confirmRisky:true,hasGeminiKey:false};
 const MM=[{id:'gemini-3.5-flash-lite',desc:'Preview sample model'}];
 function mock(m,a){
   const r={boot:()=>({dark:true,flavorAll:true,version:'preview',prefs:{...MP},data:{...MK},perms:[{id:'accessibility',title:'Accessibility service',why:'Performs taps.',group:'core',granted:true},{id:'mic',title:'Microphone',why:'Listen.',group:'core',granted:false},{id:'contacts',title:'Contacts',why:'Shortcuts.',group:'ondemand',granted:false}]}),
@@ -1317,7 +1322,7 @@ function cpkHsv(hex){var n=parseInt(hex.slice(1),16),r=(n>>16&255)/255,g=(n>>8&2
 function cpkRecentGet(){try{var a=JSON.parse(localStorage.getItem('tarxRecentColors')||'[]');return Array.isArray(a)?a.filter(function(x){return cpkParse(x)}).slice(0,8):[]}catch(e){return[]}}
 function cpkRecent(hex){try{var a=cpkRecentGet().filter(function(x){return x!==hex});a.unshift(hex);localStorage.setItem('tarxRecentColors',JSON.stringify(a.slice(0,8)))}catch(e){}}
 function cpkGrid(el,list,cur){el.innerHTML=list.length?list.map(function(x){return'<button class="cps'+(cur===x?' sel':'')+'" data-cp="c" data-c="'+x+'" style="background:'+x+'" aria-label="'+x+'"></button>'}).join(''):'<span class="cpem">No recent colors</span>'}
-function cpkDefaultFor(k){return k==='accent'?'#6c72f5':k==='overlayBg'?ovBg():(WDEF[k]||'#111827')}
+function cpkDefaultFor(k){return k==='accent'?'#ea580c':k==='overlayBg'?ovBg():(WDEF[k]||'#111827')}
 function cpkCurrentFor(k){return cpkParse(k==='accent'?ACCNOW:k==='overlayBg'?ovBg():wdg()[k])||cpkDefaultFor(k)}
 function cpkPaint(src){var c=CPK;if(!c)return;var a=cpkRgb(c.h,c.s,c.v),hex=cpkToHex(c.h,c.s,c.v),k=$('cpsvk'),hk=$('cphuk');
   $('cpsv').style.background='linear-gradient(to top,#000,rgba(0,0,0,0)),linear-gradient(to right,#fff,hsl('+Math.round(c.h)+',100%,50%))';
@@ -1715,7 +1720,7 @@ const ACT={
   },
   vout(d){S.prefs.voiceOutput=d.id;sp('voiceOutput',d.id).then(renderSettings);renderSettings()},
   acc(d){S.prefs.accent=d.id;applyAccent(d.id);ovPrev();wdgPrev();sp('accent',d.id)},
-  accReset(){S.prefs.accent='#6c72f5';applyAccent('#6c72f5');ovPrev();wdgPrev();sp('accent','#6c72f5')},
+  accReset(){S.prefs.accent='#ea580c';applyAccent('#ea580c');ovPrev();wdgPrev();sp('accent','#ea580c')},
   ovline(d){const v=d.id==='on';S.prefs.overlayOutline=v;sp('overlayOutline',v);renderSettings()},
   ovcorner(d){const v=d.id==='pixel'?0:20;S.prefs.overlayRadius=v;sp('overlayRadius',v);renderSettings()},
     ovbg(d){S.prefs.overlayBg=d.id;sp('overlayBg',d.id).then(renderSettings);renderSettings()},
@@ -1868,18 +1873,19 @@ function setHomeCap(who,body,holdMs){
   clearTimeout(hcapT);
   const txt=String(body||'').trim();
   if(!txt){el.classList.remove('has');el.innerHTML='';return}
-  el.innerHTML=(who?'<b'+(who==='YOU'?' class="u"':'')+'>'+esc(who)+'</b>':'')+esc(txt);
+  el.innerHTML=(who?'<b'+(who==='You'?' class="u"':'')+'>'+esc(who)+'</b>':'')+esc(txt);
   el.classList.add('has');
   if(holdMs>0)hcapT=setTimeout(()=>{el.classList.remove('has');el.innerHTML=''},holdMs);
 }
 function syncHomeCap(d){
   if(!Array.isArray(d)||!d.length)return;
-  const x=d[d.length-1],txt=String((x&&x.text)||'').trim();
+  const x=d[d.length-1];if(!x||(x.kind!=='you'&&x.kind!=='tarx'))return;
+  const txt=String((x&&x.text)||'').trim();
   if(!txt)return;
-  const who=x.kind==='you'?'YOU':'TARX',sig=who+'|'+txt;
+  const who=x.kind==='you'?'You':'Tarx',sig=who+'|'+txt;
   if(sig===hcapSig)return;
   hcapSig=sig;
-  const ms=who==='YOU'?4200:Math.min(16000,Math.max(3600,txt.length*65+1800));
+  const ms=who==='You'?4200:Math.min(16000,Math.max(3600,txt.length*65+1800));
   setHomeCap(who,txt,S.live?0:ms);
 }
 EV.liveMode=d=>{S.liveMode=Number(d)||0;const rep=S.live&&S.liveMode===2;if(rep)clearTimeout(spT);$('ph').classList.toggle('speaking',rep);syncOrbMic()};EV.live=d=>{const was=S.live;S.live=!!d;if(!S.live){S.liveMode=0;setGlow(0);if($('hcap')&&$('hcap').classList.contains('has')){clearTimeout(hcapT);hcapT=setTimeout(()=>setHomeCap('','',0),2400)}}renderLive();renderChat();renderSettings();if(was&&!S.live)loadLive()};
@@ -2581,6 +2587,7 @@ const read=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){re
 const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}};
 let mine=read('wpMine',[]),cur=read('wpCur','tarx');if(cur==='teal')cur='soft';
 /* one time: phones that saved the old waves default move to the accent glow; picking Flow waves again stays */
+if(!read('wpTwo',0)){if(cur!=='soft'&&!(mine[+cur]))cur='tarx';save('wpCur',cur);save('wpTwo',1);save('wpMinimal',1);save('wpV2',1);save('wpV3',1)}
 if(!read('wpMinimal',0)){cur='black';save('wpCur',cur);save('wpMinimal',1)}
 if(!read('wpV2',0)){if(cur==='glow'){cur='soft';save('wpCur',cur)}save('wpV2',1)}
 /* one time: the old default was plain black; the new default is the Tarx surface */
@@ -2613,7 +2620,7 @@ function draw(force){
   const g=[...setb.querySelectorAll('.sgrp')].find(e=>e.querySelector('.sgrph')?.textContent.trim()==='Look');
   if(!g)return;const old=g.querySelector('.wp');if(old&&!force)return;old&&old.remove();
   const d=document.createElement('div');d.className='wp';
-  d.innerHTML='<div style="margin-bottom:10px">Wallpaper</div>'+('<div style="display:flex;flex-wrap:wrap;gap:10px">'+tile('tarx','Tarx',root.dataset.theme==='light'?'#f7f8fc':'#090b11')+tile('soft','Accent glow',look('soft'))+tile('glow','Flow waves',root.dataset.theme==='light'?LP.glow:'var(--waves,url(waves.svg)) center/cover')+tile('black','Plain',root.dataset.theme==='light'?'#f7f8fc':'#000')+tile('blue','Blue waves',look('blue'))+tile('violet','Violet glow',look('violet'))+EXTRA.map(e=>tile(e[0],e[1],look(e[0]))).join('')+mine.map((u,i)=>tile(String(i),'Your photo '+(i+1),img(u))).join('')+(mine.length<4?tile('add','Add photo','transparent'):'')+'</div>'+(cur in P?'':'<button data-wp="del" class="chip" style="margin-top:12px">Remove this photo</button>'));
+  d.innerHTML='<div style="margin-bottom:10px">Wallpaper</div>'+('<div style="display:flex;flex-wrap:wrap;gap:10px">'+tile('tarx','Tarx',root.dataset.theme==='light'?'#f7f8fc':'#090b11')+tile('soft','Accent glow',look('soft'))+mine.map((u,i)=>tile(String(i),'Your photo '+(i+1),img(u))).join('')+(mine.length<4?tile('add','Add photo','transparent'):'')+'</div>'+(cur in P?'':'<button data-wp="del" class="chip" style="margin-top:12px">Remove this photo</button>'));
   g.querySelector('.slist').appendChild(d)}
 new MutationObserver(()=>draw()).observe(setb,{childList:true,subtree:true});
 new MutationObserver(()=>{apply();draw(true)}).observe(root,{attributes:true,attributeFilter:['data-theme']});
@@ -2633,10 +2640,10 @@ const calm=matchMedia('(prefers-reduced-motion:reduce)');
 const cur=LOOK.idle.slice();let pos=0,ang=0,t=0,last=0;
 /* loudness of voices and music: read ~20 times a second, rises fast and falls slowly so the lines move with the sound */
 let aim=0,amp=0,askedAt=0,hi=0,fine=0;
-function hear(now,dt){if(now-askedAt>30){askedAt=now;try{aim=Math.min(1,Math.max(0,parseFloat(window.TarxNative.audioLevel())||0))}catch(e){aim=0}
+function hear(now,dt){if(now-askedAt>60){askedAt=now;try{aim=Math.min(1,Math.max(0,parseFloat(window.TarxNative.audioLevel())||0))}catch(e){aim=0}
     try{hi=Math.min(1,Math.max(0,parseFloat(window.TarxNative.audioDetail())||0))}catch(e){hi=0}}
-  fine+=(hi-fine)*Math.min(1,dt*(hi>fine?30:12));window.orbFine=fine;
-  const want=Math.min(1,Math.sqrt(aim)*1.35);amp+=(want-amp)*Math.min(1,dt*(want>amp?24:9));window.orbAmp=amp}
+  fine+=(hi-fine)*Math.min(1,dt*(hi>fine?30:12));window.orbFine=fine*.35;
+  const want=Math.min(.4,Math.sqrt(aim)*.45);amp+=(want-amp)*Math.min(1,dt*(want>amp?10:7));window.orbAmp=amp}
 function frame(p,size,alpha,rot){const i=Math.floor(p)%N,f=p%1;g.save();g.translate(cv.width/2,cv.height/2);g.rotate(rot);
   g.globalAlpha=alpha*(1-f);g.drawImage(fr[i],-size/2,-size/2,size,size);
   g.globalCompositeOperation='lighter';g.globalAlpha=alpha*f;g.drawImage(fr[(i+1)%N],-size/2,-size/2,size,size);g.restore()}
@@ -2694,8 +2701,8 @@ var lost=false;c.addEventListener('webglcontextlost',function(e){e.preventDefaul
 var t=0,l=0,last=0,lv=0,sw=0,spd=.7,avg=0,kick=0,hue=0,shown=0,quiet=9;
 (function f(now){if(lost)return;requestAnimationFrame(f);
 /* 30 fps at rest, 60 while active; nothing while hidden. The old every-frame, full-density draw was the lag. */
-if(document.hidden||now-last<(ph.dataset.orb==='idle'&&!window.orbAmp?32:15))return;var dt=Math.min(.05,(now-last)/1000||0);last=now;
-if(!c.offsetWidth)return;var s=Math.min(420,Math.round(c.offsetWidth*devicePixelRatio));if(c.width!==s){c.width=c.height=s;g.viewport(0,0,s,s)}
+if(document.hidden||now-last<32)return;var dt=Math.min(.05,(now-last)/1000||0);last=now;
+if(!c.offsetWidth)return;var s=Math.min(300,Math.round(c.offsetWidth*devicePixelRatio));if(c.width!==s){c.width=c.height=s;g.viewport(0,0,s,s)}
 /* same speed, voice swell and shake as the floating overlay orb (OrbView.kt) */
 var m=ph.dataset.orb,sp=m==='speaking'||ph.classList.contains('speaking');
 spd+=((sp?1.7:m==='thinking'?3:m==='listening'?1.3:.7)-spd)*Math.min(1,dt*3);

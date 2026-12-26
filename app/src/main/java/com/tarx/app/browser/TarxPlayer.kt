@@ -58,16 +58,112 @@ object TarxPlayer {
     }
 
     /** One embedded player that stays loaded: a new song is only loadVideoById, no page reload. */
-    private const val SHELL = """<!doctype html><html><body style="margin:0"><div id="p"></div><script>
-var P,ready=false,want=null,held=null,err=0,dead=0;
-function onYouTubeIframeAPIReady(){P=new YT.Player('p',{width:320,height:180,playerVars:{autoplay:1,playsinline:1},events:{
-onReady:function(){ready=true;if(want)tarxLoad(want)},onStateChange:function(e){if(held&&e.data===1){P.pauseVideo();P.seekTo(0,true)}},onError:function(e){err=e.data}}})}
-function tarxLoad(id){var pre=held===id&&!err;held=null;want=id;err=0;if(ready){P.unMute();if(pre)P.playVideo();else P.loadVideoById(id)}}
+    private const val SHELL = """<!doctype html><html><body style="margin:0"><div id="p"></div><div id="q"></div><script>
+var P,Q,ready=false,want=null,held=null,err=0,dead=0,cued=null,ramp=0;
+function make(el,done){return new YT.Player(el,{width:320,height:180,playerVars:{autoplay:1,playsinline:1},events:{onReady:done,
+onStateChange:function(e){var t=e.target;if(t===P){if(held&&e.data===1){t.pauseVideo();t.seekTo(0,true)}if(e.data===0&&cued)tarxCross(cued,300)}else if(cued&&!ramp&&e.data===1){t.pauseVideo();t.seekTo(0,true)}},
+onError:function(e){if(e.target===P)err=e.data;else cued=null}}})}
+function onYouTubeIframeAPIReady(){P=make('p',function(){ready=true;P.ok=true;if(want)tarxLoad(want)});Q=make('q',function(){Q.ok=true;if(cued)tarxCue(cued)})}
+function settle(){if(!ramp)return;clearInterval(ramp);ramp=0;Q.stopVideo();Q.setVolume(100);P.setVolume(100);loadQ()}
+function tarxLoad(id){var pre=held===id&&!err;held=null;want=id;err=0;if(ready){settle();P.unMute();P.setVolume(100);if(pre)P.playVideo();else P.loadVideoById(id)}}
 function tarxPrep(id){if(!ready||held===id||(want&&!held&&P.getPlayerState()!==0))return;want=id;held=id;err=0;P.mute();P.loadVideoById(id)}
-function tarxStop(){want=null;held=null;if(ready)P.stopVideo()}
+function tarxCue(id){cued=id;if(!ramp)loadQ()}
+function loadQ(){if(cued&&Q&&Q.ok){Q.mute();Q.loadVideoById(cued)}}
+function tarxCross(id,ms){if(cued!==id||!Q||!Q.ok)return false;settle();var o=P;P=Q;Q=o;cued=null;want=id;held=null;err=0;
+P.setVolume(0);P.unMute();P.playVideo();var t0=0,w0=Date.now();
+// the old song stays loud until the new one is really audible, then an equal-power fade
+ramp=setInterval(function(){if(!t0){if(P.getPlayerState()!==1&&Date.now()-w0<2500)return;t0=Date.now()}var k=Math.min(1,(Date.now()-t0)/ms);P.setVolume(Math.round(100*Math.sin(k*1.5708)));Q.setVolume(Math.round(100*Math.cos(k*1.5708)));if(k>=1)settle()},50);return true}
+function tarxStop(){want=null;held=null;cued=null;settle();if(ready){P.stopVideo();if(Q&&Q.ok)Q.stopVideo()}}
+setInterval(function(){if(!ready||!cued||ramp||held||P.getPlayerState()!==1)return;var d=P.getDuration();if(d>30&&d-P.getCurrentTime()<=6)tarxCross(cued,5000)},300);
 function tarxState(id){if(dead)return 'error';if(err)return 'error'+err;if(!ready)return 'wait';var d=P.getVideoData();
 return d&&d.video_id===id&&P.getPlayerState()===1&&P.getCurrentTime()>0.05?'playing':'wait'}
 </script><script src="https://www.youtube.com/iframe_api" onerror="dead=1"></script></body></html>"""
+
+    // ---------- what plays next: auto change is always on ----------
+    private val history = ArrayList<String>()
+    private val upcoming = ArrayList<String>()
+    private var songNow = ""
+    private var switchedAt = 0L
+    private var filling = false
+    private var filledAt = 0L
+    private var stalledSince = 0L
+
+    /** Called whenever the player reports its video: keeps the next one lined up. Main thread. */
+    fun onSong(id: String) {
+        if (id.isEmpty() || id == songNow) return
+        // just after a switch the old video may still be reported
+        if (id == history.lastOrNull() && android.os.SystemClock.elapsedRealtime() - switchedAt < 5_000L) return
+        if (songNow.isNotEmpty()) history.add(songNow)
+        songNow = id; current = id
+        upcoming.removeAll { it == id || it in history }
+        cueNext()
+        if (upcoming.size < 3) fill(id)
+    }
+
+    private fun cueNext() {
+        val next = upcoming.firstOrNull() ?: return
+        if (embedded) ghost?.evaluateJavascript("window.tarxCue&&tarxCue('$next')", null)
+    }
+
+    /** YouTube's own mix for this song, read in the background. */
+    private fun fill(id: String) {
+        if (filling) return
+        filling = true; filledAt = android.os.SystemClock.elapsedRealtime()
+        Thread {
+            val found = runCatching {
+                val c = java.net.URL("https://www.youtube.com/youtubei/v1/next?prettyPrint=false").openConnection() as java.net.HttpURLConnection
+                c.connectTimeout = 4000; c.readTimeout = 4000; c.doOutput = true
+                c.setRequestProperty("Content-Type", "application/json")
+                val body = """{"context":{"client":{"clientName":"WEB","clientVersion":"2.20261201.00.00","hl":"en","gl":"IN"}},"videoId":"$id","playlistId":"RD$id"}"""
+                c.outputStream.use { it.write(body.toByteArray()) }
+                val text = try { c.inputStream.bufferedReader().use { it.readText() } } finally { c.disconnect() }
+                Regex("\"(?:playlistPanelVideoRenderer|compactVideoRenderer)\":\\{.{0,3000}?\"videoId\":\"([\\w-]{11})\"|\"contentId\":\"([\\w-]{11})\"", RegexOption.DOT_MATCHES_ALL)
+                    .findAll(text).map { it.groupValues[1].ifEmpty { it.groupValues[2] } }.distinct().take(20).toList()
+            }.getOrDefault(emptyList())
+                .ifEmpty { com.tarx.app.browser.MoreSongs.like(PlayerService.current()?.artist.orEmpty()) }
+            main.post {
+                filling = false
+                if (!active || songNow != id) return@post
+                var fresh = found.filter { it != id && it !in history && it !in upcoming }
+                // everything in the mix was already heard: repeat older ones rather than stop
+                if (fresh.isEmpty() && upcoming.isEmpty()) fresh = found.filter { it != id && it !in history.takeLast(5) }
+                upcoming.addAll(fresh)
+                cueNext()
+            }
+        }.start()
+    }
+
+    /** Moves to the next or previous song with a short fade. False when nothing is lined up. Main thread. */
+    private fun step(forward: Boolean): Boolean {
+        val g = ghost ?: return false
+        val id = (if (forward) upcoming.removeFirstOrNull() else history.removeLastOrNull()) ?: return false
+        if (songNow.isNotEmpty()) { if (forward) history.add(songNow) else upcoming.add(0, songNow) }
+        songNow = id; current = id; switchedAt = android.os.SystemClock.elapsedRealtime()
+        if (embedded) g.evaluateJavascript("tarxCross('$id',1200)||tarxLoad('$id')", null) else appContext?.let { playAsync(it, id, "Music") }
+        cueNext()
+        if (upcoming.size < 3) fill(id)
+        return true
+    }
+
+    /** A song that ended or cannot be played moves on by itself. Called with each status poll. */
+    fun tick() {
+        val g = ghost ?: return
+        if (!active) return
+        val t = android.os.SystemClock.elapsedRealtime()
+        if (upcoming.isEmpty() && songNow.isNotEmpty() && t - filledAt > 10_000L) fill(songNow)
+        // a song that never starts: push it once more, then move on (a paused song is left alone)
+        if (embedded) g.evaluateJavascript("window.P&&P.getPlayerState&&!held&&want?P.getPlayerState():1") { raw ->
+            val state = raw?.toIntOrNull() ?: 1
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (state != -1 && state != 5 && state != 3) stalledSince = 0L
+            else if (stalledSince == 0L) stalledSince = now
+            else if (now - stalledSince > 15_000L && state != 3) { stalledSince = 0L; control("next") }
+            else if (now - stalledSince > 4_000L) g.evaluateJavascript("P.playVideo()", null)
+        }
+        val code = if (embedded) "window.P&&P.getPlayerState?(!held&&(err>0||P.getPlayerState()===0)):false"
+            else "(function(){var v=document.querySelector('video');return !!(v&&v.ended)})()"
+        g.evaluateJavascript(code) { if (it == "true" && android.os.SystemClock.elapsedRealtime() - switchedAt > 5_000L) { switchedAt = android.os.SystemClock.elapsedRealtime(); control("next") } }
+    }
 
     private var embedded = false
     private var current: String? = null
@@ -177,7 +273,11 @@ return d&&d.video_id===id&&P.getPlayerState()===1&&P.getCurrentTime()>0.05?'play
     suspend fun play(ctx: Context, id: String?, query: String): Boolean = withContext(Dispatchers.Main) {
         val direct = com.tarx.app.assistant.SongPlay.direct(ctx)
         // Everything plays in Tarx's own browser; the stream player is not used.
-        if (direct) ghost(ctx)?.let { return@withContext playGhost(ctx, it, id, query) }
+        if (direct) ghost(ctx)?.let {
+            val ok = playGhost(ctx, it, id, query)
+            if (!ok) PlayerService.send(ctx, PlayerService.PAUSED, null)
+            return@withContext ok
+        }
         // Leaving direct mode: drop the background view so two songs never overlap.
         ghost?.let { g -> runCatching { g.context.getSystemService(android.view.WindowManager::class.java).removeView(g); g.destroy() }; ghost = null }
         val s = space(ctx) ?: return@withContext false
@@ -200,6 +300,7 @@ return d&&d.video_id===id&&P.getPlayerState()===1&&P.getCurrentTime()>0.05?'play
             if (here && js(pane, START).contains("playing")) return@withContext true
             delay(100)
         }
+        PlayerService.send(ctx, PlayerService.PAUSED, null)
         false
     }
 
@@ -210,7 +311,7 @@ return d&&d.video_id===id&&P.getPlayerState()===1&&P.getCurrentTime()>0.05?'play
 
     /** Video id, position and length in ms, and whether it is paused. Main thread. */
     fun status(done: (String, Long, Long, Boolean) -> Unit) = onPage(
-        "(function(){if(window.tarxState&&window.P&&P.getCurrentTime){var d=P.getVideoData();return [d?d.video_id:'',P.getCurrentTime()||0,P.getDuration()||0,P.getPlayerState()===2||P.getPlayerState()===0]}" +
+        "(function(){if(window.tarxState&&window.P&&P.getCurrentTime){var d=P.getVideoData();return [d?d.video_id:'',P.getCurrentTime()||0,P.getDuration()||0,P.getPlayerState()!==1&&P.getPlayerState()!==3]}" +
             "var v=document.querySelector('video');return v?[new URLSearchParams(location.search).get('v')||'',v.currentTime||0,v.duration||0,v.paused]:null})()"
     ) { raw ->
         runCatching {
@@ -247,6 +348,10 @@ return d&&d.video_id===id&&P.getPlayerState()===1&&P.getCurrentTime()>0.05?'play
                 FastPlayer.stop()   // next / previous need the watch page's list
                 appContext?.let { ghost(it) }
             }
+            if (act == "next" && step(true) || (act == "previous" || act == "prev") && step(false)) {
+                appContext?.let { PlayerService.send(it, PlayerService.PLAYING, null) }
+                return@post
+            }
             val g = ghost
             val pane = BrowserVoice.space?.player
             if (g == null && pane == null) return@post
@@ -265,7 +370,7 @@ return d&&d.video_id===id&&P.getPlayerState()===1&&P.getCurrentTime()>0.05?'play
                     else -> current?.let { id ->   // next / previous need the watch page's own list
                         embedded = false
                         g.loadUrl("https://m.youtube.com/watch?v=$id")
-                        if (act == "next") main.postDelayed({ g.evaluateJavascript(NEXT, null) }, 3_000L)
+                        if (act == "next") main.postDelayed({ g.evaluateJavascript(NEXT, null) }, 1_500L)
                     }
                 }
             } else if (g != null) g.evaluateJavascript(code, null) else pane?.js(code) {}
@@ -282,6 +387,7 @@ return d&&d.video_id===id&&P.getPlayerState()===1&&P.getCurrentTime()>0.05?'play
         if (!active) return
         turn++
         active = false
+        history.clear(); upcoming.clear(); songNow = ""
         FastPlayer.stop()
         main.post {
             ghost?.let { if (embedded) it.evaluateJavascript("window.tarxStop&&tarxStop()", null) else loadShell(it) }

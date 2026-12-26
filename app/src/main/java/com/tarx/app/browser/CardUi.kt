@@ -72,6 +72,7 @@ internal class CardUi(private val k: Kit, private val open: (String) -> Unit, pr
         "compare" -> Icons.COMPARE to "Compare"
         "steps" -> Icons.STEPS to "Steps"
         "video" -> Icons.PLAY to "Video"
+        "images" -> Icons.INFO to "Photos"
         "place" -> Icons.PIN to "Places"
         "train", "trains" -> Icons.TRAIN to "Trains"
         else -> Icons.INFO to "About"
@@ -89,6 +90,13 @@ internal class CardUi(private val k: Kit, private val open: (String) -> Unit, pr
             "calc", "currency" -> {
                 k.put(body, k.text(card.getString("title"), 11f, k.mute, lines = 2))
                 k.put(body, k.text(card.getString("big"), 28f, k.ink, true, 2), 4)
+            }
+            "images" -> {
+                val all = card.getJSONArray("images")
+                k.put(body, k.picture(all.getString(0), 12), 0, k.dp(170))
+                if (all.length() > 1) k.put(body, k.row().apply {
+                    for (i in 1 until all.length()) addView(k.picture(all.getString(i)), LinearLayout.LayoutParams(0, k.dp(72), 1f).apply { if (i > 1) marginStart = k.dp(4) })
+                }, 4)
             }
             "video" -> {
                 val play = card.getString("play")
@@ -192,10 +200,14 @@ internal class CardUi(private val k: Kit, private val open: (String) -> Unit, pr
             }
             k.put(body, strip, 0, k.dp(64))
         }
+        val detailed = Regex("(?i)\\b(detail|details|detailed|list|top \\d+|steps|step by step|explain|full)\\b").containsMatchIn(d.optString("query"))
         val first = results.firstOrNull()?.optString("snippet").orEmpty()
-        val lead = d.optString("answer").ifBlank { sentences(first).take(2).joinToString(" ").ifBlank { first } }.take(260)
-        if (lead.isNotBlank()) k.put(body, k.text(lead, 12f, lines = 5).apply { setOnClickListener { maxLines = 40 } })
-        results.take(3).forEachIndexed { n, r ->
+        val lead = d.optString("answer").ifBlank { sentences(first).take(if (detailed) 5 else 2).joinToString(" ").ifBlank { first } }.take(if (detailed) 700 else 260)
+        if (lead.isNotBlank()) k.put(body, k.text(lead, 12f, lines = if (detailed) 40 else 5).apply { setOnClickListener { maxLines = 40 } })
+        if (detailed) list(d.optJSONArray("facts")).take(8).forEachIndexed { i, f ->
+            k.put(body, k.text("${i + 1}. " + f.optString("text"), 11.5f, lines = 0), 6)
+        }
+        results.take(if (detailed) 5 else 3).forEachIndexed { n, r ->
             val url = r.optString("url")
             k.divider(body)
             k.put(body, k.row().apply {

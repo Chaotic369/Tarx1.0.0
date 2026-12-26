@@ -342,7 +342,7 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
             val pd = Defaults.music(app)?.takeIf { it != "internal" } ?: "youtube"
             val named = s.target?.takeIf { it in DefaultsTalk.NAMES && it != "youtube" }
             val route = SearchRoute.resolve(s.query, s.target, front, s.play, pd)
-            if (s.play && (s.target == null || s.target == "youtube" || s.target == "browser" || named != null) && !live.isOffScreen()) {
+            if (s.play && (s.target == null || s.target == "youtube" || s.target == "browser" || named != null)) {
                 val song = SongPlay.clean(s.query).ifBlank { s.query }
                 val ask = Defaults.question(app, song, named)
                 if (ask != null) { why = ask; live.addEntry("tarx", ask); false }

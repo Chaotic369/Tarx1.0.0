@@ -92,11 +92,20 @@ internal object MusicCard {
                 words.text = "Finding lyrics\u2026"
                 scroll.scrollTo(0, 0)
                 val mine = ++request
+                val video = if (t.controller == null) PlayerService.videoId else ""
                 Thread {
-                    val found = runCatching { Lyrics.find(t.title, t.artist, t.length / 1000L) }
+                    val found = runCatching { Lyrics.find(t.title, t.artist, t.length / 1000L, video) }
                     main.post {
                         if (mine != request) return@post
-                        words.text = found.fold({ it ?: "No exact English-letter lyrics for this song." }, { "Could not reach the lyrics service." })
+                        val text = found.getOrNull()
+                        words.text = text ?: if (found.isFailure) "Could not reach the lyrics services." else "No lyrics found."
+                        // nothing in the lyrics services: the web search opens by itself
+                        if (text == null && found.isSuccess) {
+                            val link = "https://www.google.com/search?q=" + android.net.Uri.encode("${LyricsMatch.display(t.title)} ${t.artist.removeSuffix(" - Topic")} lyrics")
+                            close()
+                            BrowserVoice.openFull(c.applicationContext, link)
+                            return@post
+                        }
                         touched()
                     }
                 }.start()

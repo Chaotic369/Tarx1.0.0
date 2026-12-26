@@ -97,6 +97,11 @@ internal fun uiFont(c: Context, medium: Boolean): Typeface {
     return face
 }
 
+private var captionFace: Typeface? = null
+/** Manrope for the You / Tarx captions. */
+internal fun captionFont(c: Context): Typeface = captionFace
+    ?: runCatching { Typeface.createFromAsset(c.assets, "fonts/manrope_medium.ttf") }.getOrDefault(uiFont(c, true)).also { captionFace = it }
+
 /** 24x24 vector icon (solid or stroke); caches scaled Path outside onDraw. */
 internal class SvgIconView(c: Context, d: String, private val filled: Boolean = false) : View(c) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -164,6 +169,7 @@ internal class SvgIconView(c: Context, d: String, private val filled: Boolean = 
 }
 
 class OverlayManager(internal val ctx: Context) {
+    private val CLOCK = "M12 4a8 8 0 1 0 0.01 0z M12 8v4l3 2"
     companion object {
         const val ORB_IDLE = 0; const val ORB_LISTENING = 1; const val ORB_SPEAKING = 2; const val ORB_WORKING = 3
         private const val SVG_PAUSE = "M7.5,4.5 H9.3 A1,1 0 0 1 10.3,5.5 V18.5 A1,1 0 0 1 9.3,19.5 H7.5 A1,1 0 0 1 6.5,18.5 V5.5 A1,1 0 0 1 7.5,4.5 Z M14.7,4.5 H16.5 A1,1 0 0 1 17.5,5.5 V18.5 A1,1 0 0 1 16.5,19.5 H14.7 A1,1 0 0 1 13.7,18.5 V5.5 A1,1 0 0 1 14.7,4.5 Z"
@@ -194,7 +200,7 @@ class OverlayManager(internal val ctx: Context) {
     internal data class TimerFace(val label: String, val clock: String, val paused: Boolean, val done: Boolean)
 
     @Volatile internal var accentLight = Color.parseColor("#64748B")
-    @Volatile internal var liveAccent = Color.parseColor("#6C72F5")
+    @Volatile internal var liveAccent = Color.parseColor("#EA580C")
     @Volatile internal var lastAccentHex = ""
 
     internal val idleToTimer = Runnable { liveTalking = false; syncSlot() }
@@ -312,14 +318,10 @@ class OverlayManager(internal val ctx: Context) {
         private val shTop = dp(10)
         private val shBot = dp(14)
         private val surface = LinearLayout(c)
-        val orb = OrbView(c).apply { liveActive = true }
+        val orb = OrbView(c).apply { liveActive = true; musicViz = true }
         val tv = TextView(c)
         val cap = LinearLayout(c)
         private val talkRow = LinearLayout(c)
-        private val tBox = LinearLayout(c)
-        private val tDial = LinearLayout(c)
-        private val tLabel = TextView(c)
-        private val tClock = TextView(c)
         private val tBtns = LinearLayout(c)
         private val tIcons = ArrayList<SvgIconView>()
         private val tPauseIcon: SvgIconView
@@ -334,61 +336,6 @@ class OverlayManager(internal val ctx: Context) {
             val l = IntArray(2); surface.getLocationOnScreen(l)
             return android.graphics.Rect(l[0], l[1], l[0] + surface.width, l[1] + surface.height)
         }
-        private val tSweep = object : Drawable() {
-            private val dotP = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-            private val headP = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-            private val haloP = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-            private val dotCount = 36
-            private val amberLight = Color.parseColor("#D97706")
-            private val amberDark = Color.parseColor("#FBBF24")
-            var progress: Float = 0f
-                set(v) {
-                    val cl = v.coerceIn(0f, 1f)
-                    if (kotlin.math.abs(cl - field) >= 0.002f) { field = cl; invalidateSelf() }
-                }
-            var onLight: Boolean = true
-            override fun draw(c: Canvas) {
-                val b = bounds; if (b.isEmpty) return
-                val cx = b.exactCenterX(); val cy = b.exactCenterY()
-                val radius = (minOf(b.width(), b.height()) * 0.44f).coerceAtLeast(1f)
-                val baseR = (radius * 0.017f).coerceAtLeast(1.5f)
-                val dimCol = if (onLight) 0x330F172A else 0x30FFFFFF
-                val onCol = if (onLight) 0xA8111827.toInt() else 0xA8FFFFFF.toInt()
-                val startCol = if (onLight) 0xCC111827.toInt() else 0xCCFFFFFF.toInt()
-                val hiCol = if (onLight) amberLight else amberDark
-                val act = (progress * dotCount).toInt().coerceIn(0, dotCount)
-                val headIdx = if (act <= 0) 0 else (act - 1).coerceIn(0, dotCount - 1)
-                val twoPi = 2.0 * kotlin.math.PI
-                val halfPi = kotlin.math.PI * 0.5
-                var hx = cx; var hy = cy - radius
-                for (i in 0 until dotCount) {
-                    val a = (i.toDouble() / dotCount) * twoPi - halfPi
-                    val x = cx + (kotlin.math.cos(a) * radius).toFloat()
-                    val y = cy + (kotlin.math.sin(a) * radius).toFloat()
-                    if (i == headIdx) { hx = x; hy = y }
-                    val isStart = i == 0
-                    val isOn = i < act
-                    dotP.color = when {
-                        isStart -> startCol
-                        isOn -> onCol
-                        else -> dimCol
-                    }
-                    val r = when {
-                        isStart -> baseR * 1.3f
-                        isOn -> baseR * 1.15f
-                        else -> baseR
-                    }
-                    c.drawCircle(x, y, r, dotP)
-                }
-                haloP.color = ColorUtils.setAlphaComponent(hiCol, if (onLight) 0x36 else 0x44)
-                c.drawCircle(hx, hy, baseR * 4.4f, haloP)
-                headP.color = hiCol
-                c.drawCircle(hx, hy, baseR * 1.9f, headP)
-            }
-            override fun setAlpha(alpha: Int) { dotP.alpha = alpha; headP.alpha = alpha; haloP.alpha = alpha; invalidateSelf() }
-            override fun setColorFilter(cf: ColorFilter?) { dotP.colorFilter = cf; headP.colorFilter = cf; haloP.colorFilter = cf; invalidateSelf() }
-            @Deprecated("Deprecated in Java") override fun getOpacity() = PixelFormat.TRANSLUCENT
-        }
         private val want = HashMap<View, Boolean>()
         private val tray = OverlayTray(c, onType = { showTypeBox() }, onHideText = { captionsOn = !captionsOn; relayout() }, onEnd = { onEnd() })
         var isLightSurface = true
@@ -401,16 +348,18 @@ class OverlayManager(internal val ctx: Context) {
         private var lift = 0f
         
 
-        /** Allowed window x: an offset from the centre for the caption card, from the left for the timer. */
+        /** Allowed window x: an offset from the centre. */
         private fun xRange(): IntRange {
             val free = (ctx.resources.displayMetrics.widthPixels - width.coerceAtLeast(dp(60))).coerceAtLeast(0)
-            return if (timerOnly) 0..free else -(free / 2)..(free / 2)
+            return -(free / 2)..(free / 2)
         }
 
         private fun relayout() {
-            val timer = want[tBox] == true
-            val song = songTitle?.takeIf { !timerOnly && !timer && !talking && !orbOnly && extra == null && tray.visibility != VISIBLE }
-            val open = timerOnly || timer || !orbOnly || extra != null || tray.visibility == VISIBLE
+            val free = !talking && extra == null && tray.visibility != VISIBLE
+            val timer = mini && free   // the timer wins the slot over the song name
+            val song = songTitle?.takeIf { !mini && !orbOnly && free }
+            val slotted = timer || song != null
+            val open = mini || !orbOnly || extra != null || tray.visibility == VISIBLE
             val changed = expanded != null && expanded != open
             expanded = open
             val size = if (open) smallOrbPx else smallOrbPx * 3 / 2
@@ -428,16 +377,18 @@ class OverlayManager(internal val ctx: Context) {
             surface.elevation = if (open) lift else 0f
             if (open) surface.setPadding(pad, pad, pad, pad) else surface.setPadding(0, 0, 0, 0)
             cap.animate().cancel()
-            want[cap] = open && (captionsOn || song != null)
-            songRow.visibility = if (song != null) VISIBLE else GONE
+            want[cap] = open && (captionsOn || slotted)
+            paintSlot()
+            songRow.visibility = if (slotted) VISIBLE else GONE
             songRow.layoutParams = songRow.layoutParams.apply { width = tv.minWidth }
-            tv.visibility = if (song != null) GONE else VISIBLE
+            tv.visibility = if (slotted) GONE else VISIBLE
             cap.visibility = if (want[cap] == true) VISIBLE else GONE
+            if (!mini) tBtns.visibility = GONE
             if (changed && open) { cap.alpha = 0f; cap.animate().alpha(1f).setDuration(dur(360L)).start() } else cap.alpha = 1f
         }
-        val params: WindowManager.LayoutParams = lp(Gravity.TOP or if (timerOnly) Gravity.START else Gravity.CENTER_HORIZONTAL, 0).apply {
-            // the island starts centred under the status bar; the timer keeps its corner
-            x = if (timerOnly) dp(10) - shH else 0
+        val params: WindowManager.LayoutParams = lp(Gravity.TOP or Gravity.CENTER_HORIZONTAL, 0).apply {
+            // the island starts centred under the status bar
+            x = 0
             y = dp(44) - shTop
         }
 
@@ -461,21 +412,32 @@ class OverlayManager(internal val ctx: Context) {
         /** Someone is speaking: the song name steps aside and returns once it has been quiet. */
         fun talk() {
             removeCallbacks(quietAgain); postDelayed(quietAgain, 3000L)
-            if (!talking) { talking = true; if (songTitle != null) relayout() }
+            if (!talking) { talking = true; if (songTitle != null || mini) relayout() }
         }
-        private val songName = TextView(c).apply { textSize = 12f; typeface = uiFont(c, medium = true); maxLines = 1; ellipsize = TextUtils.TruncateAt.END; includeFontPadding = false }
+        private val songName = TextView(c).apply { textSize = 10.5f; typeface = captionFont(c); maxLines = 2; ellipsize = TextUtils.TruncateAt.END; includeFontPadding = false }
         private val songIcon = SvgIconView(c, com.tarx.app.browser.Icons.NOTE)
         private val songRow = LinearLayout(c).apply {
             gravity = Gravity.CENTER_VERTICAL; visibility = GONE
-            setPadding(dp(8), dp(4), dp(10), dp(4))
+            setPadding(dp(6), dp(2), dp(6), dp(2))
             addView(songIcon, LinearLayout.LayoutParams(dp(12), dp(12)).apply { marginEnd = dp(6) })
             addView(songName, LinearLayout.LayoutParams(0, -2, 1f))
+        }
+        private var mini = false            // a timer or stopwatch is running
+        private var timerText = ""
+        /** Writes the timer or the song into the shared slot. */
+        private fun paintSlot() {
+            songIcon.setPath(if (mini) CLOCK else com.tarx.app.browser.Icons.NOTE)
+            val text = if (mini) timerText else songTitle.orEmpty()
+            if (songName.text.toString() != text) songName.text = text
+            songName.fontFeatureSettings = if (mini) "tnum" else null
+            songName.textSize = if (mini) 14f else 10.5f
+            songName.maxLines = if (mini) 1 else 2
         }
         /** Follows the song that is playing. */
         private val wear: Runnable = object : Runnable {
             override fun run() {
                 val now = com.tarx.app.browser.NowPlaying.read(ctx)?.takeIf { it.playing }?.let { com.tarx.app.browser.LyricsMatch.display(it.title) }
-                if (now != songTitle) { songTitle = now; songName.text = now; relayout() }
+                if (now != songTitle) { songTitle = now; relayout() }
                 postDelayed(this, 1000L)
             }
         }
@@ -496,7 +458,7 @@ class OverlayManager(internal val ctx: Context) {
 
             tv.apply {
                 text = "Listening"
-                typeface = uiFont(c, medium = true)
+                typeface = captionFont(c)
                 ellipsize = TextUtils.TruncateAt.END; maxLines = 2
                 setLineSpacing(0f, 1.22f); letterSpacing = -0.006f; includeFontPadding = false
                 setPadding(dp(10), dp(4), dp(12), dp(4))
@@ -511,13 +473,6 @@ class OverlayManager(internal val ctx: Context) {
             talkRow.addView(orb, LinearLayout.LayoutParams(dp(40), dp(40)))
             talkRow.addView(cap, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(2) })
 
-            tLabel.apply {
-                maxLines = 1; ellipsize = TextUtils.TruncateAt.END; visibility = GONE
-                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL); includeFontPadding = false
-                setTextSize(TypedValue.COMPLEX_UNIT_DIP, 8.5f); letterSpacing = 0.03f; alpha = 0.78f
-                maxWidth = dp(76)
-            }
-            tClock.apply { typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); fontFeatureSettings = "tnum"; includeFontPadding = false; letterSpacing = -0.025f; maxLines = 1 }
             tPauseIcon = SvgIconView(c, SVG_PAUSE, filled = true)
             tPauseWrap = FrameLayout(c).apply {
                 contentDescription = "Pause"
@@ -547,26 +502,13 @@ class OverlayManager(internal val ctx: Context) {
             tBtns.addView(blkBtn)
             
             tBtns.addView(stopBtn)
-            want[tBtns] = false
-
-            tDial.orientation = LinearLayout.VERTICAL; tDial.gravity = Gravity.CENTER
-            tDial.minimumWidth = dp(88); tDial.minimumHeight = dp(88)   // smaller on the overlay card; blackout and home-screen timers keep their own size
-            tDial.setPadding(dp(12), dp(12), dp(12), dp(12))
-            tDial.background = tSweep
-            tDial.addView(tClock, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-            tDial.addView(tLabel, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(1) })
-
-            tBox.orientation = LinearLayout.VERTICAL; tBox.gravity = Gravity.CENTER_HORIZONTAL; tBox.visibility = GONE
-            tBox.setPadding(dp(3), dp(2), dp(3), dp(3))
-            tBox.addView(tDial, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-            tBox.addView(tBtns, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(2) })
 
             val slot = FrameLayout(c)
             slot.clipChildren = false; slot.clipToPadding = false
             slot.addView(talkRow, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER_VERTICAL or Gravity.START))
-            slot.addView(tBox, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
             surface.orientation = LinearLayout.VERTICAL; surface.gravity = Gravity.START
             surface.addView(slot, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            surface.addView(tBtns, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { gravity = Gravity.CENTER_HORIZONTAL })
             tray.visibility = GONE
             surface.addView(tray, LinearLayout.LayoutParams(dp(240), LinearLayout.LayoutParams.WRAP_CONTENT))
             addView(surface, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT))
@@ -634,22 +576,10 @@ class OverlayManager(internal val ctx: Context) {
             tv.minWidth = islandW - orbPx - dp(2); tv.maxWidth = tv.minWidth
             tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, (style.text * 0.8f).coerceIn(10f, 30f))
             val capLum = ColorUtils.calculateLuminance(look.cap)
-            val lblLum = ColorUtils.calculateLuminance(look.label)
-            val timeLum = ColorUtils.calculateLuminance(look.time)
             val capColor = when {
                 isLight && capLum > 0.65 -> Color.parseColor("#111827")
                 !isLight && capLum < 0.20 -> Color.parseColor("#F2F4F8")
                 else -> look.cap
-            }
-            val lblColor = when {
-                isLight && lblLum > 0.65 -> Color.parseColor("#64748B")
-                !isLight && lblLum < 0.12 -> Color.parseColor("#787E8A")
-                else -> look.label
-            }
-            val timeColor = when {
-                isLight && timeLum > 0.65 -> Color.parseColor("#111827")
-                !isLight && timeLum < 0.20 -> Color.WHITE
-                else -> look.time
             }
             val iconColor = if (isLight) Color.parseColor("#111827") else Color.WHITE
             tv.setTextColor(capColor)
@@ -657,9 +587,6 @@ class OverlayManager(internal val ctx: Context) {
             songIcon.setColor(ColorUtils.setAlphaComponent(tv.currentTextColor, 0x99))
             tray.tint(capColor)
             refreshTray()
-            tLabel.setTextColor(lblColor)
-            tClock.setTextColor(timeColor)
-            tClock.setTextSize(TypedValue.COMPLEX_UNIT_DIP, (look.size * 0.55f).coerceAtLeast(14f))   // overlay card only (blackout.html uses look.size as is)
             tPauseIcon.setColor(iconColor)
             tIcons.forEach { it.setColor(ColorUtils.setAlphaComponent(iconColor, 0xCC)) }
             tStopIcon.setColor(if (isLight) Color.parseColor("#DC2626") else Color.parseColor("#9A5B5B"))
@@ -667,66 +594,23 @@ class OverlayManager(internal val ctx: Context) {
             invalidate()
         }
 
-        fun setTimerProgress(p: Float) {
-            tSweep.onLight = isLightSurface
-            tSweep.progress = p
-        }
-
         fun setTimer(f: TimerFace) {
             val clean = f.label.trim()
-            tLabel.text = clean
-            tLabel.visibility = if (clean.isEmpty()) GONE else VISIBLE
-            tClock.text = if (f.clock.length == 4 && f.clock[1] == ':') "0${f.clock}" else f.clock
+            val state = if (f.done) "" else if (f.paused) "  Paused" else ""
+            timerText = f.clock + state + if (clean.isEmpty()) "" else "  $clean"
+            if (mini) paintSlot()
             tPauseIcon.setPath(if (f.paused) SVG_PLAY else SVG_PAUSE)
             tPauseWrap.contentDescription = if (f.paused) "Resume" else "Pause"
             tPauseWrap.visibility = if (f.done) GONE else VISIBLE
-            tSweep.onLight = isLightSurface
         }
 
-        /** Cross-fade between talk and timer faces. Supports immediate setup before addView so there is no first-frame flash. */
-        fun showFace(timerFace: Boolean, immediate: Boolean = false) {
-            if (timerFace) tray.visibility = GONE
-            animatePresence(tBox, timerFace, immediate = immediate, scale = true)
-            animatePresence(talkRow, !timerFace, immediate = immediate, scale = true)
+        /** Turns the timer line on or off. */
+        fun showFace(timerFace: Boolean) {
+            if (mini != timerFace) { mini = timerFace; if (timerFace) tray.visibility = GONE }
             relayout()
         }
 
-        /** Intent-guarded GPU visibility transition so rapid toggles can never strand an invisible clickable view. */
-        private fun animatePresence(v: View, show: Boolean, immediate: Boolean = false, scale: Boolean = false, slideY: Float = 0f) {
-            if (!immediate && want[v] == show && ((v.visibility == VISIBLE) == show)) return
-            want[v] = show
-            v.animate().cancel()
-            val d = if (immediate) 0L else dur(if (show) 520L else 420L)
-            if (d == 0L) {
-                settle(v)
-                return
-            }
-            if (show) {
-                if (v.visibility != VISIBLE) {
-                    v.alpha = 0f
-                    if (scale) { v.scaleX = 0.96f; v.scaleY = 0.96f }
-                    if (slideY != 0f) v.translationY = slideY
-                    v.visibility = VISIBLE
-                }
-                v.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f)
-                    .setDuration(d).setInterpolator(EASE_OUT)
-                    .withEndAction { settle(v) }.start()
-            } else if (v.visibility == VISIBLE) {
-                val anim = v.animate().alpha(0f).setDuration(d).setInterpolator(EASE_OUT)
-                if (scale) anim.scaleX(0.96f).scaleY(0.96f)
-                if (slideY != 0f) anim.translationY(slideY)
-                anim.withEndAction { settle(v) }.start()
-            } else {
-                settle(v)
-            }
-        }
-
-        private fun settle(v: View) {
-            v.scaleX = 1f; v.scaleY = 1f; v.translationY = 0f
-            if (want[v] == true) { v.alpha = 1f; v.visibility = VISIBLE } else { v.visibility = GONE; v.alpha = 1f }
-        }
-
-        fun timerFaceShowing() = want[tBox] == true
+        fun timerFaceShowing() = mini
 
         // ---- touch: one handler for the whole card ----
         private fun begin(e: MotionEvent) {
@@ -782,7 +666,7 @@ class OverlayManager(internal val ctx: Context) {
         }
 
         private fun shrinkToTarget(on: Boolean) {
-            val left = if (timerOnly) startX else (ctx.resources.displayMetrics.widthPixels - width) / 2 + startX
+            val left = (ctx.resources.displayMetrics.widthPixels - width) / 2 + startX
             pivotX = (downX - left).coerceIn(0f, width.coerceAtLeast(1).toFloat())
             pivotY = (downY - startY).coerceIn(0f, height.coerceAtLeast(1).toFloat())
             val sc = if (on) (dp(48).toFloat() / maxOf(width, height).coerceAtLeast(dp(48))).coerceIn(0.24f, 0.55f) else 1f
@@ -822,8 +706,8 @@ class OverlayManager(internal val ctx: Context) {
                 com.tarx.app.browser.FloatingBrowser.music(ctx)
                 return
             }
-            if (timerFaceShowing()) {
-                animatePresence(tBtns, want[tBtns] != true, slideY = -dp(4).toFloat())
+            if (timerFaceShowing() && !onOrb) {
+                tBtns.visibility = if (tBtns.visibility == VISIBLE) GONE else VISIBLE
             } else if (onOrb) {
                 orbOnly = !orbOnly; tray.animate().cancel(); tray.visibility = GONE; relayout()
             }
@@ -852,10 +736,6 @@ class OverlayManager(internal val ctx: Context) {
     fun setOverlayFace(showOrb: Boolean) = main.post {
         forceOrbOverTimer = showOrb
         syncSlot()
-    }
-
-    fun updateTimerProgress(progress: Float) = main.post {
-        card?.setTimerProgress(progress)
     }
 
     /** Timer / stopwatch with no Live session running: a timer-only card (same look, same place, same drag). */

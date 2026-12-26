@@ -46,6 +46,8 @@ class PlayerService : Service() {
                 val changed = paused != isPaused
                 paused = isPaused
                 if (id.isNotEmpty() && id != shownId) load(id)
+                TarxPlayer.onSong(id)
+                TarxPlayer.tick()
                 publish()
                 if (changed) show()
             }
@@ -91,6 +93,7 @@ class PlayerService : Service() {
         // a second video under the same request is the next song: its own title names it
         if (shownId.isNotEmpty()) said = ""
         shownId = id
+        videoId = id
         Thread {
             fun open(url: String) = URL(url).openConnection().apply { connectTimeout = 4000; readTimeout = 4000 }.getInputStream()
             val info = runCatching {
@@ -165,6 +168,7 @@ class PlayerService : Service() {
     override fun onDestroy() {
         nowSong = null
         own = null
+        videoId = ""
         main.removeCallbacks(poll)
         session?.release(); session = null
         release()
@@ -181,6 +185,8 @@ class PlayerService : Service() {
         }
         /** The words that asked for the current song. */
         @Volatile var said = ""
+        /** The video now playing in Tarx, for exact lyrics. */
+        @Volatile var videoId = ""
         /** The song while it plays, else null. The main overlay wears it. */
         @Volatile var nowSong: SongLook? = null
         /** When [position] was last read from the player. */

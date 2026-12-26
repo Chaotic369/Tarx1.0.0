@@ -101,6 +101,9 @@ class MainActivity : ComponentActivity() {
         WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightNavigationBars = !isDark
         if (Build.VERSION.SDK_INT >= 28) window.attributes = window.attributes.also { it.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES }
         hideBars()
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        @Suppress("DEPRECATION") run { window.statusBarColor = Color.TRANSPARENT; window.navigationBarColor = Color.TRANSPARENT }
+        if (Build.VERSION.SDK_INT >= 29) { window.isStatusBarContrastEnforced = false; window.isNavigationBarContrastEnforced = false }
         web = WebView(this).apply {
             settings.javaScriptEnabled = true; settings.domStorageEnabled = true; settings.allowFileAccess = true
             setBackgroundColor(bg); overScrollMode = WebView.OVER_SCROLL_NEVER
@@ -139,7 +142,12 @@ class MainActivity : ComponentActivity() {
             .maxByOrNull { it.refreshRate }?.let { best -> window.attributes = window.attributes.apply { preferredDisplayModeId = best.modeId } }
         ViewCompat.setOnApplyWindowInsetsListener(frame) { v, i ->
             val b = i.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())
-            v.setPadding(b.left, b.top, b.right, b.bottom); WindowInsetsCompat.CONSUMED
+            // On the Tarx screens the page runs under both bars; browser panes stay between them.
+            val under = workspace.mode == "hidden"
+            val ime = i.getInsets(WindowInsetsCompat.Type.ime()).bottom
+            v.setPadding(b.left, if (under) 0 else b.top, b.right, if (under) ime else b.bottom)
+            bridge.setInsets(if (under) b.top else 0, if (under && ime == 0) b.bottom else 0)
+            WindowInsetsCompat.CONSUMED
         }
         com.tarx.app.dev.HotSync.onAppStart(this)
         com.tarx.app.StandbyService.start(this)

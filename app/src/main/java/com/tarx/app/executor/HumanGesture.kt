@@ -45,6 +45,10 @@ object ScrollPower {
 }
 
 object HumanGesture {
+    /** How long gestures take compared with normal: set from the "speed" of the latest tool call (slow > 1 > fast). */
+    @Volatile var pace = 1f
+    private fun paced(ms: Long) = (ms * pace).toLong()
+
     /** One slice of the gesture: [ms] long, one polyline per finger (the same number of points for every finger). */
     class Frame(val ms: Long, val fingers: List<List<Pair<Float, Float>>>)
 
@@ -68,11 +72,11 @@ object HumanGesture {
      * slow request (over 900 ms) is kept as it is. [travelPx] is the distance one finger moves.
      */
     fun pinchDurationMs(travelPx: Double, requestedMs: Long): Long =
-        if (requestedMs > 900L) requestedMs else min(requestedMs.coerceAtLeast(120L), (110 + 0.45 * travelPx).toLong().coerceIn(140, 520))
+        if (requestedMs > 900L) requestedMs else paced(min(requestedMs.coerceAtLeast(120L), (110 + 0.45 * travelPx).toLong().coerceIn(140, 520)))
 
     /** Same for a drag: about 120 ms + 0.3 ms per pixel (500 px = 270 ms), 600 ms at most; explicit slow requests (over 900 ms) are kept. */
     fun dragDurationMs(travelPx: Double, requestedMs: Long): Long =
-        if (requestedMs > 900L) requestedMs else min(requestedMs.coerceAtLeast(120L), (120 + 0.3 * travelPx).toLong().coerceIn(120, 600))
+        if (requestedMs > 900L) requestedMs else paced(min(requestedMs.coerceAtLeast(120L), (120 + 0.3 * travelPx).toLong().coerceIn(120, 600)))
 
     /**
      * True when a drag travels a good way and ends against a screen edge (within 7%) after starting away from it: that is a THROW
@@ -87,7 +91,7 @@ object HumanGesture {
     }
 
     /** A swipe / flick over [distancePx]: 70 ms + 0.2 ms per pixel, so 600 px takes 190 ms (about 3000 px/s), which is what makes a list or a card fly. */
-    fun flickMs(distancePx: Double): Long = (70 + 0.2 * distancePx).toLong().coerceIn(70, 260)
+    fun flickMs(distancePx: Double): Long = paced((120 + 0.22 * distancePx).toLong().coerceIn(160, 420))
 
     /**
      * Two fingers opposite each other around ([cx], [cy]) on the diagonal, radius [r0] -> [r1] (r1 > r0 zooms in),

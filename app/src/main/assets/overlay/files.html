@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=320,viewport-fit=cover">
+<meta name="viewport" content="width=360,viewport-fit=cover">
 <title>Tarx files</title>
 <!-- Tarx file manager v3, in the app's calm style. Native pushes fm.ev(name,data), answers fm.done(id,json) and calls fm.back();
      this page asks the phone through N.* (see FileManagerOverlay.kt). Opened in a desktop browser (no N) it runs on a small fake storage so the look can be edited. -->
@@ -263,6 +263,21 @@ h1{display:none}
 #main,#main.pad{padding-bottom:6px}
 #foot{padding:6px 16px 10px;font-size:11px}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+/* inside the overlay card: fill it, no dim strip, soft rounded rows like the fetch cards */
+#bd,#grab{display:none}
+#sh,.big #sh,.wide #sh{height:100%!important;width:100%;border:0;border-radius:0}
+#bar{min-height:42px;padding:2px 14px 0}
+h1{font-size:18px;line-height:24px}
+#srch{margin:8px 12px 0;border-radius:14px}
+#chips{padding:8px 12px 0}
+.chip{border-radius:999px}
+#cats{border:0;gap:6px;padding:0 12px 8px}
+.cat{background:var(--ctl);border-radius:14px}
+.r{margin:0 6px;border-radius:14px;padding:6px 6px 6px 10px}
+.r+.r::before{display:none}
+.tl{width:36px;height:36px;border-radius:11px;background:var(--ctl)}
+.tl>svg{width:21px;height:21px}
+#fab{border-radius:50%;width:50px;height:50px}
 </style></head><body>
 <div id="bd"></div>
 <section id="sh" aria-label="Files">
