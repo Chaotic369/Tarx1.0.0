@@ -1319,6 +1319,8 @@ function wordCard(w){
   }
   return h+'</div>';
 }
+function flashOn(){return S.flash!==undefined?S.flash:!!(SND&&(SND.on||(SND.words&&SND.words.on)||(SND.tf&&SND.tf.on)))}
+async function setFlash(on){S.flash=on;for(const op of ['enable','wordsOn','tfOn'])await sndCall({op,value:String(on)});renderSettings()}
 function sndCall(a){return native('sound',a).then(d=>{if(!d)return;const was=JSON.stringify(SND);SND=d;const el=document.activeElement;if(was!==JSON.stringify(d)&&!(el&&el.dataset&&el.dataset.snd))renderSettings();sndPoll()}).catch(fail)}
 function sndPoll(){clearTimeout(sndT);if(SND&&(SND.teaching||SND.on||(SND.words&&SND.words.on)||(SND.tf&&SND.tf.on))&&$('set')&&$('set').classList.contains('on'))sndT=setTimeout(()=>sndCall({op:'get'}),SND.teaching?300:1500)}
 document.addEventListener('change',e=>{const el=e.target,k=el.dataset&&el.dataset.snd;if(!k)return;
@@ -1600,9 +1602,9 @@ function renderSettings(){
   const sick=S.health&&S.health.show,need=core.filter(x=>!x.granted);
   const setup=!q&&(!p.hasGeminiKey||need.length)?'<div class="card" style="gap:10px"><h3>Finish setup</h3>'+(p.hasGeminiKey?'':'<button class="btn" data-a="jump" data-s="Gemini">Add your API key</button>')+(need.length?'<button class="btn g" data-a="perm" data-id="'+esc(need[0].id)+'">Allow '+esc(need[0].title)+' ('+need.length+' left)</button>':'')+'</div>':'';
   const adv=pick(...ADV.filter(k=>!(sick&&k==='Service health'))),showAdv=S.adv||ADV.some(k=>S.sec.has(k)&&!(sick&&k==='Service health'));
-  const sm=p.speedMode||'custom';
-  const modes='<div class="card" style="gap:8px"><h3>Mode</h3><div class="chips">'+[['fastest','Fastest'],['balanced','Balanced'],['accuracy','Accuracy'],['custom','Custom']].map(x=>'<button class="chip'+(sm===x[0]?' p':'')+'" data-a="speedMode" data-id="'+x[0]+'">'+x[1]+'</button>').join('')+'</div><div class="mut">'+({fastest:'No pause after you speak and shortest waits. More mistakes are possible.',balanced:'Good speed with screen checks.',accuracy:'Waits longer and checks carefully. Slower.',custom:'Your own settings. Change any of them below.'})[sm]+'</div></div>';
-  const body=(q?'':modes+soundCard())+grp('Basics',pick(sick?'Service health':'','Gemini','Permissions'))
+  const sm=p.speedMode||'custom',fl=flashOn();
+  const modes='<div class="card" style="gap:8px"><h3>Mode</h3><div class="chips">'+[['fastest','Fastest'],['flash','Flash'],['balanced','Balanced'],['accuracy','Accuracy'],['custom','Custom']].map(x=>'<button class="chip'+((fl?'flash':sm)===x[0]?' p':'')+'" data-a="speedMode" data-id="'+x[0]+'">'+x[1]+'</button>').join('')+'</div><div class="mut">'+({fastest:'No pause after you speak and shortest waits. More mistakes are possible.',balanced:'Good speed with screen checks.',accuracy:'Waits longer and checks carefully. Slower.',custom:'Your own settings. Change any of them below.',flash:'Sound, word and ten-word triggers. Runs on this phone.'})[fl?'flash':sm]+'</div></div>';
+  const body=(q?'':modes+(fl?soundCard():''))+grp('Basics',pick(sick?'Service health':'','Gemini','Permissions'))
     +grp('Talking with Tarx',pick('Live mode','Voice','Voice output','Personality','Humour','Tarx check-ins'))
     +grp('Starting Tarx',pick('Wake word','Triggers')+(!q||'play songs in youtube brave'.includes(q)?songs:''))
     +grp('Look',g3)+grp('Privacy and data',pick('Safety','Sending and speed','Cloud backup','Data'));
@@ -1810,7 +1812,7 @@ const ACT={
   async saveKey(){const k=S.keyDraft.trim();if(!k)return toast('Paste a key first');S.keyStatus='Testing…';renderSettings();try{const r=await native('saveKey',{key:k});S.keyStatus=r.status;S.models=r.models;S.keyDraft='';S.prefs=await native('prefs')}catch(e){S.keyStatus=e.message}renderSettings()},
   dd(){S.dd=!S.dd;renderSettings();if(S.dd&&!S.models.length&&S.prefs.hasGeminiKey)native('models').then(m=>{S.models=m;renderSettings()}).catch(e=>{S.keyStatus=e.message;renderSettings()})},
     dd2(){S.dd2=!S.dd2;renderSettings()},
-    async speedMode(d){if(d.id==='custom')return toast('Change any setting and the mode becomes Custom');if(document.activeElement)document.activeElement.blur();   /* a focused box or slider would stop the redraw */S.prefs=await native('setPref',{key:'speedMode',value:d.id}).catch(e=>{fail(e);return S.prefs});renderSettings()},
+    async speedMode(d){if(d.id==='flash')return setFlash(true);if(d.id!=='custom'&&flashOn())await setFlash(false);if(d.id==='custom')return toast('Change any setting and the mode becomes Custom');if(document.activeElement)document.activeElement.blur();   /* a focused box or slider would stop the redraw */S.prefs=await native('setPref',{key:'speedMode',value:d.id}).catch(e=>{fail(e);return S.prefs});renderSettings()},
     async searchBrowser(d){S.prefs=await native('setPref',{key:'searchBrowser',value:d.id}).catch(e=>{fail(e);return S.prefs});renderSettings()},
     async humour(d){S.prefs=await native('setPref',{key:'humour',value:d.id}).catch(e=>{fail(e);return S.prefs});renderSettings()},
     async gvoice(d){S.prefs=await native('setPref',{key:'liveVoice',value:d.id}).catch(e=>{fail(e);return S.prefs});renderSettings()},
