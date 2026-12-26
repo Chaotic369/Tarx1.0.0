@@ -56,6 +56,9 @@ object OrbAudio {
     @Volatile var detail = 0f
         private set
     private var bassAvg = 0f
+    /** The strength of the drum hit in the latest capture, 0..1: the overlay orb punches on it. */
+    @Volatile var kick = 0f
+        private set
     private var peak = 0.05f
     private var soundAt = 0L
     /** True only while real sound is coming out of the player: the orb changes colour only then. */
@@ -95,6 +98,7 @@ object OrbAudio {
             val loud = ((20f * Math.log10(rms + 1e-6).toFloat() + 38f) / 30f).coerceIn(0f, 1f)
             val beat = ((bass - bassAvg) / (bassAvg + 0.03f)).coerceIn(0f, 1f)
             bassAvg += (bass - bassAvg) * 0.12f
+            kick = if (rms > 0.01f) (beat * 1.6f).coerceAtMost(1f) else 0f
             detail = (edge / (rms + 0.001f) * 1.5f).coerceIn(0f, 1f) * loud
             if (rms > 0.01f) { heardAt = now; soundAt = now }
             // Follow each song's own level, so quiet and loud tracks both move the orb the same amount.
@@ -104,6 +108,7 @@ object OrbAudio {
         }
         // No real sound (paused, silent, or the phone refuses the listener): stay still, never fake movement.
         detail = 0f
+        kick = 0f
         return 0f
     }
 

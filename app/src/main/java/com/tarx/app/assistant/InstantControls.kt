@@ -93,7 +93,8 @@ object AppVoice {
 
     /** Runs [text] when it is a command for this app. Null: not one, so the normal path goes on. Numbers wait 300 ms so "6" then "60" ends at 60. */
     @Synchronized fun handle(ctx: Context, text: String): Cmd? {
-        val c = Lanes.voice(TarxApp.get(ctx), text) ?: parse(text) ?: return null
+        val c = com.tarx.app.executor.GestureTeach.voice(text)?.let { (say, run) -> Cmd("gesture:$say", say, 0L) { run() } }
+            ?: Lanes.voice(TarxApp.get(ctx), text) ?: parse(text) ?: return null
         val now = System.currentTimeMillis()
         val sig = c.key + "|" + c.say
         if (sig == lastSig && now - lastAt < 1500L) { lastAt = now; return c }

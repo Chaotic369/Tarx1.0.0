@@ -49,9 +49,20 @@ object Cards {
 
     private val PICS = "image|images|photo|photos|picture|pictures|pic|pics|tasveer"
 
-    private fun images(name: String): JSONObject? {
+    /** Pictures already on a card, per subject, so "show other photos" brings new ones. */
+    private val shownPics = HashMap<String, MutableSet<String>>()
+    private var lastPicName = ""
+
+    @Synchronized private fun images(asked: String): JSONObject? {
+        val name = asked.replace(Regex("(?i)\\b(other|others|more|another|new|different|next|some|aur|dusri|doosri|naya|nayi)\\b"), " ")
+            .replace(Regex("\\s+"), " ").trim().ifEmpty { lastPicName }
         if (name.isEmpty()) return null
-        val found = (listOf(runCatching { picture(name) }.getOrDefault("")) + WebResearch.pictures(name)).filter { it.isNotBlank() }.distinct().take(3)
+        lastPicName = name
+        val all = (listOf(runCatching { picture(name) }.getOrDefault("")) + WebResearch.pictures(name, 30)).filter { it.isNotBlank() }.distinct()
+        val shown = shownPics.getOrPut(name.lowercase()) { HashSet() }
+        if (all.all { it in shown }) shown.clear()   // every picture has been seen: start over
+        val found = all.filter { it !in shown }.take(3)
+        shown += found
         return if (found.isEmpty()) null else card("images", name).put("images", JSONArray(found))
     }
 

@@ -19,7 +19,7 @@ public:
         hpX = hpY = 0;
         hpA = 1.0f / (1.0f + 2.0f * 3.14159265f * 90.0f / sr);
     }
-    void setRatio(float r) { ratio = r; }
+    void setRatio(float r) { fast = r < 0; ratio = fast ? -r : r; }   // negative = beat mode
 
     // True once per detected sound; `out` is then filled.
     bool push(float in, Sound &out) {
@@ -30,7 +30,7 @@ public:
         if (cool > 0) --cool;
         if (capturing) {
             buf[fill++] = x;
-            if (fill >= N) { describe(out); capturing = false; cool = sr * 9 / 100; hopE = 0; hopN = 0; return true; }
+            if (fill >= N) { describe(out); capturing = false; cool = sr * (fast ? 4 : 9) / 100; hopE = 0; hopN = 0; return true; }
         }
         if (++hopN >= HOP) {
             const float rms = std::sqrt(hopE / HOP);
@@ -48,6 +48,7 @@ public:
 
 private:
     static constexpr int HOP = 128;
+    bool fast = false;
     int sr = 48000, N = 1024, fill = 0, hopN = 0, histPos = 0, cool = 0;
     bool capturing = false;
     float buf[1024] = {}, hist[HOP] = {}, re[1024] = {}, im[1024] = {};

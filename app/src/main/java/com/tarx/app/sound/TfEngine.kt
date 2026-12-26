@@ -14,7 +14,7 @@ import kotlin.math.sqrt
 object TfEngine {
     private val LABELS = listOf("_silence_", "_unknown_", "yes", "no", "up", "down", "left", "right", "on", "off", "stop", "go")
     private val DEFAULTS = mapOf("up" to "scrollup", "down" to "scrolldown", "left" to "back", "right" to "recents",
-        "on" to "torchon", "off" to "torchoff", "stop" to "pause", "go" to "play")
+        "on" to "torchon", "off" to "torchoff", "stop" to "pause")   // "go" does nothing until the user picks an action
 
     @Volatile private var app: TarxApp? = null
     private val map = LinkedHashMap<String, String>()
@@ -36,13 +36,14 @@ object TfEngine {
             enabled = o.optBoolean("on"); alone = o.optBoolean("alone", true); sensitivity = o.optDouble("sensitivity", 0.6).toFloat()
             val m = o.getJSONObject("map")
             map.keys.toList().forEach { map[it] = m.optString(it) }
+            if (!o.optBoolean("goCleared") && map["go"] == "play") map["go"] = ""   // drop the old default once
         }
     }
 
     private fun save() {
         val a = app ?: return
         val m = JSONObject(); map.forEach { (k, v) -> m.put(k, v) }
-        File(a.filesDir, "tf_triggers.json").writeText(JSONObject().put("on", enabled).put("alone", alone).put("sensitivity", sensitivity.toDouble()).put("map", m).toString())
+        File(a.filesDir, "tf_triggers.json").writeText(JSONObject().put("on", enabled).put("alone", alone).put("sensitivity", sensitivity.toDouble()).put("goCleared", true).put("map", m).toString())
     }
 
     @Synchronized fun status(): JSONObject = JSONObject().put("on", enabled).put("alone", alone).put("sensitivity", sensitivity.toDouble())

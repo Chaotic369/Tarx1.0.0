@@ -48,7 +48,7 @@ object TouchGestures {
                 val s = g.getJSONArray("strokes").getJSONObject(0)
                 val d = s.getLong("d")
                 val name = g.getString("name")
-                if (name == "Drag" || name.startsWith("Swipe ")) {
+                if (name == "Drag" || name.contains("swipe", true) || name.contains("scroll", true)) {
                     val p = s.getJSONArray("p")
                     val pts = (0 until p.length()).map { p.getJSONArray(it) }
                     val x0 = pts.first().getDouble(0) * m.widthPixels
@@ -58,7 +58,7 @@ object TouchGestures {
                     val len2 = cx * cx + cy * cy
                     val t0 = pts.first().getDouble(2)
                     val span = pts.last().getDouble(2) - t0
-                    if (len2 > 2500 && span > 0) shapes[name] = com.tarx.app.executor.UserMotion.Shape(d.coerceIn(60, 900), pts.map {
+                    if (len2 > 2500 && span > 0) shapes[name] = com.tarx.app.executor.UserMotion.Shape(d.coerceIn(60, 900), cx.toFloat(), cy.toFloat(), pts.map {
                         val x = it.getDouble(0) * m.widthPixels - x0
                         val y = it.getDouble(1) * m.heightPixels - y0
                         Triple(((it.getDouble(2) - t0) / span).toFloat(), ((x * cx + y * cy) / len2).toFloat(), ((y * cx - x * cy) / len2).toFloat())

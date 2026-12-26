@@ -59,8 +59,10 @@ internal object Icons {
 /** The one look every card shares: a flat surface, a hairline edge, no gradients and no boxes inside boxes. */
 internal class Kit(val c: Context) {
     private val prefs = com.tarx.app.TarxApp.get(c).latestPrefs
-    val dark = com.tarx.app.data.ThemeMode.isDark(c)
-    val surface = Color.parseColor(if (dark) "#101113" else "#FFFFFF")
+    // The same surface as the overlay pill (theme, black, white or a custom colour), so both always match.
+    private val base = Color.parseColor(com.tarx.app.data.ThemeMode.surface(c, prefs.overlayBg))
+    val dark = androidx.core.graphics.ColorUtils.calculateLuminance(base) <= 0.35
+    val surface = base
     val ink = Color.parseColor(if (dark) "#F3F4F6" else "#111318")
     val mute = Color.parseColor(if (dark) "#8B9098" else "#6B7079")
     val line = Color.parseColor(if (dark) "#1FFFFFFF" else "#16000000")

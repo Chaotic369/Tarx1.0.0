@@ -87,6 +87,7 @@ internal suspend fun StepExecutor.scrollOnce(dir: String, amount: Float?, fast: 
 }
 
 internal suspend fun StepExecutor.scrollOnceRaw(dir: String, amount: Float?, fast: Boolean, container: com.tarx.app.data.Target? = null, slow: Boolean = false): Boolean {
+    if (container == null) GestureTeach.find("scroll ${dir.lowercase()}")?.let { return GestureTeach.play(it) }
     val root = driver.root()
     val (w, h) = driver.screenSize()
     val pkg = (driver.currentPackage() ?: "").lowercase()

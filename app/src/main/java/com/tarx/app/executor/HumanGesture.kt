@@ -46,14 +46,14 @@ object ScrollPower {
 
 /** The user's recorded one-finger motions, stored as time, along-the-line and sideways fractions. */
 object UserMotion {
-    class Shape(val ms: Long, private val pts: List<Triple<Float, Float, Float>>) {
+    class Shape(val ms: Long, val dx: Float, val dy: Float, private val pts: List<Triple<Float, Float, Float>>) {
         fun at(x1: Float, y1: Float, x2: Float, y2: Float, t: Float): Pair<Float, Float> {
             val i = pts.indexOfFirst { it.first >= t }.let { if (it < 0) pts.lastIndex else it }
             val a = pts[maxOf(0, i - 1)]
             val b = pts[i]
             val f = if (b.first > a.first) ((t - a.first) / (b.first - a.first)).coerceIn(0f, 1f) else 1f
             val u = a.second + (b.second - a.second) * f
-            val v = a.third + (b.third - a.third) * f
+            val v = (a.third + (b.third - a.third) * f).coerceIn(-0.05f, 0.05f) // little sideways drift: no tab changes
             return (x1 + (x2 - x1) * u - (y2 - y1) * v).coerceAtLeast(1f) to (y1 + (y2 - y1) * u + (x2 - x1) * v).coerceAtLeast(1f)
         }
         fun frames(x1: Float, y1: Float, x2: Float, y2: Float, totalMs: Long): List<HumanGesture.Frame> =
@@ -62,10 +62,15 @@ object UserMotion {
 
     @Volatile var shapes: Map<String, Shape> = emptyMap()
 
-    fun swipe(dx: Float, dy: Float): Shape? = shapes[
-        if (kotlin.math.abs(dx) > kotlin.math.abs(dy)) { if (dx > 0) "Swipe right" else "Swipe left" }
-        else { if (dy > 0) "Swipe down" else "Swipe up" }
-    ]
+    /** Of the recordings going the same way, the one closest to the length and time asked for. */
+    fun swipe(dx: Float, dy: Float, ms: Long): Shape? {
+        fun way(x: Float, y: Float) = if (kotlin.math.abs(x) > kotlin.math.abs(y)) { if (x > 0) 0 else 1 } else { if (y > 0) 2 else 3 }
+        val len = kotlin.math.hypot(dx, dy)
+        return shapes.filterKeys { it != "Drag" }.values.filter { way(it.dx, it.dy) == way(dx, dy) }.minByOrNull {
+            kotlin.math.abs(kotlin.math.ln(kotlin.math.hypot(it.dx, it.dy) / len)) +
+                kotlin.math.abs(kotlin.math.ln(it.ms.toFloat() / maxOf(1L, ms)))
+        }
+    }
 }
 
 object HumanGesture {
@@ -138,7 +143,8 @@ object HumanGesture {
 
     /** A thumb flick: slow off the mark, fastest at release, so lists still fling. */
     fun flick(x1: Float, y1: Float, x2: Float, y2: Float, totalMs: Long): List<Frame> {
-        UserMotion.swipe(x2 - x1, y2 - y1)?.let { return it.frames(x1, y1, x2, y2, it.ms) }
+        // Your curve always; your speed, but kept near the asked time so a list is not flung past its target.
+        UserMotion.swipe(x2 - x1, y2 - y1, totalMs)?.let { return it.frames(x1, y1, x2, y2, it.ms.coerceIn(totalMs * 7 / 10, totalMs * 3 / 2)) }
         fun at(p: Float): Pair<Float, Float> {
             val bow = (0.015 * sin(Math.PI * p)).toFloat()
             return (x1 + (x2 - x1) * p - (y2 - y1) * bow) to (y1 + (y2 - y1) * p + (x2 - x1) * bow)
@@ -195,7 +201,7 @@ object HumanGesture {
  */
 object HumanTap {
     /** Largest sideways miss of a tap, in pixels. */
-    const val MAX_MISS_PX = 1.5f
+    const val MAX_MISS_PX = 0f
 
     /** The user's own recorded timing (see TouchGestures); null keeps the built-in value. */
     @Volatile var userTapMs: Long? = null
@@ -214,7 +220,7 @@ object HumanTap {
     }
 
     /** How long a normal tap touches the glass: 55..115 ms, most around 80. */
-    fun tapMs(seed: Long): Long = ((userTapMs ?: 50L) + bell(rnd(seed xor 0x51)) * 12).toLong()
+    fun tapMs(seed: Long): Long = ((userTapMs ?: 40L) + bell(rnd(seed xor 0x51)) * 5).toLong()
 
     /** A long press lasts as long as asked and a little longer (0..90 ms), like a thumb that does not count milliseconds. */
     fun longMs(requested: Long, seed: Long): Long = maxOf(requested, userHoldMs ?: 0L) + (rnd(seed xor 0x77).nextDouble() * 90).toLong()

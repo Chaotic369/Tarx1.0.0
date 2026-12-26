@@ -81,6 +81,8 @@ class RealNode(private val n: AccessibilityNodeInfo, private val ctx: Context? =
         }
         val c = ctx ?: return false
         if (!ClipboardPaste.copy(c, value)) return false
+        n.refresh()   // select all of what is in the field now, not what was there when it was read
+        if (!showingHint && n.text?.toString() == value) return true
         n.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, Bundle().apply {
             putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, 0)
             putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, n.text?.length ?: 0)
@@ -93,6 +95,7 @@ class RealNode(private val n: AccessibilityNodeInfo, private val ctx: Context? =
         n.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
         n.performAction(AccessibilityNodeInfo.ACTION_CLICK)
         n.refresh()   // the text may have changed since this node was read: an old length leaves text behind
+        if (!showingHint && n.text?.toString() == value) return true   // already typed, the screen was just slow to show it
         val len = if (showingHint) 0 else (n.text?.length ?: 0)
         if (len > 0) {
             n.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, Bundle().apply {
@@ -109,6 +112,7 @@ class RealNode(private val n: AccessibilityNodeInfo, private val ctx: Context? =
         n.performAction(if (forward) AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)
             .also { if (it) ScreenIndex.invalidate() }
     override fun scrollDir(direction: String): Boolean {
+        if (GestureTeach.find("scroll ${direction.lowercase()}") != null) return false   // the taught swipe runs instead of the app's own scroll
         val specific = when (direction.lowercase()) {
             "down" -> AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_DOWN.id
             "up" -> AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_UP.id
@@ -556,6 +560,7 @@ class TarxAccessibilityService : AccessibilityService() {
         }
 
         override suspend fun swipe(direction: String, gentle: Boolean): Boolean {
+            GestureTeach.findScroll(direction)?.let { return GestureTeach.play(it) }
             val (w, h) = realScreenSize()
             val aUp = if (gentle) .35f else .08f; val aDown = if (gentle) .36f else .20f
             val b = if (gentle) .65f else .88f
@@ -587,9 +592,18 @@ class TarxAccessibilityService : AccessibilityService() {
             val precise = durationMs >= 700L
             val dur = if (precise) durationMs.coerceIn(60, 3500) else minOf(durationMs.coerceAtLeast(60), HumanGesture.flickMs(dist.toDouble()))
             val dy = fy2 - fy1
-            val mine = UserMotion.swipe(fx2 - fx1, dy)
-            if (!precise && mine != null && dist >= 100f && Build.VERSION.SDK_INT >= 26 &&
-                gestureFrames(HumanGesture.flick(fx1, fy1, fx2, fy2, mine.ms))) return true
+            // A small swipe means "move just this much": drag there, rest, then lift, so nothing flings on.
+            if (!precise && Build.VERSION.SDK_INT >= 26 && dist >= 24f && dist <= w * 0.35f) {
+                val slop = android.view.ViewConfiguration.get(this@TarxAccessibilityService).scaledTouchSlop.toFloat()
+                val ex = (fx2 + (fx2 - fx1) / dist * slop).coerceIn(1f, w - 1f)   // the first few pixels of a drag are ignored by Android
+                val ey = (fy2 + dy / dist * slop).coerceIn(1f, h - 1f)
+                return withPassThrough {
+                    val move = GestureDescription.StrokeDescription(Path().apply { moveTo(fx1, fy1); lineTo(ex, ey) }, 0, 280L, true)
+                    if (!dispatchFresh(listOf(move))) return@withPassThrough false
+                    dispatchStrokesRaw(listOf(move.continueStroke(Path().apply { moveTo(ex, ey); lineTo(ex, ey + 0.5f) }, 0, 160L, false)))
+                    true
+                }
+            }
             if (precise && Build.VERSION.SDK_INT >= 26 && vertical && kotlin.math.abs(dy) > 72f) {
                 val t = 24f / kotlin.math.abs(dy)
                 val sx = fx2 - (fx2 - fx1) * t
@@ -679,6 +693,7 @@ class TarxAccessibilityService : AccessibilityService() {
         }
 
         override suspend fun pinch(zoomIn: Boolean, cx: Int, cy: Int, span: Int, durationMs: Long): Boolean {
+            GestureTeach.find(if (zoomIn) "zoom in" else "zoom out")?.let { return GestureTeach.play(it) }
             val far = span / 2f; val near = (span * 0.08f).coerceAtLeast(24f)
             return if (zoomIn) pinchRadii(cx, cy, near.toInt(), far.toInt(), durationMs) else pinchRadii(cx, cy, far.toInt(), near.toInt(), durationMs)
         }
@@ -828,8 +843,9 @@ class TarxAccessibilityService : AccessibilityService() {
         }
     }
 
-    private suspend fun dispatchStrokesRaw(strokes: List<GestureDescription.StrokeDescription>): Boolean = suspendCancellableCoroutine { c ->
+    internal suspend fun dispatchStrokesRaw(strokes: List<GestureDescription.StrokeDescription>): Boolean = suspendCancellableCoroutine { c ->
         val b = GestureDescription.Builder(); strokes.forEach { b.addStroke(it) }
+        TouchViz.show(strokes)
         val ok = dispatchGesture(b.build(), object : GestureResultCallback() {
             override fun onCompleted(d: GestureDescription?) {
                 ScreenIndex.invalidate()
@@ -840,13 +856,13 @@ class TarxAccessibilityService : AccessibilityService() {
         if (!ok && c.isActive) c.resume(false)
     }
 
-    private suspend fun dispatchFresh(strokes: List<GestureDescription.StrokeDescription>): Boolean {
+    internal suspend fun dispatchFresh(strokes: List<GestureDescription.StrokeDescription>): Boolean {
         if (dispatchStrokesRaw(strokes)) return true
         delay(160)
         return dispatchStrokesRaw(strokes.map { st -> GestureDescription.StrokeDescription(st.path, 0, st.duration, st.willContinue()) })
     }
 
-    private suspend fun withPassThrough(block: suspend () -> Boolean): Boolean {
+    internal suspend fun withPassThrough(block: suspend () -> Boolean): Boolean {
         val ov = runCatching { TarxApp.get(this).overlay }.getOrNull()
         if (ov?.setGesturePassThrough(true) == true) delay(80)
         return try { block() } finally { ov?.setGesturePassThrough(false) }

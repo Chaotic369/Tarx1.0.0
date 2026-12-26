@@ -48,6 +48,19 @@ object SoundActions {
         return { if (claim(spec, source)) run() else true }
     }
 
+    private val beat by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
+    private var beatOff: Runnable? = null
+
+    /** One short flash per hit. */
+    @Synchronized private fun pulse(app: TarxApp): Boolean {
+        beatOff?.let { beat.removeCallbacks(it) }
+        val off = Runnable { torch(app, false) }
+        beatOff = off
+        val ok = torch(app, true)
+        beat.postDelayed(off, 30)
+        return ok
+    }
+
     private fun torch(app: TarxApp, on: Boolean?): Boolean {
         val id = torchId ?: return false
         val next = on ?: !torchOn
@@ -67,6 +80,7 @@ object SoundActions {
         fun global(action: Int): () -> Boolean = { TarxAccessibilityService.instance?.performGlobalAction(action) == true }
         return when (spec.substringBefore(':')) {
             "torch" -> ({ torch(app, null) })
+            "torchpulse" -> ({ pulse(app) })
             "torchon" -> ({ torch(app, true) })
             "torchoff" -> ({ torch(app, false) })
             "play" -> key(KeyEvent.KEYCODE_MEDIA_PLAY)

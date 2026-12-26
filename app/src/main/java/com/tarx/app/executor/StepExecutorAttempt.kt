@@ -110,16 +110,8 @@ internal suspend fun StepExecutor.attemptStep(
             changed = waitFor(minOf(checkLimit, 900L)) { moved(driver.root()) || driver.currentPackage() != pkgBefore || driver.keyboardTop() != kbBefore }
         }
         // Escalation ladder: on native apps (Slow lane / Live mode), if a coordinate tap/hold had no effect, try accessibility action once.
-        if (changed == null && canEscalateTap && driver.lastUiEventMs() == evBefore) {
-            if (m.node!!.click()) {
-                changed = waitFor(minOf(checkLimit, 900L)) { driver.root()?.signature() != before || driver.currentPackage() != pkgBefore || driver.keyboardTop() != kbBefore }
-            }
-        } else if (changed == null && !cheapFast && viaNodeFirst && driver.lastUiEventMs() == evBefore && ax in 1 until screen.first && ay in 1 until screen.second) {
-            // The node's own click was accepted but nothing happened (it can land on a wrong ancestor): one real finger tap.
-            if (driver.tapAt(ax, ay)) {
-                changed = waitFor(minOf(checkLimit, 900L)) { driver.root()?.signature() != before || driver.currentPackage() != pkgBefore || driver.keyboardTop() != kbBefore }
-            }
-        } else if (changed == null && canEscalateHold) {
+        // A tap is pressed once only. "Nothing seemed to change" (next song, like, a slow app) must never press it again.
+        if (changed == null && canEscalateHold) {
             if (m.node!!.longClick()) {
                 changed = waitFor(minOf(checkLimit, 900L)) { driver.root()?.signature() != before || driver.currentPackage() != pkgBefore || driver.keyboardTop() != kbBefore }
             }

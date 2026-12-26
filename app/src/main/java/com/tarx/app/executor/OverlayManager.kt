@@ -460,6 +460,7 @@ class OverlayManager(internal val ctx: Context) {
                 text = "Listening"
                 typeface = captionFont(c)
                 ellipsize = TextUtils.TruncateAt.END; maxLines = 2
+                minLines = 2; gravity = Gravity.CENTER_VERTICAL   // always two lines tall: the pill keeps one size
                 setLineSpacing(0f, 1.22f); letterSpacing = -0.006f; includeFontPadding = false
                 setPadding(dp(10), dp(4), dp(12), dp(4))
             }

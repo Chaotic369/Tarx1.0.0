@@ -15,6 +15,7 @@ object TapMarker {
 
     fun show(x: Int, y: Int, long: Boolean = false) {
         val service: Context = TarxAccessibilityService.instance ?: return
+        if (!TouchViz.enabled(service)) return
         main.post {
             runCatching {
                 val wm = service.getSystemService(Context.WINDOW_SERVICE) as WindowManager

@@ -72,7 +72,7 @@ internal suspend fun LiveSession.handleTarxSettingImpl(action: String, rawKey: S
             "accent=${p.accent}, overlayOpacity=${p.overlayOpacity}, overlayBg=${p.overlayBg}, overlayText=${p.overlayText}, " +
             "overlayRadius=${p.overlayRadius}, overlayOrb=${p.overlayOrb}, overlayOutline=${p.overlayOutline}, " +
             "timerColor=${wObj.optString("time", "#FF453A")}, timerLabelColor=${wObj.optString("label", "#FFFFFF")}, timerSize=${wObj.optInt("size", 34)}, " +
-            "captionColor=${wObj.optString("cap", "#111827")}, blackoutTheme=${if (wObj.optBoolean("bdark", false)) "black" else "white"}, blackoutDim=${wObj.optInt("dim", 100)}, blackoutOrb=${wObj.optBoolean("orb", true)}, " +
+            "captionColor=${wObj.optString("cap", "#111827")}, blackoutDim=${wObj.optInt("dim", 100)}, blackoutOrb=${wObj.optBoolean("orb", true)}, " +
             "musicCard=${wObj.optBoolean("music", true)}, " +
             "model=${p.model}, liveModel=${p.liveModel}"
     }
@@ -251,7 +251,7 @@ internal suspend fun LiveSession.handleTarxSettingImpl(action: String, rawKey: S
         }
         "blackouttheme", "blackoutdark", "blackoutcolor", "blackoutbg", "bdark" -> {
             val dark = vl.contains("black") || vl.contains("dark") || vl in setOf("true", "on", "yes", "1", "night")
-            if (!dark) return "The blackout screen stays dark."
+            if (!dark) return handleTarxSetting("set", "theme", "light")
             saveWidget {
                 it.put("bdark", dark)
                 it.put("time", if (dark) "#FFFFFF" else "#111827")

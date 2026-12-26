@@ -20,9 +20,11 @@ object ReplyGuard {
      * Cleans the words Tarx shows in the chat: drops stray Chinese/Japanese/Korean characters the model sometimes slips into
      * Hindi or English, and drops a fragment that is the model thinking out loud about the user or its prompt instead of talking to them.
      */
+    private val INTERNAL = Regex("""\b(global_action|open_url|launch_app|tap_element|tap_node|window_manage|run_steps|read_screen)\b(\s*\([^)]*\))?( for \w+)?( failed[;,.]?)?""", RegexOption.IGNORE_CASE)
+
     fun cleanSpoken(t: String): String {
         val noCjk = CJK.replace(t, "")
-        return if (META.containsMatchIn(noCjk)) "" else noCjk
+        return if (META.containsMatchIn(noCjk)) "" else INTERNAL.replace(noCjk, "")
     }
 
     private val evidence = StringBuilder()

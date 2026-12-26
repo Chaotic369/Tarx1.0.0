@@ -64,16 +64,16 @@ object WebResearch {
     private val FILLER = setOf("the", "and", "for", "with", "what", "who", "how", "when", "where", "latest", "news", "today", "about", "show", "tell", "explained", "detail", "details", "kya", "hai")
 
     /** Image search thumbnails (quick to load) whose titles name what was asked; the best matches first. */
-    fun pictures(q: String): List<String> {
+    fun pictures(q: String, max: Int = 6): List<String> {
         val words = q.lowercase().split(Regex("[^\\p{L}\\p{M}\\p{N}]+")).filter { it.length > 1 && it !in FILLER }.distinct()
         val html = get("https://www.bing.com/images/search?q=" + Uri.encode(words.joinToString(" ").ifBlank { q }))
-        val all = Regex("murl&quot;:&quot;(.*?)&quot;.*?turl&quot;:&quot;(.*?)&quot;.*?&quot;t&quot;:&quot;(.*?)&quot;").findAll(html).take(20)
+        val all = Regex("murl&quot;:&quot;(.*?)&quot;.*?turl&quot;:&quot;(.*?)&quot;.*?&quot;t&quot;:&quot;(.*?)&quot;").findAll(html).take(maxOf(20, max * 2))
             .map { m -> Triple(m.groupValues[1], m.groupValues[2].replace("&amp;", "&"), m.groupValues[3].lowercase()) }
             .filter { usablePicture(it.first) && usablePicture(it.second) }.toList()
         // Only pictures whose title names most of what was asked. No picture is better than a wrong one.
         fun hits(title: String) = title.split(Regex("[^\\p{L}\\p{M}\\p{N}]+")).toSet().let { t -> words.count { it in t } }
         return all.map { it to hits(it.third) }.filter { it.second > 0 && it.second * 3 >= words.size * 2 }
-            .sortedByDescending { it.second }.map { it.first.second }.distinct().take(6)
+            .sortedByDescending { it.second }.map { it.first.second }.distinct().take(max)
     }
 
     /** The passages of a page that mention the most asked words, in page order. */
@@ -124,10 +124,13 @@ object WebResearch {
         // Google News links are redirect pages with no text of their own.
         val open = best.filter { "news.google.com" !in it.url && "youtube.com" !in it.url }.take(5)
         if (open.isNotEmpty()) step("Opening ${open.size} pages")
+        val covers = java.util.concurrent.ConcurrentHashMap<String, String>()   // each page's own preview picture
         val read = open.map { h ->
             async(Dispatchers.IO) {
                 val html = get(h.url, quick)
                 val body = passages(html, words)
+                Regex("(?i)<meta[^>]+property=[\"']og:image[\"'][^>]+content=[\"'](https://[^\"']+)").find(html)
+                    ?.let { covers[h.url] = it.groupValues[1].replace("&amp;", "&") }
                 if (body.isNotEmpty()) step("Read " + Uri.parse(h.url).host.orEmpty().removePrefix("www."))
                 h to body
             }
@@ -137,7 +140,7 @@ object WebResearch {
         val results = JSONArray()
         val evidence = StringBuilder()
         read.forEachIndexed { i, (h, body) ->
-            results.put(JSONObject().put("title", h.title).put("url", h.url).put("snippet", body.take(400)))
+            results.put(JSONObject().put("title", h.title).put("url", h.url).put("snippet", body.take(400)).put("image", covers[h.url].orEmpty()))
             evidence.append("\n[").append(i + 1).append("] ").append(h.title).append(" (").append(h.url).append(")\n").append(body).append('\n')
         }
         for (h in news) evidence.append("\nheadline: ").append(h.title).append(" - ").append(h.snippet.take(200))

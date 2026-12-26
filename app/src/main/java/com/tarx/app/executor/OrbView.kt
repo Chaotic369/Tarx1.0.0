@@ -62,10 +62,11 @@ class OrbView(ctx: Context) : View(ctx) {
     private var polledAt = 0L
 
     private fun listen(now: Long, dt: Float) {
-        if (now - polledAt > 50_000_000L) {
+        if (now - polledAt > 30_000_000L) {
             polledAt = now
             val l = com.tarx.app.assistant.OrbAudio.read(context)
-            music = if (mode == 0 && com.tarx.app.assistant.OrbAudio.audible()) boost(l) else 0f
+            // Idle or listening (Live mode stays in "listening" while a song plays); Tarx's own speech and work keep their motion.
+            music = if (mode <= 1 && com.tarx.app.assistant.OrbAudio.audible()) maxOf(boost(l), com.tarx.app.assistant.OrbAudio.kick) else 0f
         }
         if (music > level) level = music
         val fine = if (music > 0f) com.tarx.app.assistant.OrbAudio.detail else 0f

@@ -212,10 +212,13 @@ internal class CardUi(private val k: Kit, private val open: (String) -> Unit, pr
             k.divider(body)
             k.put(body, k.row().apply {
                 addView(k.text("${n + 1}", 11f, k.accent, true), LinearLayout.LayoutParams(k.dp(18), -2))
+                if (host(url).isNotBlank()) addView(k.picture("https://www.google.com/s2/favicons?sz=64&domain=" + host(url), 4),
+                    LinearLayout.LayoutParams(k.dp(16), k.dp(16)).apply { marginEnd = k.dp(8) })
                 addView(k.column().apply {
                     k.put(this, k.text(r.optString("title"), 11f, k.ink, true, 1))
                     k.put(this, k.text(host(url), 9.5f, k.mute, lines = 1), 2)
                 }, LinearLayout.LayoutParams(0, -2, 1f))
+                r.optString("image").takeIf { it.isNotBlank() }?.let { thumb(it, 44, 34, this) }
                 setOnClickListener { open(url) }
             })
         }

@@ -130,7 +130,7 @@ object ScreenRules {
             "HOME" -> driver.global("home")
             "WAIT" -> { driver.pause((rule.arg.toLongOrNull() ?: 1000L).coerceIn(100L, 10_000L)); true }
             "SWIPE" -> driver.swipe(rule.arg.lowercase().ifEmpty { "up" })
-            "SCROLL" -> root.walk().firstOrNull { it.scrollable && it.visible }?.scrollDir(rule.arg.lowercase().ifEmpty { "down" }) ?: driver.swipe(rule.arg.lowercase().ifEmpty { "up" })
+            "SCROLL" -> GestureTeach.find("scroll ${rule.arg.lowercase().ifEmpty { "down" }}")?.let { GestureTeach.play(it) } ?: root.walk().firstOrNull { it.scrollable && it.visible }?.scrollDir(rule.arg.lowercase().ifEmpty { "down" }) ?: driver.swipe(rule.arg.lowercase().ifEmpty { "up" })
             else -> {
                 val hit = root.walk().firstOrNull { n -> n.visible && n.bounds.area > 0 && (n.text?.equals(rule.arg, true) == true || n.contentDesc?.equals(rule.arg, true) == true) }
                     ?: root.walk().firstOrNull { n -> n.visible && n.bounds.area > 0 && (n.text?.contains(rule.arg, true) == true || n.contentDesc?.contains(rule.arg, true) == true) }

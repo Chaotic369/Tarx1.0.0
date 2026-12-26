@@ -141,6 +141,10 @@ class LiveSession(internal val app: TarxApp) {
     @Volatile private var toolsRunning = 0
     /** True until the tool results go back to the model: anything it says meanwhile is not played or shown. */
     @Volatile private var executing = false
+    // A screen task stays silent: speech is held, dropped if another step follows, and played only when the turn ends.
+    @Volatile private var holdReply = false
+    private val heldAudio = java.util.Collections.synchronizedList(ArrayList<ByteArray>())
+    private val heldText = StringBuffer()
     /** Counts spoken "stop"s; a running batch or retry loop quits when it changes. */
     @Volatile private var stopSeq = 0
     /** "Keep scrolling until I say stop": one gentle swipe every couple of seconds. */
@@ -737,6 +741,7 @@ class LiveSession(internal val app: TarxApp) {
             val calls = (o["toolCall"] as? JsonObject)?.get("functionCalls") as? JsonArray
             if (calls != null) TurnTimeline.serverFirst(gate.lastVoiceAt())
             if (calls != null) {
+                if (calls.any { c -> ((c as? JsonObject)?.get("name") as? JsonPrimitive)?.contentOrNull.let { it != null && (it in BATCH_SCREEN_MOVERS || it == "window_manage") } }) holdReply = true
                 instant.modelActs(); instantEnd(); clearPlayback(); toolsRunning++; executing = true
                 scope.launch { try { runCalls(calls) } finally { toolsRunning--; executing = false } }
             }
@@ -747,10 +752,10 @@ class LiveSession(internal val app: TarxApp) {
             if ((sc["interrupted"] as? JsonPrimitive)?.booleanOrNull == true && !selfEchoInterrupt()) { TurnTimeline.interrupted(); clearPlayback() }
             ((sc["modelTurn"] as? JsonObject)?.get("parts") as? JsonArray)?.forEach { p ->
                 val data = (((p as? JsonObject)?.get("inlineData") as? JsonObject)?.get("data") as? JsonPrimitive)?.contentOrNull
-                if (data != null && !executing && !muteTurn && gate.acceptServerAudio(System.currentTimeMillis()) && !suppressing() && (turnAudioOpen || gateOkSoft())) { turnAudioOpen = true; TurnTimeline.audioIn(); playQueue.trySend(Base64.decode(data, Base64.DEFAULT)) }
+                if (data != null && !executing && !muteTurn && gate.acceptServerAudio(System.currentTimeMillis()) && !suppressing() && (turnAudioOpen || gateOkSoft())) { turnAudioOpen = true; TurnTimeline.audioIn(); val pcm = Base64.decode(data, Base64.DEFAULT); if (holdReply) heldAudio.add(pcm) else playQueue.trySend(pcm) }
             }
             ((sc["inputTranscription"] as? JsonObject)?.get("text") as? JsonPrimitive)?.contentOrNull?.let { addSpeech("you", it) }
-            ((sc["outputTranscription"] as? JsonObject)?.get("text") as? JsonPrimitive)?.contentOrNull?.let { if (!executing && !muteTurn && gateOkSoft() && !suppressing()) ReplyGuard.cleanSpoken(it).takeIf { c -> c.isNotEmpty() }?.let { c -> addSpeech("tarx", c) } }
+            ((sc["outputTranscription"] as? JsonObject)?.get("text") as? JsonPrimitive)?.contentOrNull?.let { if (!executing && !muteTurn && gateOkSoft() && !suppressing()) ReplyGuard.cleanSpoken(it).takeIf { c -> c.isNotEmpty() }?.let { c -> if (holdReply) heldText.append(c) else addSpeech("tarx", c) } }
             val turnDone = (sc["turnComplete"] as? JsonPrimitive)?.booleanOrNull == true
             if (turnDone) TurnTimeline.end(app.filesDir)
             if (turnDone) {   // the server is done before the phone is: go back to listening when the voice actually ends
@@ -759,6 +764,14 @@ class LiveSession(internal val app: TarxApp) {
                     do delay(300L) while (token == epoch && gate.tarxSpeaking(System.currentTimeMillis()))
                     if (token == epoch && active.value && speechSeq == heardAt && toolsRunning == 0 && !standby) app.overlay.setLiveMode(OverlayManager.ORB_LISTENING)
                 }
+            }
+            if (turnDone && holdReply && toolsRunning == 0 && !executing) {
+                holdReply = false
+                if (!muteTurn) {
+                    synchronized(heldAudio) { heldAudio.forEach { playQueue.trySend(it) } }
+                    if (heldText.isNotEmpty()) addSpeech("tarx", heldText.toString())
+                }
+                heldAudio.clear(); heldText.setLength(0)
             }
             val replyAtEnd = if (turnDone && lastKind == "tarx" && !muteTurn) buf.toString().trim() else ""
             if (turnDone) { suppressUntil = 0L; muteTurn = false; turnAudioOpen = false
@@ -1043,6 +1056,7 @@ class LiveSession(internal val app: TarxApp) {
 
     /** The user spoke over Tarx: drop queued speech immediately. */
     private fun clearPlayback() {
+        heldAudio.clear(); heldText.setLength(0)
         turnAudioOpen = false
         OrbAudio.hush()
         while (playQueue.tryReceive().isSuccess) { }
@@ -1287,6 +1301,9 @@ class LiveSession(internal val app: TarxApp) {
         }
         if (name == "web_fetch") {
             val q = (a["query"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+            val said = userNow()
+            if (Regex("(?i)^\\s*(play|bajao|chalao|lagao)\\b|\\b(bajao|chalao|bajado|chala do|laga do)\\W*$").containsMatchIn(said))
+                return Res(false, "Not done: the user asked to play something, not to look it up, so no card is shown. Play it with the music or app tools, or say nothing if it is already playing.", name)
             val out = com.tarx.app.browser.WebData.fetch(app, q)
             return Res(out.ok, out.text, "Fetch \"${q.take(60)}\"")
         }
@@ -2979,7 +2996,7 @@ class LiveSession(internal val app: TarxApp) {
     private fun chainKey(name: String, a: JsonObject): String {
         fun s(k: String) = (a[k] as? JsonPrimitive)?.contentOrNull.orEmpty().lowercase().replace(" ", "")
         return when (name) {
-            "system_action" -> s("key")
+            "system_action" -> s("key").ifEmpty { s("action") }
             "global_action" -> s("action").replace("_", "")
             "launch_app" -> s("appName")
             "tap_element" -> s("query")
@@ -2996,7 +3013,6 @@ class LiveSession(internal val app: TarxApp) {
 
     /** Gemini asks for something the phone already ran from the transcript: answer it without running it twice. */
     private fun chainDone(name: String, a: JsonObject): Res? {
-        if (!chain) return null
         val now = System.currentTimeMillis()
         // a search the phone already opened inside the app: the model must not open Google (or another page) over it
         if (instantStream && (name == "web_search" || name == "open_url") && now - instantSearchAt < 12_000L) return Res(true, "VERIFIED: the phone already did this while the user was speaking. Do not repeat it. Now do every remaining part of the request.", name)
