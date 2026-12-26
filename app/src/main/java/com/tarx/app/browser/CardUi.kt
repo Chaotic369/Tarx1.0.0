@@ -19,6 +19,9 @@ internal class CardUi(private val k: Kit, private val open: (String) -> Unit, pr
     /** The card for [data]: weather, a special answer, or search results. */
     fun build(heading: String, data: JSONObject, limit: Int): View {
         data.optJSONObject("weather")?.let { return frame(null, it.getString("place"), limit, link = WebData.searchUrl("weather " + it.getString("place"))) { body -> weather(body, it) } }
+        data.optJSONObject("places")?.let { p ->
+            return frame(Icons.PIN, "Places near " + p.optString("area", "you"), limit, null) { body -> PlacesCard.fill(k, body, p) }
+        }
         data.optJSONObject("card")?.let { card ->
             val kind = card.getString("kind")
             val (icon, name) = look(kind)
@@ -48,8 +51,11 @@ internal class CardUi(private val k: Kit, private val open: (String) -> Unit, pr
     private fun frame(icon: String?, title: String, limit: Int, link: String?, copy: String? = null, fill: (LinearLayout) -> Unit): View {
         val root = k.column().apply { background = k.panel(); setPadding(k.dp(14), k.dp(6), k.dp(14), k.dp(14)); isClickable = true }
         val head = k.row()
-        icon?.let { head.addView(k.icon(it, k.accent), LinearLayout.LayoutParams(k.dp(14), k.dp(14)).apply { marginEnd = k.dp(8) }) }
-        if (icon == null) head.addView(k.icon(Icons.PIN, k.accent), LinearLayout.LayoutParams(k.dp(14), k.dp(14)).apply { marginEnd = k.dp(8) })
+        val badge = android.widget.FrameLayout(c).apply {
+            background = k.round(androidx.core.graphics.ColorUtils.setAlphaComponent(k.accent, 36), 14)
+            addView(k.icon(icon ?: Icons.PIN, k.accent), android.widget.FrameLayout.LayoutParams(k.dp(16), k.dp(16), android.view.Gravity.CENTER))
+        }
+        head.addView(badge, LinearLayout.LayoutParams(k.dp(28), k.dp(28)).apply { marginEnd = k.dp(10) })
         head.addView(k.text(title.replaceFirstChar { it.uppercase() }, 11.5f, k.mute, true, 1), LinearLayout.LayoutParams(0, -2, 1f))
         if (copy != null) head.addView(k.button(Icons.COPY, "Copy", size = 13) {
             c.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Tarx", copy))
@@ -60,6 +66,7 @@ internal class CardUi(private val k: Kit, private val open: (String) -> Unit, pr
         root.addView(head, -1, -2)
         val body = k.column()
         fill(body)
+        Motion.cascade(body)
         root.addView(CapScroll(c, limit).apply { addView(body) }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = k.dp(4) })
         return root
     }
@@ -193,21 +200,26 @@ internal class CardUi(private val k: Kit, private val open: (String) -> Unit, pr
     /** The answer, up to three pictures, then where it came from. */
     private fun search(body: LinearLayout, d: JSONObject, results: List<JSONObject>) {
         val images = d.optJSONArray("images")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty().take(3)
+        // a taller picture strip when there is something to show
         if (images.isNotEmpty()) {
             val strip = k.row()
             images.forEachIndexed { i, src ->
                 strip.addView(k.picture(src), LinearLayout.LayoutParams(0, -1, if (i == 0) 1.5f else 1f).apply { if (i > 0) marginStart = k.dp(4) })
             }
-            k.put(body, strip, 0, k.dp(64))
+            k.put(body, strip, 0, k.dp(112))
         }
         val detailed = Regex("(?i)\\b(detail|details|detailed|list|top \\d+|steps|step by step|explain|full)\\b").containsMatchIn(d.optString("query"))
         val first = results.firstOrNull()?.optString("snippet").orEmpty()
-        val lead = d.optString("answer").ifBlank { sentences(first).take(if (detailed) 5 else 2).joinToString(" ").ifBlank { first } }.take(if (detailed) 700 else 260)
-        if (lead.isNotBlank()) k.put(body, k.text(lead, 12f, lines = if (detailed) 40 else 5).apply { setOnClickListener { maxLines = 40 } })
-        if (detailed) list(d.optJSONArray("facts")).take(8).forEachIndexed { i, f ->
-            k.put(body, k.text("${i + 1}. " + f.optString("text"), 11.5f, lines = 0), 6)
+        val lead = d.optString("answer").ifBlank { sentences(first).take(if (detailed) 8 else 4).joinToString(" ").ifBlank { first } }.take(if (detailed) 1400 else 600)
+        if (lead.isNotBlank()) k.put(body, k.text(lead, 12f, lines = if (detailed) 40 else 8).apply { setOnClickListener { maxLines = 40 } })
+        list(d.optJSONArray("facts")).take(if (detailed) 12 else 4).forEach { f ->
+            k.put(body, k.row().apply {
+                gravity = android.view.Gravity.TOP
+                addView(k.icon(Icons.CHECK, k.accent), LinearLayout.LayoutParams(k.dp(12), k.dp(12)).apply { marginEnd = k.dp(8); topMargin = k.dp(2) })
+                addView(k.text(f.optString("text"), 11.5f), LinearLayout.LayoutParams(0, -2, 1f))
+            }, 8)
         }
-        results.take(if (detailed) 5 else 3).forEachIndexed { n, r ->
+        results.take(if (detailed) 7 else 4).forEachIndexed { n, r ->
             val url = r.optString("url")
             k.divider(body)
             k.put(body, k.row().apply {
@@ -217,8 +229,10 @@ internal class CardUi(private val k: Kit, private val open: (String) -> Unit, pr
                 addView(k.column().apply {
                     k.put(this, k.text(r.optString("title"), 11f, k.ink, true, 1))
                     k.put(this, k.text(host(url), 9.5f, k.mute, lines = 1), 2)
+                    val about = r.optString("snippet").replace('\n', ' ')
+                    if (about.isNotBlank()) k.put(this, k.text(about, 10.5f, k.mute, lines = if (detailed) 4 else 2), 3)
                 }, LinearLayout.LayoutParams(0, -2, 1f))
-                r.optString("image").takeIf { it.isNotBlank() }?.let { thumb(it, 44, 34, this) }
+                r.optString("image").takeIf { it.isNotBlank() }?.let { thumb(it, 64, 52, this) }
                 setOnClickListener { open(url) }
             })
         }

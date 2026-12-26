@@ -206,7 +206,7 @@ class MainActivity : ComponentActivity() {
         c.show(WindowInsetsCompat.Type.systemBars())
     }
     override fun onWindowFocusChanged(hasFocus: Boolean) { super.onWindowFocusChanged(hasFocus); if (hasFocus) hideBars() }
-    override fun onResume() { super.onResume(); hideBars(); if (::bridge.isInitialized) bridge.emit("resume", JsonNull) }
+    override fun onResume() { super.onResume(); Thread { runCatching { com.tarx.app.sound.SoundService.ensure(applicationContext) } }.start(); hideBars(); if (::bridge.isInitialized) bridge.emit("resume", JsonNull) }
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); handleIntent(intent) }
     private fun handleIntent(i: Intent?) { if (i?.getBooleanExtra("browser", false) == true) { i.removeExtra("browser"); window.decorView.post { workspace.set("full") } }; if (i?.getBooleanExtra("player", false) == true) { i.removeExtra("player"); window.decorView.post { workspace.openPlayer() } }; i?.getStringExtra("listen")?.let { src -> window.decorView.post { TarxApp.get(this).live.start(src) } } }
     override fun onPause() { ai.flush(); secondPane?.flush(); fetchPane?.flush(); playerPane?.flush(); super.onPause() }

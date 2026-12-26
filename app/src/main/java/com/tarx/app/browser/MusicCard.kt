@@ -62,6 +62,14 @@ internal object MusicCard {
         val player = k.column().apply { k.put(this, bar, 0, k.dp(10)); k.put(this, controls, 4) }
         val words = k.text("", 12f).apply { setLineSpacing(0f, 1.35f) }
         val scroll = CapScroll(c, limit).apply { addView(words); visibility = View.GONE }
+        val taps = android.view.GestureDetector(c, object : android.view.GestureDetector.SimpleOnGestureListener() {
+            override fun onDoubleTap(e: android.view.MotionEvent): Boolean {
+                if (LyricsPanel.show(c, name.text.toString(), words.text)) close()
+                return true
+            }
+        })
+        words.isClickable = true
+        words.setOnTouchListener { _, e -> taps.onTouchEvent(e); false }
         root.addView(player, LinearLayout.LayoutParams(-1, -2).apply { topMargin = k.dp(8) })
         root.addView(scroll, LinearLayout.LayoutParams(-1, -2).apply { topMargin = k.dp(10) })
 

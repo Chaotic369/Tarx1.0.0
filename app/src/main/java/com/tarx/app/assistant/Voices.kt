@@ -58,6 +58,23 @@ object Voices {
         return out
     }
 
+    private val FEMALE = "Zephyr Kore Leda Aoede Callirrhoe Autonoe Despina Erinome Laomedeia Achernar Gacrux Pulcherrima Vindemiatrix Sulafat".split(" ")
+    private val ACCENT = Regex("(?i)\\b(japanese|british|american|indian|french|german|korean|russian|italian|spanish|australian|anime|storyteller)\\b")
+
+    /** The accents or styles named in [wanted]. They are not voices: they go into the session instructions. */
+    fun styleOf(wanted: String): String = ACCENT.findAll(wanted).joinToString(" ") { it.value.lowercase() }
+
+    /** "girl", "female", "boy" or "male" to a standard voice of that kind, or null. */
+    fun byGender(wanted: String, current: String): String? {
+        val w = wanted.lowercase()
+        val list = when {
+            Regex("\\b(female|girl|woman|ladki)\\b").containsMatchIn(w) -> FEMALE
+            Regex("\\b(male|boy|man|ladka)\\b").containsMatchIn(w) -> STANDARD - FEMALE.toSet()
+            else -> return null
+        }
+        return list.filter { it != current }.randomOrNull()
+    }
+
     /** A name, a description such as "British female", or "another". Null when nothing matches. */
     fun pick(wanted: String, current: String, voices: List<Voice>): String? {
         val w = wanted.trim().lowercase()

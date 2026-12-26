@@ -83,8 +83,8 @@ object WebResearch {
         val parts = text.split('\u0001').asSequence().take(1500)
             .map { plain(it) }.filter { it.length >= 50 }.distinct().toList()
         return parts.indices.map { it to words.count { w -> parts[it].contains(w, true) } }
-            .filter { it.second > 0 }.sortedByDescending { it.second }.take(5).map { it.first }.sorted()
-            .joinToString("\n") { parts[it].take(500) }.take(1800)
+            .filter { it.second > 0 }.sortedByDescending { it.second }.take(9).map { it.first }.sorted()
+            .joinToString("\n") { parts[it].take(700) }.take(3600)
     }
 
     /** Null when nothing could be read, so the caller can use the real browser instead. */
@@ -122,7 +122,7 @@ object WebResearch {
         }
         val best = merged.values.sortedByDescending { h -> h.score + 0.1 * words.count { h.title.contains(it, true) } }
         // Google News links are redirect pages with no text of their own.
-        val open = best.filter { "news.google.com" !in it.url && "youtube.com" !in it.url }.take(5)
+        val open = best.filter { "news.google.com" !in it.url && "youtube.com" !in it.url }.take(7)
         if (open.isNotEmpty()) step("Opening ${open.size} pages")
         val covers = java.util.concurrent.ConcurrentHashMap<String, String>()   // each page's own preview picture
         val read = open.map { h ->
@@ -134,13 +134,13 @@ object WebResearch {
                 if (body.isNotEmpty()) step("Read " + Uri.parse(h.url).host.orEmpty().removePrefix("www."))
                 h to body
             }
-        }.awaitAll().filter { it.second.isNotEmpty() }.take(6)
+        }.awaitAll().filter { it.second.isNotEmpty() }.take(7)
         val news = best.filter { "news.google.com" in it.url }.take(5)
         if (read.isEmpty() && news.isEmpty()) return@coroutineScope null
         val results = JSONArray()
         val evidence = StringBuilder()
         read.forEachIndexed { i, (h, body) ->
-            results.put(JSONObject().put("title", h.title).put("url", h.url).put("snippet", body.take(400)).put("image", covers[h.url].orEmpty()))
+            results.put(JSONObject().put("title", h.title).put("url", h.url).put("snippet", body.take(800)).put("image", covers[h.url].orEmpty()))
             evidence.append("\n[").append(i + 1).append("] ").append(h.title).append(" (").append(h.url).append(")\n").append(body).append('\n')
         }
         for (h in news) evidence.append("\nheadline: ").append(h.title).append(" - ").append(h.snippet.take(200))
@@ -152,7 +152,7 @@ object WebResearch {
             .filter { (s, _) -> s.length in 40..220 && s.any { it.isDigit() } && words.any { s.contains(it, true) } }
             .distinctBy { it.first.lowercase() }
             .sortedByDescending { (s, _) -> words.count { s.contains(it, true) } }
-            .take(5).forEach { (s, h) -> facts.put(JSONObject().put("text", s).put("url", h.url)) }
+            .take(12).forEach { (s, h) -> facts.put(JSONObject().put("text", s).put("url", h.url)) }
         val images = JSONArray(found.await().take(3))
         Found(JSONObject().put("url", (read.firstOrNull()?.first ?: news.first()).url).put("results", results).put("images", images).put("facts", facts).put("query", q).put("research", true).put("text", ""), evidence.toString(), read.size)
     }

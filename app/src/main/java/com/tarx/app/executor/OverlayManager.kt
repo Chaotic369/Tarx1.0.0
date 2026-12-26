@@ -69,7 +69,7 @@ data class OverlayStyle(
 val OverlayStyle.corner: Int get() = if (radius == 20) 24 else radius.coerceIn(0, 34)
 
 /** A card or tile never rounds more than the overlay does, so Sharp is sharp everywhere. */
-internal fun cornerFor(c: Context, wanted: Int) = minOf(wanted, OverlayStyle.from(com.tarx.app.TarxApp.get(c).latestPrefs).corner)
+internal fun cornerFor(c: Context, wanted: Int): Int = minOf(wanted, OverlayStyle.from(com.tarx.app.TarxApp.get(c).latestPrefs).corner)
 
 /** Timer / caption look from Settings > Widgets (the `widgets` JSON), shared with blackout.html. */
 internal data class WidgetLook(val time: Int, val label: Int, val size: Float, val cap: Int, val dark: Boolean = false) {

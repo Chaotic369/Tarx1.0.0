@@ -306,6 +306,9 @@ class LiveSession(internal val app: TarxApp) {
     /** "Do nothing until I call you Tarx": the 40 s follow-up window is closed until the name is heard again. */
     @Volatile private var strictName = false
     private val UNTIL_CALLED = Regex("(?i)(?:jab tak\\b.{0,60}?\\b(?:tarx|tars|taurus|towers)\\b.{0,30}?\\b(?:na|nahi)\\b|\\b(?:until|unless)\\b.{0,40}?\\b(?:say|call)\\b.{0,30}?\\b(?:tarx|tars|taurus)\\b)")
+    private val NOT_MANAGER = "NOT OPENED: the user did not ask for Tarx's file manager. To choose a file for another app, stay in the picker on screen and use read_screen and tap_node."
+    private fun askedForManager(): Boolean = Regex("(?i)file ?manager|file explorer|\\b(?:open|show) (?:my |the )?files\\b|\\bfiles (?:kholo|khol)|फाइल मैनेजर").containsMatchIn(userNow())
+
     private fun userNow(): String = when {
         lastKind == "you" && buf.isNotEmpty() -> buf.toString()
         lastUserText.isNotBlank() -> lastUserText
@@ -539,12 +542,12 @@ class LiveSession(internal val app: TarxApp) {
     }
 
     /** Gemini fixes the voice at setup, so a running session changes voice by opening a new connection. Mic, player and overlay stay on. */
-    internal fun voiceChanged(target: String) {
+    internal fun voiceChanged(target: String, force: Boolean = false) {
         voiceJob?.cancel()
         voiceJob = scope.launch {
             var w = 0; while (app.latestPrefs.liveVoice != target && w++ < 30) delay(100)   // setupMessage() reads latestPrefs
             w = 0; while (toolsRunning > 0 && w++ < 600) delay(100)   // let the current task finish first
-            if (!active.value || localMode || !ready || toolsRunning > 0 || sessionVoice == target) return@launch
+            if (!active.value || localMode || !ready || toolsRunning > 0 || (!force && sessionVoice == target)) return@launch
             val key = app.settings.geminiKey()?.takeIf { it.isNotBlank() } ?: return@launch
             if (!active.value || localMode || !ready) return@launch
             flushSpeech()
@@ -689,7 +692,7 @@ class LiveSession(internal val app: TarxApp) {
         putJsonObject("setup") {
             put("model", "models/$liveModel")
             putJsonObject("generationConfig") { putJsonArray("responseModalities") { add("AUDIO") }; putJsonObject("speechConfig") { putJsonObject("voiceConfig") { putJsonObject("prebuiltVoiceConfig") { put("voiceName", Voices.forModel(sessionVoice, liveModel)) } } } }
-            putJsonObject("systemInstruction") { putJsonArray("parts") { addJsonObject { put("text", SYSTEM + "\n\nSCRIPT: speak, write and type only in English or Hinglish using Latin letters. Never use Devanagari unless the user explicitly asks for it." + policy + wakeRule + (if (fastVad) LIVE_FACTS else "") + WEB_RULE + diet.note + userMemoryNote() + com.tarx.app.dev.DevVoice.snapshot(app) + alfredNote() + Brain.RULE + Humour.rule(app.latestPrefs.humour) + BUDDY_VOICE + ContactBook.note(app) + InstantControls.note(app) + TaskPlan.note(app).let { if (it.isEmpty()) "" else "\n\nUNFINISHED from earlier (continue only if the user wants it): $it" } + (if (InstantControls.instantOn(app)) instantPrompt else "") + (if (catalog.isNotBlank()) "\n\nSaved skills:\n$catalog" else "\n\nSaved skills: none yet.") + (if (recent.isNotBlank()) "\n\nPast requests (Tarx's memory of earlier sessions, newest first; NOT the phone's recent apps):\n$recent" else "")) } } }
+            putJsonObject("systemInstruction") { putJsonArray("parts") { addJsonObject { put("text", SYSTEM + "\n\nSCRIPT: speak, write and type only in English or Hinglish using Latin letters. Never use Devanagari unless the user explicitly asks for it." + policy + wakeRule + (if (fastVad) LIVE_FACTS else "") + WEB_RULE + diet.note + userMemoryNote() + com.tarx.app.dev.DevVoice.snapshot(app) + alfredNote() + Brain.RULE + Humour.rule(app.latestPrefs.humour) + BUDDY_VOICE + app.getSharedPreferences("tarx_voice", android.content.Context.MODE_PRIVATE).getString("style", "").orEmpty().let { if (it.isEmpty()) "" else "\n\nSPEAKING STYLE: speak every reply with a strong, clearly audible $it accent or style, whatever language you speak." } + ContactBook.note(app) + InstantControls.note(app) + TaskPlan.note(app).let { if (it.isEmpty()) "" else "\n\nUNFINISHED from earlier (continue only if the user wants it): $it" } + (if (InstantControls.instantOn(app)) instantPrompt else "") + (if (catalog.isNotBlank()) "\n\nSaved skills:\n$catalog" else "\n\nSaved skills: none yet.") + (if (recent.isNotBlank()) "\n\nPast requests (Tarx's memory of earlier sessions, newest first; NOT the phone's recent apps):\n$recent" else "")) } } }
             putJsonObject("contextWindowCompression") { putJsonObject("slidingWindow") {} }
             putJsonObject("sessionResumption") { resumeHandle?.let { put("handle", it) } }   // a dropped or timed-out connection continues the same conversation
             val vad = TurnTiming.of(InstantControls.instantOn(app), app.latestPrefs.silenceSec)
@@ -1468,7 +1471,7 @@ class LiveSession(internal val app: TarxApp) {
                     if (q.contains("chrome", true) && !Regex("chrome|क्रोम", RegexOption.IGNORE_CASE).containsMatchIn(userNow()))
                         throw StepFailure("NOT OPENED: the user did not ask for Chrome. To play a song use the music app; do not open any browser.")
                     // "file manager" / "files" always means Tarx's own file manager sheet, never another app with a similar name
-                    if (com.tarx.app.executor.FileNames.isManager(q)) { desc = "Open file manager"; withContext(Dispatchers.IO) { com.tarx.app.executor.FileTools.run(app, "open_manager") { "" } } } else {
+                    if (com.tarx.app.executor.FileNames.isManager(q)) { if (!askedForManager()) throw StepFailure(NOT_MANAGER); desc = "Open file manager"; withContext(Dispatchers.IO) { com.tarx.app.executor.FileTools.run(app, "open_manager") { "" } } } else {
                     if (q.trim().equals("tarx dev", true)) "Tarx Dev works from chat now. Say what to patch." else {
                     appDoubt(q)?.let { throw StepFailure(it) }
                     val pkg = resolvePackage(q) ?: throw StepFailure("No installed app matches \"$q\".")
@@ -2103,6 +2106,7 @@ class LiveSession(internal val app: TarxApp) {
                 }
                 "files" -> {
                     desc = "Files " + s("op")
+                    if (s("op") == "open_manager" && !askedForManager()) throw StepFailure(NOT_MANAGER)
                     withContext(Dispatchers.IO) { FileTools.run(app, s("op")) { k -> s(k) } }
                 }
                 "smart_cleanup", "photos", "file_search", "organizer", "contact_groups", "contact_notes", "clipboard_history", "app_control", "call_stats", "block_number", "delete_texts" -> {
@@ -2577,7 +2581,7 @@ class LiveSession(internal val app: TarxApp) {
                     results += Triple(id, name, Res(false, "Ignored: wake-word mode is on and the user did not say \"Tarx\" first. Do nothing and say nothing.", name)); ran += name to args
                     continue
                 }
-                if (stopSeq != stopAt || !active.value || token != epoch) {
+                if (stopSeq != stopAt || !active.value || token != epoch || InstantSteps.isStop(userNow())) {
                     results += Triple(id, name, Res(false, "Stopped by the user. Do nothing more.", name)); ran += name to args
                     continue
                 }
@@ -2725,7 +2729,7 @@ class LiveSession(internal val app: TarxApp) {
         if (kind == "tarx" && isRepeatOfLast(buf.toString())) { muteTurn = true; runCatching { clearPlayback() }; buf.setLength(0); lastKind = ""; return }
         // "open the first link" is done on the phone at once; the other quick paths stay out of it.
         val song = kind == "you" && !localMode && (openLinkFromLive(buf.toString()) || songFromLive(buf.toString()))
-        if (kind == "you") { speechSeq++; if (InstantSteps.isStop(buf.toString())) { stopSeq++; TaskPlan.clear(app) } }
+        if (kind == "you") { speechSeq++; if (InstantSteps.isStop(buf.toString())) { stopSeq++; TaskPlan.clear(app); app.controller.stop(); autoScroll?.cancel() } }
         if (kind == "you" && !localMode && standbyCommand(buf.toString())) return
         if (kind == "you" && addressed(buf.toString())) askedAt = System.currentTimeMillis()
         val aiFirst = Shortcuts.aiFirst(app)

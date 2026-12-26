@@ -777,7 +777,8 @@ html[data-theme=light] body #acts #apps .acard.card,html[data-theme=light] body 
    </div>
   </section>
   <section class="scr" id="chat">
-   <div class="bar"><h1>Chat</h1><span id="chsub" class="hsub"></span><button id="cclr" class="chip icbtn" data-a="chatClear" aria-label="Clear chat"><i data-ic="trash"></i></button></div>
+   <div class="bar"><h1>Chat</h1><span id="chsub" class="hsub"></span><button id="cclr" class="chip icbtn" data-a="chatClear" aria-label="Clear chat"><i data-ic="trash"></i></button><button class="chip icbtn" data-a="repMenu" aria-label="More options"><svg class="i" viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><circle cx="12" cy="5.5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="18.5" r="1.8"/></svg></button></div>
+   <div id="repm" hidden style="padding:0 14px 6px;display:none;gap:6px;justify-content:flex-end;flex-wrap:wrap"><button class="chip" data-a="rep" data-m="copy">Copy report</button><button class="chip" data-a="rep" data-m="save">Save file</button><button class="chip" data-a="rep" data-m="share">Share</button></div>
    <div id="msgs" aria-live="polite"></div>
    <div class="chips" style="padding:6px 14px">
     <button class="chip" data-a="sug" data-t="Search the web for the weather today"><i data-ic="search"></i> Weather</button>
@@ -1853,7 +1854,8 @@ const ACT={
   async delAlias(d){await native('deleteAlias',{alias:d.al}).catch(fail);reload()},
   async ctPick(d,el){const card=el.closest('.abody'),al=card.querySelector('[data-in=cta]').value.trim()||d.n;await native('saveAlias',{alias:{alias:al.toLowerCase(),contactName:d.n,number:d.num}}).catch(fail);reload()},
   async ctPerm(){native('requestPerm',{id:'contacts'})},
-  sug(d){sendChat(d.t)},chatSend(){sendChat()},chatClear(){native('clearLive').catch(fail);S.lchat=[];renderChat()},chatMic(){native(S.live?'liveMic':'liveStart').catch(fail)},
+  sug(d){sendChat(d.t)},chatSend(){sendChat()},repMenu(){const m=$('repm'),open=m.style.display==='none';m.hidden=!open;m.style.display=open?'flex':'none'},
+  rep(d){ACT.repMenu();toast('Preparing report…');native('diagReport',{mode:d.m}).then(toast).catch(fail)},chatClear(){native('clearLive').catch(fail);S.lchat=[];renderChat()},chatMic(){native(S.live?'liveMic':'liveStart').catch(fail)},
   sec(d,el){
     const open=!S.sec.has(d.s);
     open?S.sec.add(d.s):S.sec.delete(d.s);

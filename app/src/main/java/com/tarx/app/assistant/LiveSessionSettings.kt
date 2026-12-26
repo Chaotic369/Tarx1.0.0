@@ -135,10 +135,17 @@ internal suspend fun LiveSession.handleTarxSettingImpl(action: String, rawKey: S
         "localspeak", "speak", "tts" -> { s.setLocalSpeak(boolVal); return "Speak replies aloud set to $boolVal." }
         "geminivoice", "voicename", "voice" -> {
             val list = Voices.available(app.settings.geminiKey().orEmpty(), p.liveModel)
-            val v = Voices.pick(rawValue, p.liveVoice, list)
-                ?: return "No voice matches '$rawValue'. Standard voices: ${Voices.STANDARD.joinToString()}."
-            s.setLiveVoice(v); app.latestPrefs = app.latestPrefs.copy(liveVoice = v); voiceChanged(v)
-            return "Voice set to $v and saved. It switches in a moment."
+            val style = Voices.styleOf(rawValue)
+            val plain = vl.contains("normal") || vl.contains("no accent") || vl.contains("default")
+            val store = app.getSharedPreferences("tarx_voice", android.content.Context.MODE_PRIVATE)
+            val picked = Voices.pick(rawValue, p.liveVoice, list) ?: Voices.byGender(rawValue, p.liveVoice)
+            val v = picked ?: if (style.isNotEmpty() || plain) p.liveVoice
+                else return "FAILED: nothing changed. No voice matches '$rawValue'. Standard voices: ${Voices.STANDARD.joinToString()}."
+            val restyle = style.isNotEmpty() || plain
+            if (restyle) store.edit().putString("style", style).apply()
+            s.setLiveVoice(v); app.latestPrefs = app.latestPrefs.copy(liveVoice = v); voiceChanged(v, restyle)
+            return if (style.isNotEmpty()) "Voice $v, now asked to speak with a $style accent or style. This is an imitation and may be subtle; say so if the user says it sounds wrong."
+                else "Voice set to $v and saved. It switches in a moment."
         }
         "humour", "humor", "humourlevel", "humorlevel", "jokelevel", "funnylevel", "comedylevel", "humoursetting", "humorsetting", "humourpercent", "humorpercent", "mazak" -> {
             val n = Humour.resolve(p.humour, rawValue) ?: return "Humour must be a percent from 0 to 100, or off, mild, funny, very funny or extreme, or more / less."

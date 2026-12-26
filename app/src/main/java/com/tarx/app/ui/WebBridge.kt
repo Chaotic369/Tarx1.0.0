@@ -635,6 +635,7 @@ class WebBridge(private val a: MainActivity) {
         }
         "liveState" -> JsonPrimitive(app.live.active.value)
         "liveSessions" -> LiveHistory.sessionsJson(app)
+        "diagReport" -> JsonPrimitive(withContext(Dispatchers.IO) { com.tarx.app.assistant.DiagReport.export(app, a, q.str("mode")) })
         "clearLive" -> { LiveHistory.clear(app); JsonNull }
         // F12: "that was wrong" on a request, the list of marked requests, and taking a mark back
         "flagWrong" -> { val r = app.live.flagWrongAt(q.str("at").toLongOrNull() ?: 0L)

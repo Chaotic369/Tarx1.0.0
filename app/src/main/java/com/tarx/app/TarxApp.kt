@@ -118,5 +118,5 @@ class TarxApp : Application() {
         val night = newConfig.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK
         if (night != lastNight) { lastNight = night; if (ThemeMode.get(this) == ThemeMode.SYSTEM) overlay.themeChanged() }
     }
-    companion object { fun get(c: Context) = c.applicationContext as TarxApp }
+    companion object { fun get(c: Context): TarxApp = c.applicationContext as TarxApp }
 }

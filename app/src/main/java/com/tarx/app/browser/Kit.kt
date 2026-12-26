@@ -58,42 +58,42 @@ internal object Icons {
 
 /** The one look every card shares: a flat surface, a hairline edge, no gradients and no boxes inside boxes. */
 internal class Kit(val c: Context) {
-    private val prefs = com.tarx.app.TarxApp.get(c).latestPrefs
+    private val prefs: com.tarx.app.data.Prefs = com.tarx.app.TarxApp.get(c).latestPrefs
     // The same surface as the overlay pill (theme, black, white or a custom colour), so both always match.
-    private val base = Color.parseColor(com.tarx.app.data.ThemeMode.surface(c, prefs.overlayBg))
-    val dark = androidx.core.graphics.ColorUtils.calculateLuminance(base) <= 0.35
-    val surface = base
-    val ink = Color.parseColor(if (dark) "#F3F4F6" else "#111318")
-    val mute = Color.parseColor(if (dark) "#8B9098" else "#6B7079")
-    val line = Color.parseColor(if (dark) "#1FFFFFFF" else "#16000000")
-    val soft = Color.parseColor(if (dark) "#14FFFFFF" else "#0D000000")
-    val accent = androidx.core.graphics.ColorUtils.blendARGB(
+    private val base: Int = Color.parseColor(com.tarx.app.data.ThemeMode.surface(c, prefs.overlayBg))
+    val dark: Boolean = androidx.core.graphics.ColorUtils.calculateLuminance(base) <= 0.35
+    val surface: Int = base
+    val ink: Int = Color.parseColor(if (dark) "#F3F4F6" else "#111318")
+    val mute: Int = Color.parseColor(if (dark) "#8B9098" else "#6B7079")
+    val line: Int = Color.parseColor(if (dark) "#1FFFFFFF" else "#16000000")
+    val soft: Int = Color.parseColor(if (dark) "#14FFFFFF" else "#0D000000")
+    val accent: Int = androidx.core.graphics.ColorUtils.blendARGB(
         runCatching { Color.parseColor(prefs.accent) }.getOrDefault(Color.parseColor("#EA580C")),
         if (dark) Color.WHITE else Color.BLACK, 0.2f)
 
-    fun dp(v: Int) = (v * c.resources.displayMetrics.density).toInt()
+    fun dp(v: Int): Int = (v * c.resources.displayMetrics.density).toInt()
 
-    fun round(color: Int, radius: Int) = GradientDrawable().apply { setColor(color); cornerRadius = dp(cornerFor(c, radius)).toFloat() }
-    fun panel() = round(surface, 20).apply { setStroke(maxOf(1, dp(1)), line) }
+    fun round(color: Int, radius: Int): GradientDrawable = GradientDrawable().apply { setColor(color); cornerRadius = dp(cornerFor(c, radius)).toFloat() }
+    fun panel(): GradientDrawable = round(surface, 20).apply { setStroke(maxOf(1, dp(1)), line) }
 
-    fun text(s: CharSequence, size: Float, color: Int = ink, bold: Boolean = false, lines: Int = 0) = TextView(c).apply {
+    fun text(s: CharSequence, size: Float, color: Int = ink, bold: Boolean = false, lines: Int = 0): TextView = TextView(c).apply {
         text = s; textSize = size; setTextColor(color); typeface = uiFont(c, bold); includeFontPadding = false
         setLineSpacing(0f, 1.2f)
         if (lines > 0) { maxLines = lines; ellipsize = TextUtils.TruncateAt.END }
     }
 
-    fun column() = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
-    fun row() = LinearLayout(c).apply { gravity = Gravity.CENTER_VERTICAL }
+    fun column(): LinearLayout = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
+    fun row(): LinearLayout = LinearLayout(c).apply { gravity = Gravity.CENTER_VERTICAL }
 
     fun put(parent: LinearLayout, v: View, top: Int = 8, height: Int = -2) =
         parent.addView(v, LinearLayout.LayoutParams(-1, height).apply { topMargin = if (parent.childCount == 0) 0 else dp(top) })
 
-    fun divider(parent: LinearLayout) = put(parent, View(c).apply { setBackgroundColor(line) }, 8, maxOf(1, dp(1)))
+    fun divider(parent: LinearLayout) { put(parent, View(c).apply { setBackgroundColor(line) }, 8, maxOf(1, dp(1))) }
 
-    fun icon(path: String, color: Int = ink, filled: Boolean = false) = SvgIconView(c, path, filled).apply { setColor(color) }
+    fun icon(path: String, color: Int = ink, filled: Boolean = false): SvgIconView = SvgIconView(c, path, filled).apply { setColor(color) }
 
     /** An icon with a comfortable touch area around it. */
-    fun button(path: String, label: String, color: Int = mute, size: Int = 14, filled: Boolean = false, tap: (SvgIconView) -> Unit) = FrameLayout(c).apply {
+    fun button(path: String, label: String, color: Int = mute, size: Int = 14, filled: Boolean = false, tap: (SvgIconView) -> Unit): FrameLayout = FrameLayout(c).apply {
         val image = icon(path, color, filled)
         addView(image, FrameLayout.LayoutParams(dp(size), dp(size), Gravity.CENTER))
         contentDescription = label
@@ -107,7 +107,7 @@ internal class Kit(val c: Context) {
         if (!src.startsWith("https://") && !src.startsWith("data:image/")) { gone(view); return view }
         Thread {
             val bmp = runCatching { load(src) }.getOrNull()
-            view.post { if (bmp != null) { cache.put(src, bmp); view.setImageBitmap(bmp) } else gone(view) }
+            view.post { if (bmp != null) { cache.put(src, bmp); view.setImageBitmap(bmp); Motion.arrive(view) } else gone(view) }
         }.start()
         return view
     }

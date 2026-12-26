@@ -145,7 +145,37 @@ object FloatingBrowser {
             override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean { FloatingBrowser.hide(); return true }
         }
         val s = FrameLayout(c)
+        var lp: WindowManager.LayoutParams? = null
+        val slop = android.view.ViewConfiguration.get(c).scaledTouchSlop
         val frame = object : FrameLayout(c) {
+            private var dragging = false
+            private var fromHead = false
+            private var downX = 0f
+            private var downY = 0f
+            private var startX = 0
+            private var startY = 0
+            /** A drag that starts on the card's title row moves the card; taps and scrolling are left alone. */
+            override fun onInterceptTouchEvent(e: MotionEvent): Boolean {
+                val p = lp ?: return false
+                if (e.actionMasked == MotionEvent.ACTION_DOWN) {
+                    dragging = false; fromHead = e.y <= pad + k.dp(52)
+                    downX = e.rawX; downY = e.rawY; startX = p.x; startY = p.y
+                }
+                if (e.actionMasked == MotionEvent.ACTION_MOVE && fromHead && Math.hypot((e.rawX - downX).toDouble(), (e.rawY - downY).toDouble()) > slop) dragging = true
+                return dragging
+            }
+            override fun onTouchEvent(e: MotionEvent): Boolean {
+                val p = lp ?: return super.onTouchEvent(e)
+                if (e.actionMasked == MotionEvent.ACTION_MOVE && (dragging || (fromHead && Math.hypot((e.rawX - downX).toDouble(), (e.rawY - downY).toDouble()) > slop))) {
+                    dragging = true
+                    val side = maxOf(0, (dm.widthPixels - p.width) / 2)
+                    val up = if (p.gravity and Gravity.VERTICAL_GRAVITY_MASK == Gravity.BOTTOM) -1 else 1
+                    p.x = (startX + e.rawX - downX).toInt().coerceIn(-side, side)
+                    p.y = (startY + up * (e.rawY - downY)).toInt().coerceIn(0, screen - k.dp(96))
+                    runCatching { manager.updateViewLayout(this, p) }
+                }
+                return true
+            }
             private fun inside(e: MotionEvent) = e.x >= s.left && e.x <= s.right && e.y >= s.top && e.y <= s.bottom
             override fun dispatchTouchEvent(e: MotionEvent): Boolean {
                 when (e.actionMasked) {
@@ -176,6 +206,7 @@ object FloatingBrowser {
             }
         }
         manager.addView(frame, p)
+        lp = p
         s.alpha = 0f; s.translationY = -k.dp(8).toFloat()
         s.animate().alpha(1f).translationY(0f).setDuration(200L).start()
         root = frame; slot = s; kit = k; wm = manager; web = w; agent = a

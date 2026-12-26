@@ -60,6 +60,7 @@ class SoundService : Service() {
     companion object {
         /** Call while the app is on screen. */
         fun ensure(c: Context) {
+            SoundEngine.init(TarxApp.get(c))   // loads the saved switches: after a restart nothing else has read them yet
             if (!SoundEngine.needsService || SoundEngine.serviceUp) return
             if (c.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
             runCatching { c.startForegroundService(Intent(c, SoundService::class.java)) }

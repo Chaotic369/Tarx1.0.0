@@ -28,7 +28,8 @@ object InstantSteps {
     private val STOP = Regex("(?i)^\\s*(?:(?:hey |ok |okay )?(?:tarx|tars|tarz)[,.! ]+)?(?:stop|stop it|stop now|stop that|stop the task|cancel|cancel it|cancel that|ruko|ruk jao|ruk ja|bas|bas karo|rehne do|रुको|रुक जाओ|बस|बस करो)[.!।, ]*$")
 
     /** The whole sentence is a stop word ("stop the music" is not: that is a command). */
-    fun isStop(said: String): Boolean = STOP.matches(said)
+    private val HALT = Regex("""(?i)^\s*(?:(?:hey |ok |okay |no |nahi |arey |are )?(?:tarx|tars|tarz)?[,.! ]*)(?:(?:stop|ruko|ruk jao)[,.! ]*){0,3}(?:(?:don'?t|do not) (?:do|tap|click|press|open) (?:that|this|it)(?: step)?|stop (?:doing (?:that|this|it)|this step|that step|tapping|clicking)|(?:ye |yeh |wo |woh |aisa |isko )?mat (?:karo|kar|kijiye)|no stop|stop stop|ruko ruko)[.!।, ]*$""")
+    fun isStop(said: String): Boolean = STOP.matches(said) || HALT.matches(said)
 
     /** Tools that must not run twice when the model never saw the first result. */
     val ONCE = setOf("whatsapp_message", "telegram_message", "send_sms", "send_media", "call", "type_text", "tap_node", "tap_element", "tap_coordinates", "double_tap", "press_key")

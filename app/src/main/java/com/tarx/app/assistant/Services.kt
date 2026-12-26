@@ -87,6 +87,8 @@ class TarxVoiceInteractionService : VoiceInteractionService() {
     override fun onReady() {
         super.onReady()
         com.tarx.app.StandbyService.start(this)
+        // As the default assistant, Tarx may open the mic from the background. Does nothing when the triggers are off.
+        Thread { runCatching { com.tarx.app.sound.SoundService.ensure(applicationContext) } }.start()
     }
 }
 
