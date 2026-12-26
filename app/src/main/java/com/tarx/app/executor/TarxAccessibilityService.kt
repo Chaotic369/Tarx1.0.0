@@ -69,7 +69,7 @@ class RealNode(private val n: AccessibilityNodeInfo, private val ctx: Context? =
         return c
     }
     override fun click() = (clickableAncestor()?.performAction(AccessibilityNodeInfo.ACTION_CLICK) ?: false).also { if (it) { mark(false); ScreenIndex.invalidate() } }
-    override fun longClick() = ((longClickableAncestor() ?: n).performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK)).also { if (it) { mark(true); ScreenIndex.invalidate() } }
+    override fun longClick() = run { ScreenItemsRun.noteHold(); true } && ((longClickableAncestor() ?: n).performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK)).also { if (it) { mark(true); ScreenIndex.invalidate() } }
     private fun mark(long: Boolean) { runCatching { val b = bounds; TapMarker.show(b.cx, b.cy, long) } }
     override fun setText(value: String): Boolean {
         n.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
@@ -138,6 +138,8 @@ private class WindowCompositeNode(override val children: List<UiNode>, w: Int, h
     override fun setText(value: String) = false
     override fun scroll(forward: Boolean) = false
 }
+
+private const val HOLD_PRESS_MS = 710L
 
 class TarxAccessibilityService : AccessibilityService() {
     companion object {
@@ -280,6 +282,27 @@ class TarxAccessibilityService : AccessibilityService() {
             ScreenIndex.invalidate()
             scheduleHotRefresh(140L)
         }
+        return ok
+    }
+
+    /** 0.71 to 0.80 s: long enough for every long-press menu. */
+    suspend fun holdHotPoint(cx: Int, cy: Int): Boolean {
+        val ok = hotDriver.holdAt(cx, cy, HOLD_PRESS_MS)
+        if (ok) { ScreenIndex.invalidate(); scheduleHotRefresh(300L) }
+        return ok
+    }
+
+    suspend fun doubleTapHotPoint(cx: Int, cy: Int): Boolean {
+        val ok = hotDriver.doubleTapAt(cx, cy)
+        if (ok) { ScreenIndex.invalidate(); scheduleHotRefresh(140L) }
+        return ok
+    }
+
+    suspend fun swipeAcross(y: Int, toRight: Boolean): Boolean {
+        val w = resources.displayMetrics.widthPixels
+        val a = (w * 0.15f).toInt(); val b = (w * 0.85f).toInt()
+        val ok = hotDriver.swipeBy(if (toRight) a else b, y, if (toRight) b else a, y, 250L)
+        if (ok) { ScreenIndex.invalidate(); scheduleHotRefresh(200L) }
         return ok
     }
 
@@ -521,10 +544,12 @@ class TarxAccessibilityService : AccessibilityService() {
             val (fx, fy) = clampPt(jx.toInt(), jy.toInt(), w, h)
             if (!clearOfBars(fx, fy, w, h)) return false
             TapMarker.show(fx.toInt(), fy.toInt(), true)
-            return gesture(Path().apply { moveTo(fx, fy) }, HumanTap.longMs(550, seed))
+            ScreenItemsRun.noteHold()
+            return gesture(Path().apply { moveTo(fx, fy) }, HumanTap.longMs(HOLD_PRESS_MS, seed))
         }
 
         override suspend fun holdAt(x: Int, y: Int, durationMs: Long): Boolean {
+            if (durationMs >= 450L) ScreenItemsRun.noteHold()
             val (w, h) = realScreenSize()
             val (fx, fy) = clampPt(x, y, w, h)
             return gesture(Path().apply { moveTo(fx, fy) }, HumanTap.longMs(durationMs.coerceIn(200, 10_000), HumanTap.freshSeed()).coerceAtMost(10_000))

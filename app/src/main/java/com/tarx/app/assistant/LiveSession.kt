@@ -681,10 +681,11 @@ class LiveSession(internal val app: TarxApp) {
 
     private fun setupMessage(): String = buildJsonObject {
         sessionVoice = app.latestPrefs.liveVoice
+        val diet = ToolDiet.split(app, declarations())
         putJsonObject("setup") {
             put("model", "models/$liveModel")
             putJsonObject("generationConfig") { putJsonArray("responseModalities") { add("AUDIO") }; putJsonObject("speechConfig") { putJsonObject("voiceConfig") { putJsonObject("prebuiltVoiceConfig") { put("voiceName", Voices.forModel(sessionVoice, liveModel)) } } } }
-            putJsonObject("systemInstruction") { putJsonArray("parts") { addJsonObject { put("text", SYSTEM + "\n\nSCRIPT: speak, write and type only in English or Hinglish using Latin letters. Never use Devanagari unless the user explicitly asks for it." + policy + wakeRule + (if (fastVad) LIVE_FACTS else "") + WEB_RULE + userMemoryNote() + com.tarx.app.dev.DevVoice.snapshot(app) + alfredNote() + Brain.RULE + Humour.rule(app.latestPrefs.humour) + BUDDY_VOICE + ContactBook.note(app) + InstantControls.note(app) + TaskPlan.note(app).let { if (it.isEmpty()) "" else "\n\nUNFINISHED from earlier (continue only if the user wants it): $it" } + (if (InstantControls.instantOn(app)) instantPrompt else "") + (if (catalog.isNotBlank()) "\n\nSaved skills:\n$catalog" else "\n\nSaved skills: none yet.") + (if (recent.isNotBlank()) "\n\nPast requests (Tarx's memory of earlier sessions, newest first; NOT the phone's recent apps):\n$recent" else "")) } } }
+            putJsonObject("systemInstruction") { putJsonArray("parts") { addJsonObject { put("text", SYSTEM + "\n\nSCRIPT: speak, write and type only in English or Hinglish using Latin letters. Never use Devanagari unless the user explicitly asks for it." + policy + wakeRule + (if (fastVad) LIVE_FACTS else "") + WEB_RULE + diet.note + userMemoryNote() + com.tarx.app.dev.DevVoice.snapshot(app) + alfredNote() + Brain.RULE + Humour.rule(app.latestPrefs.humour) + BUDDY_VOICE + ContactBook.note(app) + InstantControls.note(app) + TaskPlan.note(app).let { if (it.isEmpty()) "" else "\n\nUNFINISHED from earlier (continue only if the user wants it): $it" } + (if (InstantControls.instantOn(app)) instantPrompt else "") + (if (catalog.isNotBlank()) "\n\nSaved skills:\n$catalog" else "\n\nSaved skills: none yet.") + (if (recent.isNotBlank()) "\n\nPast requests (Tarx's memory of earlier sessions, newest first; NOT the phone's recent apps):\n$recent" else "")) } } }
             putJsonObject("contextWindowCompression") { putJsonObject("slidingWindow") {} }
             putJsonObject("sessionResumption") { resumeHandle?.let { put("handle", it) } }   // a dropped or timed-out connection continues the same conversation
             val vad = TurnTiming.of(InstantControls.instantOn(app), app.latestPrefs.silenceSec)
@@ -702,7 +703,7 @@ class LiveSession(internal val app: TarxApp) {
             // Extras share the fastVad fallback: if the server refuses the setup, it is retried without them.
             putJsonArray("tools") {
                 // Part of the fastVad fallback too: if the server refuses the setup, the retry leaves "behavior" out.
-                addJsonObject { put("functionDeclarations", if (fastVad) blockingDeclarations() else declarations()) }
+                addJsonObject { put("functionDeclarations", if (fastVad) blockingDeclarations(diet.tools) else diet.tools) }
             }
             putJsonObject("inputAudioTranscription") {
                 if (fastVad) {
@@ -715,7 +716,7 @@ class LiveSession(internal val app: TarxApp) {
     }.toString()
 
     /** [declarations] for the Live setup, with screen steps marked BLOCKING (see [ToolBehavior]). */
-    private fun blockingDeclarations(): JsonArray = JsonArray(declarations().map { d ->
+    private fun blockingDeclarations(list: JsonArray): JsonArray = JsonArray(list.map { d ->
         val o = d as? JsonObject ?: return@map d
         val name = (o["name"] as? JsonPrimitive)?.contentOrNull.orEmpty()
         if (ToolBehavior.blocking(liveModel, name)) JsonObject(o + ("behavior" to JsonPrimitive("BLOCKING"))) else o
@@ -1592,8 +1593,13 @@ class LiveSession(internal val app: TarxApp) {
                                             while (active.value && n++ < 60 && drv.swipe(swipe, true)) delay(2200)
                                         }
                                         "Auto-scroll $dir started. It stops by itself when the user says stop or ruko. Say nothing."
-                                    } else act(Step(StepType.SCROLL, container, value = dir,
-                                        mode = if (until.isNotBlank()) "until" else s("mode").lowercase().ifBlank { null }, amount = d("amount")?.toFloat(), timeoutMs = 3000, retries = 0))
+                                    } else {
+                                        val step = Step(StepType.SCROLL, container, value = dir,
+                                            mode = if (until.isNotBlank()) "until" else s("mode").lowercase().ifBlank { null }, amount = d("amount")?.toFloat(), timeoutMs = 3000, retries = 0)
+                                        var out = act(step)
+                                        repeat((d("times")?.toInt() ?: 1).coerceIn(1, 10) - 1) { out = act(step) }
+                                        out
+                                    }
                                 }
                                 "pinch" -> {
                                     val zoom = s("zoom").lowercase().ifBlank { "in" }; desc = "Pinch $zoom"
@@ -1647,7 +1653,9 @@ class LiveSession(internal val app: TarxApp) {
                                         dx *= k; dy *= k
                                         val end = (startPt.first + dx).toInt().coerceIn((w * 0.04f).toInt(), (w * 0.96f).toInt()) to (startPt.second + dy).toInt().coerceIn((h * 0.04f).toInt(), (h * 0.96f).toInt())
                                         val move = if (thrown) asked ?: 0L else if (s("speed").lowercase() == "slow") maxOf(dur, 1100L) else dur
-                                        val ok = drv.dragDrop(listOf(startPt) + mids + (if (size.isEmpty() && !thrown) endPt else end), holdMs = hold, moveMs = move, dropHoldMs = dropHold, fling = thrown)
+                                        val path = listOf(startPt) + mids + (if (size.isEmpty() && !thrown) endPt else end)
+                                        var ok = drv.dragDrop(path, holdMs = hold, moveMs = move, dropHoldMs = dropHold, fling = thrown)
+                                        repeat((d("times")?.toInt() ?: 1).coerceIn(1, 10) - 1) { if (ok) { drv.pause(250); ok = drv.dragDrop(path, holdMs = hold, moveMs = move, dropHoldMs = dropHold, fling = thrown) } }
                                         if (!ok) throw StepFailure("The drag was rejected")
                                         (if (hold > 0) "Lifted and dragged" else "Dragged") + if (thrown) " and let go while still moving (thrown off the edge)" else ""
                                     }
@@ -2525,11 +2533,28 @@ class LiveSession(internal val app: TarxApp) {
             val results = mutableListOf<Triple<String, String, Res>>()
             val ran = mutableListOf<Pair<String, JsonObject>>()
             var screenMoved = false   // a tap/type/scroll/launch already succeeded in this batch: every "#N" read before it is stale
+            val wrapped = mutableSetOf<String>()   // calls that came in as use_tool: answered under that name
+            val allTools by lazy { declarations() }
             for (c in calls) {
                 val co = c as? JsonObject ?: continue
                 val id = (co["id"] as? JsonPrimitive)?.contentOrNull ?: ""
-                val name = (co["name"] as? JsonPrimitive)?.contentOrNull ?: ""
-                val args = co["args"] as? JsonObject ?: JsonObject(emptyMap())
+                val asked = (co["name"] as? JsonPrimitive)?.contentOrNull ?: ""
+                val sent = co["args"] as? JsonObject ?: JsonObject(emptyMap())
+                if (asked == "find_tool") {
+                    val wanted = (sent["name"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+                    val found = ToolDiet.describe(allTools, wanted)
+                    results += Triple(id, asked, Res(found != null, found ?: "FAILED: there is no tool named $wanted.", asked)); ran += asked to sent
+                    continue
+                }
+                val inner = if (asked == "use_tool") ToolDiet.unwrap(allTools, sent) else null
+                if (asked == "use_tool" && inner == null) {
+                    results += Triple(id, asked, Res(false, "FAILED: unknown tool name, unreadable args or a required input is missing. Nothing was done. Call find_tool, then try again.", asked)); ran += asked to sent
+                    continue
+                }
+                if (inner != null) wrapped += id
+                val name = inner?.first ?: asked
+                val args = inner?.second ?: sent
+                ToolDiet.count(app, name)
                 app.overlay.updateLive("▶ $name"); app.overlay.setLiveMode(OverlayManager.ORB_WORKING)
                 if (blocked) {
                     results += Triple(id, name, Res(false, "Ignored: wake-word mode is on and the user did not say \"Tarx\" first. Do nothing and say nothing.", name)); ran += name to args
@@ -2602,9 +2627,9 @@ class LiveSession(internal val app: TarxApp) {
                 putJsonObject("toolResponse") {
                     putJsonArray("functionResponses") {
                         results.forEachIndexed { i, (id, name, r) ->
-                            val hint = if (!r.ok && !blocked && stopSeq == stopAt && InstantControls.instantOn(app) && needsScreen(name, ran[i].second) && !r.note.startsWith("BLOCKED") && !r.note.startsWith("Skipped") && !r.note.contains(" STOP: ") && !r.note.contains(" REPLAN: ")) InstantSteps.AI_HINT else ""
+                            val hint = if (name != "use_tool" && name != "find_tool" && !r.ok && !blocked && stopSeq == stopAt && InstantControls.instantOn(app) && needsScreen(name, ran[i].second) && !r.note.startsWith("BLOCKED") && !r.note.startsWith("Skipped") && !r.note.contains(" STOP: ") && !r.note.contains(" REPLAN: ")) InstantSteps.AI_HINT else ""
                             addJsonObject {
-                                put("id", id); put("name", name)
+                                put("id", id); put("name", if (id in wrapped) "use_tool" else name)
                                 putJsonObject("response") { put("ok", r.ok); put("result", r.note + hint); put("untrusted_screen_data", if (i == 0) screenOut else "(same screen as in the first result)")
                                     // Once per batch: copies in every result only grow what the model re-reads at each step.
                                     if (i == 0) {

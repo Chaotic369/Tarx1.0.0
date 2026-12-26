@@ -279,7 +279,11 @@ object LocalControls {
         "zoom out karo" to "zoom out",
     )
 
-    fun match(said: String): LocalIntent.Control? {
+    fun match(said: String): LocalIntent.Control? =
+        matchExact(said) ?: PhraseBook.canon(said)?.takeIf { it != said }?.let { matchExact(it) }
+
+    private fun matchExact(said: String): LocalIntent.Control? {
+        GestureWords.parse(said)?.let { return GestureWords.control(it) }
         val c0 = HINGLISH[said.trim().removePrefix("zara ").removeSuffix(" please")] ?: said
         if (c0.isBlank() || c0.length > 80) return null
         val c = digitize(c0)   // "volume to fifty" -> "volume to 50", "alarm seven thirty" -> "alarm 7 30"

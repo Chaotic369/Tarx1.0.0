@@ -821,6 +821,19 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
                 scheduleListen(30L); return
             }
         }
+        // Hinglish, Hindi or jumbled wording: rewritten only when nothing understands the words as they are.
+        PhraseBook.canon(text)?.let { plain ->
+            val known = matchLocalIntent(normalizeCmd(text)).let { it is LocalIntent.Control || it is LocalIntent.OpenApp || it is LocalIntent.CallContact || it is LocalIntent.RunAction }
+            if (!known) text = plain
+        }
+        // "4th video", "hold the last chat", "option 2": works offline, from the tree and on-device OCR
+        com.tarx.app.executor.ScreenItems.parse(Roman.of(text))?.let { cmd ->
+            com.tarx.app.executor.TarxAccessibilityService.instance?.let { svc ->
+                val r = com.tarx.app.executor.ScreenItemsRun.perform(svc, cmd)
+                if (!r.ok) say(r.note, false) else if (r.note.isNotEmpty()) app.overlay.updateLive(r.note)
+                scheduleListen(30L); return
+            }
+        }
         val norm = rescueFastCommand(normalizeCmd(text))
         heard = norm
         if (live.tryShortcut(norm)) { confirmQuietly("Done."); return }

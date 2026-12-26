@@ -44,7 +44,7 @@ object LiveTouch {
             if (!on) { on = true; service = svc; x = m.widthPixels / 2f; y = m.heightPixels / 2f }
             val dir = DIR.matchEntire(s)?.groupValues?.get(1)
             val ok = when {
-                HOLD.matches(s) -> held != null || stroke(x, y, 650L, true)
+                HOLD.matches(s) -> held != null || stroke(x, y, 750L, true)
                 dir != null -> {
                     val step = m.widthPixels * (if ("thoda" in s || "little" in s || "a bit" in s) 0.08f else 0.22f)
                     var nx = x; var ny = y

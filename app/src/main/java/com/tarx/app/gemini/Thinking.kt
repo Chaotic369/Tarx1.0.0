@@ -39,18 +39,8 @@ object Thinking {
         }
     }
 
-    /** Higher effort for the hard steps (planning a long request, recovering from a failure or a loop). Null when the model has no setting for it. */
-    fun boosted(model: String): JsonObject? {
-        val m = model.lowercase().removePrefix("models/")
-        if (listOf("live", "native-audio", "tts", "image", "embedding", "imagen", "veo").any { it in m }) return null
-        val f = family.find(m) ?: return null
-        val major = f.groupValues[1].toInt(); val minor = f.groupValues[2].toIntOrNull() ?: 0
-        return when {
-            major == 2 && minor == 5 -> budget(if ("pro" in m) 2048 else 1024)
-            major >= 3 -> level("medium")
-            else -> null
-        }
-    }
+    /** No extra effort on hard steps: every step uses the fastest setting from [options]. */
+    fun boosted(model: String): JsonObject? = null
 
     fun startIndex(model: String): Int = demoted[model] ?: 0
     fun demote(model: String, to: Int) { demoted[model] = to }

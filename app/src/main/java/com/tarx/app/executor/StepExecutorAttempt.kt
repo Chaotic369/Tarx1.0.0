@@ -403,7 +403,11 @@ private val CALC_KEYS = mapOf(
 /** Taps [value] on a calculator's buttons. Null (nothing tapped) when this is not a calculator or any key is missing. */
 internal suspend fun StepExecutor.tapCalculator(value: String, append: Boolean): String? {
     if (driver.currentPackage()?.contains("calc", true) != true) return null
-    val expr = value.filterNot { it.isWhitespace() || it == ',' }
+    // spoken words become keys: "25 plus 3 into 2"
+    val spoken = value.lowercase().replace("multiplied by", "*").replace("divided by", "/").replace(Regex("\\b(?:plus)\\b"), "+")
+        .replace(Regex("\\bminus\\b"), "-").replace(Regex("\\b(?:times|into|x)\\b"), "*").replace(Regex("\\bpoint\\b"), ".")
+        .replace(Regex("\\bpercent\\b"), "%").replace(Regex("\\bequals?\\b"), "=")
+    val expr = spoken.filterNot { it.isWhitespace() || it == ',' }
         .replace('\u00d7', '*').replace('\u00f7', '/').replace('\u2212', '-')
     if (expr.isEmpty() || expr.any { !it.isDigit() && it !in CALC_KEYS }) return null
     val root = driver.root() ?: return null
@@ -415,9 +419,10 @@ internal suspend fun StepExecutor.tapCalculator(value: String, append: Boolean):
     val size = driver.screenSize()
     val clear = if (append) null else key(setOf("ac", "c", "clr", "clear", "all clear"))
     for (k in listOfNotNull(clear) + keys) {
+        // the button is clicked directly (no finger gesture, no pause); a gesture only if the app refuses that
+        if (k.click()) continue
         val c = k.bounds.clip(size.first, size.second)
-        if (!(driver.tapAt(c.cx, c.cy) || k.click())) throw StepFailure("A calculator button could not be tapped; the entry is incomplete", true)
-        driver.pause(50)
+        if (!driver.tapAt(c.cx, c.cy)) throw StepFailure("A calculator button could not be tapped; the entry is incomplete", true)
     }
     return "Tapped $expr on the calculator buttons; read the display to confirm the result"
 }

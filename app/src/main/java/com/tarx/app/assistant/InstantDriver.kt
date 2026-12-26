@@ -17,7 +17,7 @@ import kotlinx.serialization.json.put
 private const val SONG_WORDS = 4
 /** A button's name said alone runs once the words stop: sooner when it is a whole name that nothing on screen continues. */
 private const val BARE_SETTLE_MS = 280L
-private const val BARE_WHOLE_MS = 100L
+private const val BARE_WHOLE_MS = 0L
 /** Shorter names must stop changing this long first: partial words arrive up to about half a second apart. */
 private const val SONG_SETTLE_MS = 200L
 /** First words of a longer command: never taken as a button's name before the sentence ends. */
@@ -77,6 +77,17 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
         partialAt = now
         song(words)
         bare(words)
+        settle(words, engine)
+    }
+
+    private var moveSettle: Job? = null
+    /** Item positions and scrolls run once the words stop for a moment, not at the end of speech. */
+    private fun settle(words: String, target: StreamEngine<InstantStep>) {
+        moveSettle?.cancel()
+        val said = StreamText.words(words).dropWhile { it in InstantGrammar.SKIP }.joinToString(" ")
+        if (com.tarx.app.executor.ScreenItems.parse(said) == null && GestureWords.parse(said) == null && !said.startsWith("scroll ") &&
+            PhraseBook.canon(said).let { it == null || it.startsWith("search ") || it.startsWith("play ") }) return
+        moveSettle = live.scope.launch(Dispatchers.Default) { kotlinx.coroutines.delay(220L); target.flush() }
     }
 
     private var bareSettle: Job? = null
@@ -123,6 +134,7 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
      * True when this text was a song request and has been dealt with.
      */
     private fun songNow(words: String): Boolean {
+        if (com.tarx.app.executor.ScreenItems.parse(words) != null) return false
         val said = Roman.of(TarxGate.strip(words) ?: words).lowercase().trim().trimEnd('.', '!', '?')
         if (!SONG_WORDING.containsMatchIn(said)) return false
         val q = SongPlay.query(said) ?: return false
@@ -154,7 +166,7 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
         }
     }
     /** The model is doing something itself: words still waiting must not also fire. */
-    fun modelActs() { captionMuted = true; bareSettle?.cancel() }
+    fun modelActs() { captionMuted = true; bareSettle?.cancel(); moveSettle?.cancel() }
 
     private val mainRan = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private fun key(s: InstantStep): String = when (s) {
@@ -212,7 +224,7 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
         early.caption(words, now - captionAt > 1_500L)
         captionAt = now
         if (last) { bareSettle?.cancel(); early.end(); captionMuted = false }
-        else bare(words, early)   // Gemini Live: a button's name alone taps without waiting for the end of speech
+        else { bare(words, early); settle(words, early) }   // Gemini Live: a button's name alone taps without waiting for the end of speech
     }
     /** The caption's utterance is over but its words must not run. */
     fun captionDropped() { bareSettle?.cancel(); early.reset(); captionMuted = false }
@@ -250,7 +262,7 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
         ScreenIndex.onCache = null
         worker?.cancel(); worker = null
         while (queue.tryReceive().isSuccess) { }
-        songPlayed = null; songSettle?.cancel(); bareSettle?.cancel(); engine.reset(); early.reset(); earlyTaps.clear(); mainRan.clear(); captionRan.clear(); localTaps.clear()
+        songPlayed = null; songSettle?.cancel(); bareSettle?.cancel(); moveSettle?.cancel(); engine.reset(); early.reset(); earlyTaps.clear(); mainRan.clear(); captionRan.clear(); localTaps.clear()
     }
 
     /**
@@ -292,7 +304,33 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
             if (held) com.tarx.app.executor.TapRecall.note(ScreenIndex.snapshot.pkg, node)
             return held
         }
-        return LiveTap.longClick(svc, q) || com.tarx.app.executor.HotCache.longClick(svc, q)
+        if (com.tarx.app.executor.ScreenItems.parse(q) != null) return false
+        var held = LiveTap.longClick(svc, q) || com.tarx.app.executor.HotCache.longClick(svc, q)
+        if (!held) {   // no accessibility action: press where the tree or OCR shows the name
+            if (ScreenIndex.dirty) svc.refreshNow()
+            var hit = ScreenIndex.findLocal(q)
+            if (hit == null) { HotFrame.capture(svc); hit = ScreenIndex.findLocal(q) }
+            held = hit != null && svc.holdHotPoint(hit.cx, hit.cy)
+        }
+        if (held) showOptions(svc)
+        return held
+    }
+
+    private fun showOptions(svc: TarxAccessibilityService) {
+        live.scope.launch {
+            val menu = com.tarx.app.executor.ScreenItemsRun.options(svc)
+            if (menu.isNotEmpty()) app.overlay.updateLive(menu)
+        }
+    }
+
+    private suspend fun itemNow(cmd: com.tarx.app.executor.ScreenItems.Cmd): Boolean {
+        val svc = TarxAccessibilityService.instance
+        if (svc == null || live.isOffScreen()) { why = "Positions on screen need the screen in front."; return false }
+        if (RuleGuard.blocked(app.settings.userRulesCache, "tap_element ${cmd.kind.word}") != null) { why = "Your rules block that."; return false }
+        val r = com.tarx.app.executor.ScreenItemsRun.perform(svc, cmd)
+        if (!r.ok) { why = r.note; app.overlay.updateLive(r.note) }
+        else if (cmd.act == com.tarx.app.executor.ScreenItems.Act.HOLD && r.note.isNotEmpty()) app.overlay.updateLive(r.note)
+        return r.ok
     }
 
     private suspend fun run(s: InstantStep): Boolean = when (s) {
@@ -301,9 +339,10 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
             if (!live.isOffScreen() && InstantControls.launch(app, s.app.packageName)) true
             else tool("launch_app", buildJsonObject { put("appName", s.app.label); put("fast", "true") })
         }
-        is InstantStep.Ctl -> holdNow(s) || tool(s.control.tool, buildJsonObject { s.control.args.forEach { (k, v) -> put(k, v) } })
+        is InstantStep.Ctl -> s.control.args["query"]?.takeIf { s.control.tool == "hold_element" }?.let { com.tarx.app.executor.ScreenItems.parse("hold $it") }?.let { itemNow(it) }
+            ?: holdNow(s) || tool(s.control.tool, buildJsonObject { s.control.args.forEach { (k, v) -> put(k, v) } })
         is InstantStep.Act -> tool("run_skill", buildJsonObject { put("name", s.action.name) })
-                is InstantStep.Tap -> {
+                is InstantStep.Tap -> com.tarx.app.executor.ScreenItems.parse(s.query)?.let { itemNow(it) } ?: run {
                     if (live.isOffScreen()) {
                         if (s.nodeIdx < 0) tool("tap_element", buildJsonObject { put("query", s.query) })
                         else tool("tap_node", buildJsonObject { put("index", s.nodeIdx) })
@@ -351,9 +390,13 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
                     else why = "The music app could not be opened."
                 }
             }
-            else if (route != null && !live.isOffScreen() && InstantControls.view(app, route.url, route.pkg)) {
+            // A place the user named is kept: if it cannot open, say so instead of searching somewhere else.
+            else if (route != null && !live.isOffScreen() && InstantControls.view(app, route.url, route.pkg, !s.play && s.target in setOf("maps", "ytmusic", "spotify", "flipkart", "playstore"))) {
                 route.pkg?.let { lastPkg = it; lastPkgAt = System.currentTimeMillis() }
                 true
+            } else if (!s.play && s.target in setOf("maps", "ytmusic", "spotify", "flipkart", "playstore") && !live.isOffScreen()) {
+                why = "${s.target} could not be opened, so nothing was searched."
+                false
             } else tool("web_search", buildJsonObject { put("query", s.query) }).also { if (it && live.localMode) live.local.sayFetched() }
         }
     }

@@ -631,7 +631,8 @@ object InstantControls {
         shortcutApps = pkgs
         indexer.execute {
             val all = pkgs.filter { it != ctx.packageName }.flatMap { p -> AppShortcuts.staticShortcuts(ctx, p).map { HotShortcut(p, it.first, it.second) } }
-            shortcuts = ShortcutIndex(all) { squash(norm(it)) }
+            val names = apps.associate { it.packageName to it.label }
+            shortcuts = ShortcutIndex(all, { names[it] }) { squash(norm(it)) }
             // every app's openable screens, so "open <screen>" works from anywhere
             everyScreen = ShortcutIndex(pkgs.filter { it != ctx.packageName }.flatMap { screensOf(ctx, it) }) { squash(norm(it)) }
         }
@@ -824,6 +825,7 @@ object InstantControls {
                 override fun screenTarget(query: String): InstantStep.Tap? {
                     val q = norm(query)
                     if (q.length < 2) return null
+                    if (com.tarx.app.executor.ScreenItems.parse(q) != null) return InstantStep.Tap(q, -2, 0, 0, q)
                     if (com.tarx.app.executor.TapRecall.isReference(q) && com.tarx.app.executor.TapRecall.has()) return InstantStep.Tap(q, -1, 0, 0, q)
                     val autoPin = (ctx.applicationContext as? TarxApp)?.let { it.settings.autoPinPayNow || it.latestPrefs.autoPinPay } == true
                     if (!autoPin && q.split(' ').any { it in payGuardWords }) return null
@@ -869,14 +871,15 @@ object InstantControls {
     }
 
     /** Opens [url] straight away, in [pkg] when that app is installed (App Links), else in whatever handles it. No screen read, no tool lock. */
-    fun view(ctx: Context, url: String, pkg: String?): Boolean {
+    /** [strict]: only [pkg] may open it, never whatever browser takes the link. */
+    fun view(ctx: Context, url: String, pkg: String?, strict: Boolean = false): Boolean {
         val c: Context = TarxAccessibilityService.instance ?: ctx
         val target = com.tarx.app.executor.IntentBypass.youtubePkg(c, url, pkg)
         if (com.tarx.app.browser.BrowserVoice.web(c, url, target)) return true
         fun go(p: String?): Boolean = runCatching {
             c.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)).apply { if (p != null) setPackage(p); addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }); true
         }.getOrDefault(false)
-        return (target != null && go(target)) || go(null)
+        return (target != null && go(target)) || (!strict && go(null))
     }
 
     /** Straight to startActivity: no tool lock, no screen read, no verification. */

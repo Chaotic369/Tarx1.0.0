@@ -49,6 +49,7 @@ object SongPlay {
 
     /** "play X", "X play", "play X in brave", "X bajao": returns X, in whatever order it was said. */
     fun query(said: String): String? {
+        if (com.tarx.app.executor.ScreenItems.parse(Roman.of(said)) != null) return null   // "play the 2nd video" is on screen, not a search
         val t = Roman.of(said).lowercase().trim().trimEnd('.', '!', '?', ',', '\u0964')
         if (!PLAY.containsMatchIn(t) || NOT_COMMAND.containsMatchIn(t) || DefaultsTalk.aboutPlay(t) || DefaultsTalk.halts(t)) return null
         // Only words that ask for an app or another browser leave Tarx; "on youtube" and "in browser" stay inside.
@@ -61,7 +62,7 @@ object SongPlay {
             else -> null
         }
         val q = t.replace(FILLER, " ").replace(Regex("[,\\s]+"), " ").trim()
-        return q.takeIf { it.isNotEmpty() && !SKIP.containsMatchIn(it) }
+        return q.takeIf { it.isNotEmpty() && !SKIP.containsMatchIn(it) && !com.tarx.app.executor.ScreenItems.unfinished(it) }
     }
 
     /** The spoken words with the verb and filler removed: "kesariya arijit bajao" -> "kesariya arijit". */

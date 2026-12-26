@@ -1583,8 +1583,13 @@ class LiveSession(internal val app: TarxApp) {
                                             while (active.value && n++ < 60 && drv.swipe(swipe, true)) delay(2200)
                                         }
                                         "Auto-scroll $dir started. It stops by itself when the user says stop or ruko. Say nothing."
-                                    } else act(Step(StepType.SCROLL, container, value = dir,
-                                        mode = if (until.isNotBlank()) "until" else s("mode").lowercase().ifBlank { null }, amount = d("amount")?.toFloat(), timeoutMs = 3000, retries = 0))
+                                    } else {
+                                        val step = Step(StepType.SCROLL, container, value = dir,
+                                            mode = if (until.isNotBlank()) "until" else s("mode").lowercase().ifBlank { null }, amount = d("amount")?.toFloat(), timeoutMs = 3000, retries = 0)
+                                        var out = act(step)
+                                        repeat((d("times")?.toInt() ?: 1).coerceIn(1, 10) - 1) { out = act(step) }
+                                        out
+                                    }
                                 }
                                 "pinch" -> {
                                     val zoom = s("zoom").lowercase().ifBlank { "in" }; desc = "Pinch $zoom"
@@ -1638,7 +1643,9 @@ class LiveSession(internal val app: TarxApp) {
                                         dx *= k; dy *= k
                                         val end = (startPt.first + dx).toInt().coerceIn((w * 0.04f).toInt(), (w * 0.96f).toInt()) to (startPt.second + dy).toInt().coerceIn((h * 0.04f).toInt(), (h * 0.96f).toInt())
                                         val move = if (thrown) asked ?: 0L else if (s("speed").lowercase() == "slow") maxOf(dur, 1100L) else dur
-                                        val ok = drv.dragDrop(listOf(startPt) + mids + (if (size.isEmpty() && !thrown) endPt else end), holdMs = hold, moveMs = move, dropHoldMs = dropHold, fling = thrown)
+                                        val path = listOf(startPt) + mids + (if (size.isEmpty() && !thrown) endPt else end)
+                                        var ok = drv.dragDrop(path, holdMs = hold, moveMs = move, dropHoldMs = dropHold, fling = thrown)
+                                        repeat((d("times")?.toInt() ?: 1).coerceIn(1, 10) - 1) { if (ok) { drv.pause(250); ok = drv.dragDrop(path, holdMs = hold, moveMs = move, dropHoldMs = dropHold, fling = thrown) } }
                                         if (!ok) throw StepFailure("The drag was rejected")
                                         (if (hold > 0) "Lifted and dragged" else "Dragged") + if (thrown) " and let go while still moving (thrown off the edge)" else ""
                                     }

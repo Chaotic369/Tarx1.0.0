@@ -231,11 +231,21 @@ class InstantGrammar(private val lexicon: () -> Lexicon) : Grammar<InstantStep> 
                 return Look.Found(InstantStep.Ctl(c), s, n)
             }
             verbLast(lex, said)?.let { return if (flushed) Look.Found(it, s, n) else Look.Wait }
+            if (flushed) phrased(lex, said)?.let { return Look.Found(it, s, n) }
+        }
+        // "4th video", "hold the second chat": a position on screen, checked before search / play can take it
+        if (said.isNotEmpty()) {
+            val whole = said.joinToString(" ")
+            com.tarx.app.executor.ScreenItems.parse(whole)?.let { return if (flushed) Look.Found(InstantStep.Tap(whole, -2, 0, 0, whole), s, n) else Look.Wait }
         }
         var i = 0
         while (i < n) {
             val w = words[i]
             if (w in SKIP) { i++; continue }
+            if (i > s && words[i - 1] in CONNECT) {
+                val tail = words.subList(i, n).joinToString(" ")
+                if (com.tarx.app.executor.ScreenItems.parse(tail) != null) return if (flushed) Look.Found(InstantStep.Tap(tail, -2, 0, 0, tail), i, n) else Look.Wait
+            }
             val weakOk = weakStartOk(words, i)
             if (w in START_ONLY && !weakOk) return Look.Halt
             if (w in FREE_TEXT) return Look.Halt
@@ -303,6 +313,19 @@ class InstantGrammar(private val lexicon: () -> Lexicon) : Grammar<InstantStep> 
             if (rest.size in 1..4) lex.bareScreenTarget(rest.joinToString(" "))?.let { return Look.Found(it, 0, n) }
         }
         return Look.Wait
+    }
+
+    /** The whole sentence, however it was put together. Search and play stay with their own paths. */
+    private fun phrased(lex: Lexicon, said: List<String>): InstantStep? {
+        if (said.any { it in CONNECT || it == "aur" }) return null   // more than one command: the scan splits it
+        val c = PhraseBook.canon(said.joinToString(" ")) ?: return null
+        return when {
+            c.startsWith("open ") -> lex.app(c.removePrefix("open ").replace(" ", ""), true)?.let { InstantStep.Open(it) } ?: lex.control(c)?.first?.let { InstantStep.Ctl(it) }
+            c.startsWith("tap ") -> lex.screenTarget(c.removePrefix("tap "))
+            c.startsWith("long press ") -> lex.screenTarget(c.removePrefix("long press "))?.let { InstantStep.Ctl(LocalIntent.Control("hold_element", mapOf("query" to it.query), "")) }
+            c.startsWith("search ") || c.startsWith("play ") -> null
+            else -> lex.control(c)?.first?.let { InstantStep.Ctl(it) }
+        }
     }
 
     /** Verb-last commands: "X dabao", "X on karo", "X badhao", "X band karo", "X jalao", "X butao". */
@@ -559,7 +582,7 @@ object StreamControls {
         if (c.tool == "system_action" && c.args["key"] in ANSWERS) return null
         val d = LocalControls.earlyDelayMs(seg, c)
         // "toggle" = the user did not say on or off yet ("flash"): the next word may be "on" or "off"
-        val closed = d == LocalControls.EARLY_FAST_MS && c.args["value"] != "toggle"
+        val closed = d == LocalControls.EARLY_FAST_MS && c.args["value"] != "toggle" && c.tool != "scroll"   // "scroll down a little": the strength may follow
         return c to closed
     }
 }

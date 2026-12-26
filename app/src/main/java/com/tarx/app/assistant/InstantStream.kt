@@ -205,6 +205,7 @@ class InstantGrammar(private val lexicon: () -> Lexicon) : Grammar<InstantStep> 
         /** Typing and messaging go to the verified message path, never to the stream. */
         private val FREE_TEXT = setOf("send", "message", "type", "write", "say", "saying", "text", "reply", "email", "tell")
         private val PREP = setOf("on", "in", "at", "using")
+        private val POST = setOf("pe", "par", "me", "mein", "pr")
         private val NOT_QUERY_START = setOf("karo", "kro", "kar", "next", "previous", "pause", "resume", "stop", "skip", "it", "this", "that", "again", "music", "song", "video", "audio", "something")
         private val TARGETS = mapOf(
             "youtube" to "youtube", "yt" to "youtube", "youtubemusic" to "ytmusic", "ytmusic" to "ytmusic", "spotify" to "spotify", "brave" to "brave", "bravebrowser" to "brave", "bravesearch" to "brave",
@@ -231,11 +232,21 @@ class InstantGrammar(private val lexicon: () -> Lexicon) : Grammar<InstantStep> 
                 return Look.Found(InstantStep.Ctl(c), s, n)
             }
             verbLast(lex, said)?.let { return if (flushed) Look.Found(it, s, n) else Look.Wait }
+            if (flushed) phrased(lex, said)?.let { return Look.Found(it, s, n) }
+        }
+        // "4th video", "hold the second chat": a position on screen, checked before search / play can take it
+        if (said.isNotEmpty()) {
+            val whole = said.joinToString(" ")
+            com.tarx.app.executor.ScreenItems.parse(whole)?.let { return if (flushed) Look.Found(InstantStep.Tap(whole, -2, 0, 0, whole), s, n) else Look.Wait }
         }
         var i = 0
         while (i < n) {
             val w = words[i]
             if (w in SKIP) { i++; continue }
+            if (i > s && words[i - 1] in CONNECT) {
+                val tail = words.subList(i, n).joinToString(" ")
+                if (com.tarx.app.executor.ScreenItems.parse(tail) != null) return if (flushed) Look.Found(InstantStep.Tap(tail, -2, 0, 0, tail), i, n) else Look.Wait
+            }
             val weakOk = weakStartOk(words, i)
             if (w in START_ONLY && !weakOk) return Look.Halt
             if (w in FREE_TEXT) return Look.Halt
@@ -303,6 +314,19 @@ class InstantGrammar(private val lexicon: () -> Lexicon) : Grammar<InstantStep> 
             if (rest.size in 1..4) lex.bareScreenTarget(rest.joinToString(" "))?.let { return Look.Found(it, 0, n) }
         }
         return Look.Wait
+    }
+
+    /** The whole sentence, however it was put together. Search and play stay with their own paths. */
+    private fun phrased(lex: Lexicon, said: List<String>): InstantStep? {
+        if (said.any { it in CONNECT || it == "aur" }) return null   // more than one command: the scan splits it
+        val c = PhraseBook.canon(said.joinToString(" ")) ?: return null
+        return when {
+            c.startsWith("open ") -> lex.app(c.removePrefix("open ").replace(" ", ""), true)?.let { InstantStep.Open(it) } ?: lex.control(c)?.first?.let { InstantStep.Ctl(it) }
+            c.startsWith("tap ") -> lex.screenTarget(c.removePrefix("tap "))
+            c.startsWith("long press ") -> lex.screenTarget(c.removePrefix("long press "))?.let { InstantStep.Ctl(LocalIntent.Control("hold_element", mapOf("query" to it.query), "")) }
+            c.startsWith("search ") || c.startsWith("play ") -> null
+            else -> lex.control(c)?.first?.let { InstantStep.Ctl(it) }
+        }
     }
 
     /** Verb-last commands: "X dabao", "X on karo", "X badhao", "X band karo", "X jalao", "X butao". */
@@ -388,10 +412,25 @@ class InstantGrammar(private val lexicon: () -> Lexicon) : Grammar<InstantStep> 
         var from = i + 1
         var play = false
         when {
+            // "google maps ..." names a place; the verb comes later
+            words[i] == "google" && words.getOrNull(i + 1) in setOf("maps", "map") -> return null
             words[i] == "search" || words[i] == "google" -> {}
             words[i] == "look" && words.getOrNull(i + 1) == "up" -> from = i + 2
             words[i] == "play" || words[i] == "watch" -> play = true
             else -> return null
+        }
+        // the place said before the verb: "on maps search X", "maps pe search karo X"
+        var before: String? = null
+        if (!play) {
+            var e = i
+            val marked = e > 0 && words[e - 1] in POST
+            if (marked) e--
+            for (len in 2 downTo 1) {
+                if (e - len < 0) continue
+                val t = TARGETS[words.subList(e - len, e).joinToString("")] ?: continue
+                if (marked || e - len == 0 || words[e - len - 1] in PREP) { before = t; break }
+            }
+            if (before != null && words.getOrNull(from) in HELPERS) from++
         }
         if (from >= n) return Look.Wait   // the verb alone: the query is still coming, and nothing after it may run before it
         // "search on youtube for lofi", "play on spotify despacito"
@@ -404,7 +443,7 @@ class InstantGrammar(private val lexicon: () -> Lexicon) : Grammar<InstantStep> 
             val t = TARGETS[words.subList(k, k + len).joinToString("")]
             if (t != null) { named = t; used = len; break }
         }
-        var target: String? = named
+        var target: String? = named ?: before
         if (named != null) { k += used; if (k < n && words[k] == "for") k++ }
         else { k = from; if (k < n && words[k] == "for") k++ }
         if (k >= n) return Look.Wait
@@ -414,6 +453,16 @@ class InstantGrammar(private val lexicon: () -> Lexicon) : Grammar<InstantStep> 
         while (j < n && !breaksAt(lex, words, j)) j++
         var q = words.subList(k, j).toMutableList()
         while (q.isNotEmpty() && q.last() in CONNECT) q.removeAt(q.size - 1)
+        // "search X maps pe"
+        if (target == null && q.size > 2 && q.last() in POST) {
+            for (len in 2 downTo 1) {
+                if (q.size <= len + 1) continue
+                val t = TARGETS[q.subList(q.size - 1 - len, q.size - 1).joinToString("")] ?: continue
+                target = t
+                q = q.subList(0, q.size - 1 - len).toMutableList()
+                break
+            }
+        }
         // "... on youtube" at the end of the query names the place
         if (target == null) {
             for (len in 2 downTo 1) {
@@ -559,7 +608,7 @@ object StreamControls {
         if (c.tool == "system_action" && c.args["key"] in ANSWERS) return null
         val d = LocalControls.earlyDelayMs(seg, c)
         // "toggle" = the user did not say on or off yet ("flash"): the next word may be "on" or "off"
-        val closed = d == LocalControls.EARLY_FAST_MS && c.args["value"] != "toggle"
+        val closed = d == LocalControls.EARLY_FAST_MS && c.args["value"] != "toggle" && c.tool != "scroll"   // "scroll down a little": the strength may follow
         return c to closed
     }
 }
