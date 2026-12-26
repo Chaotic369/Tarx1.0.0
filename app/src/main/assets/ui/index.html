@@ -1273,7 +1273,7 @@ let SND=null,sndName='clap',sndWord='',sndT=0;
 const SND_ACTS=[['','Nothing'],['torch','Torch on / off'],['torchon','Torch on'],['torchoff','Torch off'],['play','Play'],['pause','Pause'],['playpause','Play / pause'],['next','Next track'],['prev','Previous track'],['volup','Volume up'],['voldown','Volume down'],['mute','Mute / unmute'],['back','Back'],['home','Home'],['recents','Recent apps'],['notifications','Notifications'],['screenshot','Screenshot'],['lock','Lock screen'],['scrollup','Scroll up'],['scrolldown','Scroll down'],['live','Start Live mode'],['tap:','Tap a button by name']];
 function sndSelect(s,slot){
   const v=s[slot]||'',tap=v.startsWith('tap:');
-  const all=SND_ACTS.concat(((SND&&SND.controls)||[]).map(c=>['say:'+c,'My control: '+c]),(S.actions||[]).map(a=>['action:'+a.name,'Saved: '+a.name]),(S.apps||[]).map(a=>['app:'+a.packageName,'Open '+a.label]));
+  const all=SND_ACTS.concat(TG.map(g=>['gesture:'+g.name,'Gesture: '+g.name]),((SND&&SND.controls)||[]).map(c=>['say:'+c,'My control: '+c]),(S.actions||[]).map(a=>['action:'+a.name,'Saved: '+a.name]),(S.apps||[]).map(a=>['app:'+a.packageName,'Open '+a.label]));
   const at='data-n="'+esc(s.name)+'" data-slot="'+slot+'"';
   return '<div class="row"><span class="mut">'+(slot==='single'?'Once':slot==='double'?'Twice':'Does')+'</span><select class="f sp" data-snd="map" '+at+'>'+all.map(o=>'<option value="'+esc(o[0])+'"'+((tap?'tap:':v)===o[0]?' selected':'')+'>'+esc(o[1])+'</option>').join('')+'</select></div>'
     +(tap?'<input class="f" data-snd="tap" '+at+' placeholder="Button name, e.g. send" value="'+esc(v.slice(4))+'">':'');
@@ -1321,6 +1321,63 @@ function wordCard(w){
 }
 function flashOn(){return S.flash!==undefined?S.flash:!!(SND&&(SND.on||(SND.words&&SND.words.on)||(SND.tf&&SND.tf.on)))}
 async function setFlash(on){S.flash=on;for(const op of ['enable','wordsOn','tfOn'])await sndCall({op,value:String(on)});renderSettings()}
+let TG=[];
+const TG_PRE=['Tap','Hold','Swipe up','Swipe down','Swipe left','Swipe right','Drag','Zoom in','Zoom out','Press'];
+function tgTeach(i=0){const n=TG_PRE[i];if(!n||n==='Press')return toast('Touch setup done');tgPad(n,()=>tgTeach(i+1))}
+function tgLoad(){native('touch',{op:'get'}).then(d=>{TG=JSON.parse(d||'[]');renderSettings();
+  let seen=false;try{seen=!!localStorage.tgSeen;localStorage.tgSeen=1}catch(e){}
+  if(!TG.length&&!seen)tgTeach()}).catch(()=>{})}
+function tgSave(){native('touch',{op:'set',data:JSON.stringify(TG)}).catch(fail);renderSettings()}
+function tgKind(st){
+  if(!st.length)return '';
+  const move=s=>Math.hypot((s.p[s.p.length-1][0]-s.p[0][0])*innerWidth,(s.p[s.p.length-1][1]-s.p[0][1])*innerHeight);
+  if(st.length>1&&st[1].t<st[0].t+st[0].d){const gap=i=>{const a=st[0].p,b=st[1].p,x=a[i?a.length-1:0],y=b[i?b.length-1:0];return Math.hypot((x[0]-y[0])*innerWidth,(x[1]-y[1])*innerHeight)};
+    return gap(1)-gap(0)>40?'zoom in':gap(0)-gap(1)>40?'zoom out':'two fingers'}
+  if(move(st[0])>24)return 'drag';
+  if(st.length>1)return st.length+' taps';
+  return st[0].d>450?'hold':'tap';
+}
+function tgStats(g){
+  const pts=g.strokes.flatMap(s=>s.p),avg=i=>(pts.reduce((n,p)=>n+p[i],0)/pts.length).toFixed(2);
+  return tgKind(g.strokes)+' · '+Math.max(...g.strokes.map(s=>s.t+s.d))+' ms · pressure '+avg(3)+' · size '+avg(4);
+}
+function touchCard(){
+  return '<div class="card" style="gap:8px"><h3>Human touch</h3><div class="mut">Record your own touch. To remap, pick it as a trigger action.</div><div class="chips">'
+    +TG_PRE.filter(n=>!TG.some(g=>g.name===n)).concat('Custom').map(n=>'<button class="chip" data-a="tgRec" data-n="'+(n==='Custom'?'':n)+'">+ '+n+'</button>').join('')+'</div>'
+    +TG.map(g=>'<input class="f" data-tg="'+esc(g.name)+'" value="'+esc(g.name)+'" aria-label="Gesture name"><div class="mut">'+esc(tgStats(g))+'</div><div class="chips">'
+      +[['tgTest','Test'],['tgRec','Re-record'],['tgDel','Delete']].map(b=>'<button class="chip" data-a="'+b[0]+'" data-n="'+esc(g.name)+'">'+b[1]+'</button>').join('')+'</div>').join('')
+    +'<div class="chips"><button class="chip p" data-a="tgAll">Teach all</button><button class="chip" data-a="tgExport">Export</button><button class="chip" data-a="tgData">Touch data</button></div>'+(S.tgData?'<textarea class="f" rows="6" readonly>'+esc(JSON.stringify(TG))+'</textarea>':'')+'</div>';
+}
+function tgPad(name,next){
+  const el=document.createElement('div');
+  el.style.cssText='position:fixed;inset:0;z-index:9999;background:#111;color:#fff;touch-action:none';
+  el.innerHTML='<canvas style="position:absolute;inset:0;width:100%;height:100%"></canvas><div style="position:absolute;top:40px;left:16px;right:16px;display:flex;gap:8px;align-items:center"><b style="flex:1">'+esc(name?'Do: '+name:'Touch here')+'</b><button class="chip">Cancel</button><button class="chip p">Save</button></div>';
+  document.body.appendChild(el);
+  const cv=el.querySelector('canvas'),cx=cv.getContext('2d'),label=el.querySelector('b'),btn=el.querySelectorAll('button');
+  cv.width=innerWidth;cv.height=innerHeight;
+  let strokes=[],live={},t0=0;
+  const add=(s,t,now)=>{s.p.push([+(t.clientX/innerWidth).toFixed(4),+(t.clientY/innerHeight).toFixed(4),Math.round(now-t0),+(t.force||0).toFixed(2),Math.round(t.radiusX||0)]);s.d=Math.max(1,Math.round(now-t0)-s.t);
+    cx.fillStyle='#ea580c';cx.beginPath();cx.arc(t.clientX,t.clientY,6+(t.force||0)*10,0,7);cx.fill()};
+  const on=e=>{e.preventDefault();const now=performance.now();if(!t0)t0=now;
+    for(const t of e.changedTouches){
+      if(e.type==='touchstart'){live[t.identifier]={t:Math.round(now-t0),d:1,p:[]};strokes.push(live[t.identifier])}
+      const s=live[t.identifier];if(s)add(s,t,now);
+      if(e.type==='touchend'||e.type==='touchcancel')delete live[t.identifier];
+    }
+    label.textContent=tgKind(strokes)};
+  ['touchstart','touchmove','touchend','touchcancel'].forEach(k=>cv.addEventListener(k,on,{passive:false}));
+  btn[0].onclick=()=>el.remove();
+  btn[1].onclick=()=>{
+    if(!strokes.length)return toast('Touch the screen first');
+    let n=name,i=1;if(!n)do n='Gesture '+i++;while(TG.some(g=>g.name===n));
+    const g={name:n,strokes},at=TG.findIndex(x=>x.name===n);
+    if(at<0)TG.push(g);else TG[at]=g;
+    el.remove();tgSave();if(next)next();
+  };
+}
+document.addEventListener('change',e=>{const k=e.target.dataset&&e.target.dataset.tg;if(!k)return;const n=e.target.value.trim(),g=TG.find(x=>x.name===k);
+  e.target.blur();if(g&&n&&!TG.some(x=>x.name===n))g.name=n;tgSave()});
+setTimeout(tgLoad,700);
 function sndCall(a){return native('sound',a).then(d=>{if(!d)return;const was=JSON.stringify(SND);SND=d;const el=document.activeElement;if(was!==JSON.stringify(d)&&!(el&&el.dataset&&el.dataset.snd))renderSettings();sndPoll()}).catch(fail)}
 function sndPoll(){clearTimeout(sndT);if(SND&&(SND.teaching||SND.on||(SND.words&&SND.words.on)||(SND.tf&&SND.tf.on))&&$('set')&&$('set').classList.contains('on'))sndT=setTimeout(()=>sndCall({op:'get'}),SND.teaching?300:1500)}
 document.addEventListener('change',e=>{const el=e.target,k=el.dataset&&el.dataset.snd;if(!k)return;
@@ -1604,7 +1661,7 @@ function renderSettings(){
   const adv=pick(...ADV.filter(k=>!(sick&&k==='Service health'))),showAdv=S.adv||ADV.some(k=>S.sec.has(k)&&!(sick&&k==='Service health'));
   const sm=p.speedMode||'custom',fl=flashOn();
   const modes='<div class="card" style="gap:8px"><h3>Mode</h3><div class="chips">'+[['fastest','Fastest'],['flash','Flash'],['balanced','Balanced'],['accuracy','Accuracy'],['custom','Custom']].map(x=>'<button class="chip'+((fl?'flash':sm)===x[0]?' p':'')+'" data-a="speedMode" data-id="'+x[0]+'">'+x[1]+'</button>').join('')+'</div><div class="mut">'+({fastest:'No pause after you speak and shortest waits. More mistakes are possible.',balanced:'Good speed with screen checks.',accuracy:'Waits longer and checks carefully. Slower.',custom:'Your own settings. Change any of them below.',flash:'Sound, word and ten-word triggers. Runs on this phone.'})[fl?'flash':sm]+'</div></div>';
-  const body=(q?'':modes+(fl?soundCard():''))+grp('Basics',pick(sick?'Service health':'','Gemini','Permissions'))
+  const body=(q?'':modes+(fl?soundCard():'')+touchCard())+grp('Basics',pick(sick?'Service health':'','Gemini','Permissions'))
     +grp('Talking with Tarx',pick('Live mode','Voice','Voice output','Personality','Humour','Tarx check-ins'))
     +grp('Starting Tarx',pick('Wake word','Triggers')+(!q||'play songs in youtube brave'.includes(q)?songs:''))
     +grp('Look',g3)+grp('Privacy and data',pick('Safety','Sending and speed','Cloud backup','Data'));
@@ -1788,6 +1845,12 @@ const ACT={
     ovbg(d){S.prefs.overlayBg=d.id;sp('overlayBg',d.id).then(renderSettings);renderSettings()},
   async ovreset(){const rs=[['overlayOpacity',96],['overlayBg','auto'],['overlayText',14.5],['overlayRadius',20],['overlayOrb',60],['overlayOutline',false]];
     Object.assign(S.prefs,Object.fromEntries(rs));for(const [k,v] of rs)await sp(k,v);renderSettings()},
+  tgRec(d){tgPad(d.n)},
+  tgTest(d){toast('Open the target screen. Playing in 2.5 s');native('touch',{op:'play',name:d.n}).catch(fail)},
+  tgDel(d){TG=TG.filter(g=>g.name!==d.n);tgSave()},
+  tgAll(){tgTeach()},
+  tgExport(){native('touch',{op:'export'}).then(toast).catch(fail)},
+  tgData(){S.tgData=!S.tgData;renderSettings();if(S.tgData&&navigator.clipboard)navigator.clipboard.writeText(JSON.stringify(TG)).then(()=>toast('Touch data copied')).catch(()=>{})},
   sndOn(){sndCall({op:'enable',value:String(!(SND&&SND.on))})},
   sndMedia(){sndCall({op:'ignoreMedia',value:String(!(SND&&SND.ignoreMedia))})},
   sndFlag(d){sndCall({op:d.op,value:d.v})},

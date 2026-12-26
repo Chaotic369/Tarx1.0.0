@@ -119,6 +119,11 @@ object LocalControls {
 
     // ---- patterns, compiled once (they used to be rebuilt on every spoken command). rx0..rx38 are the original controls, in order of appearance in match().
     private val rxOrient = Regex("""^(?:(?:rotate|turn|switch|go|set)(?: the)?(?: screen)?(?: to)? )?(landscape|portrait)(?: mode)?$""")
+    private const val DO = "(?: (?:kar|karo|kr|kardo|krdo|do|de|dena|please))*"
+    private val rxHiDpi = Regex("^(?:dpi )?(?:(?<=dpi )(kam|ghata|ghatao|badha|badhao|zyada|increase|decrease|up|down|reset|default|normal))$DO$")
+    private val rxHiDpiSet = Regex("^(?:set )?dpi(?: to)? (\\d{3})$DO$")
+    private val rxHiTimeout = Regex("^(?:set )?screen (?:timeout|time out)(?: ko| to)? (\\d+) ?(second|sec|minute|min)s?$DO$")
+    private val rxHiLevel = Regex("^(brightness|volume) (kam|ghata|ghatao|badha|badhao|zyada)$DO$")
     private val rxTimeoutSecs = Regex("""^(?:set )?(?:the )?screen (?:timeout|time out)(?: to| at)? (\d+) ?(second|sec|minute|min)s?$""")
     private val rxNeverSleep = Regex("""^(?:never sleep|keep (?:the )?screen on|stay awake|dont sleep|screen never sleeps?)$""")
     private val rxWake = Regex("""^(?:wake(?: up)?(?: the)? (?:screen|phone)|screen on|turn on(?: the)? screen|wake up)$""")
@@ -405,6 +410,10 @@ object LocalControls {
         rx37.find(c)?.let { return LocalIntent.Control("call", mapOf("number" to it.groupValues[1].replace(" ", "")), "") }
 
         // ---- quick wins on existing actions
+        rxHiDpi.find(c)?.let { return sys("dpi", if (it.groupValues[1] in setOf("reset", "default", "normal")) "reset" else if (it.groupValues[1] in setOf("badha", "badhao", "zyada", "increase", "up")) "up" else "down", "") }
+        rxHiDpiSet.find(c)?.let { return sys("dpi", it.groupValues[1], "") }
+        rxHiTimeout.find(c)?.let { m -> val s = unitSeconds(m.groupValues[1].toDouble(), m.groupValues[2]); return sys("screen_timeout", s.toString(), "Screen timeout $s seconds.") }
+        rxHiLevel.find(c)?.let { return sys(it.groupValues[1], if (it.groupValues[2] in setOf("kam", "ghata", "ghatao")) "down" else "up", "") }
         rxOrient.find(c)?.let { return sys("rotation", it.groupValues[1], "Rotation: ${it.groupValues[1]}.") }
         rxTimeoutSecs.find(c)?.let { m -> val s = unitSeconds(m.groupValues[1].toDouble(), m.groupValues[2]); return sys("screen_timeout", s.toString(), "Screen timeout $s seconds.") }
         if (rxNeverSleep.matches(c)) return sys("screen_timeout", "1800", "Screen stays on for 30 minutes.")

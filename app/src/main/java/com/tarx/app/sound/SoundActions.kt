@@ -57,6 +57,7 @@ object SoundActions {
     private fun build(app: TarxApp, spec: String): (() -> Boolean)? {
         if (spec.isBlank()) return null
         val arg = spec.substringAfter(':', "").trim()
+        if (spec.startsWith("gesture:")) return { TouchGestures.play(app, arg) }
         val am = app.getSystemService(AudioManager::class.java)
         fun key(code: Int): () -> Boolean = {
             am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))

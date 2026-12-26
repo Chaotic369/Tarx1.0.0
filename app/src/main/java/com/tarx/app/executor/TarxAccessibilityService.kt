@@ -587,6 +587,9 @@ class TarxAccessibilityService : AccessibilityService() {
             val precise = durationMs >= 700L
             val dur = if (precise) durationMs.coerceIn(60, 3500) else minOf(durationMs.coerceAtLeast(60), HumanGesture.flickMs(dist.toDouble()))
             val dy = fy2 - fy1
+            val mine = UserMotion.swipe(fx2 - fx1, dy)
+            if (!precise && mine != null && dist >= 100f && Build.VERSION.SDK_INT >= 26 &&
+                gestureFrames(HumanGesture.flick(fx1, fy1, fx2, fy2, mine.ms))) return true
             if (precise && Build.VERSION.SDK_INT >= 26 && vertical && kotlin.math.abs(dy) > 72f) {
                 val t = 24f / kotlin.math.abs(dy)
                 val sx = fx2 - (fx2 - fx1) * t

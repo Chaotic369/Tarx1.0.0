@@ -70,6 +70,33 @@ object SystemControl {
     }
     private val blockedKeys = setOf("enabled_accessibility_services", "accessibility_enabled", "device_provisioned", "user_setup_complete")
 
+    /** Live display density, as "wm density" does it. Needs the one-time WRITE_SECURE_SETTINGS adb grant. */
+    private fun setDpi(ctx: Context, v: String): String {
+        if (ctx.checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) != PackageManager.PERMISSION_GRANTED)
+            throw StepFailure("DPI needs a one-time grant from a PC: adb shell pm grant ${ctx.packageName} android.permission.WRITE_SECURE_SETTINGS")
+        val now = ctx.resources.configuration.densityDpi
+        val base = android.util.DisplayMetrics.DENSITY_DEVICE_STABLE
+        val want = when (v.trim().lowercase()) {
+            "reset", "default", "normal" -> null
+            "down" -> now - 30
+            "up" -> now + 30
+            else -> v.trim().toIntOrNull() ?: throw StepFailure("dpi needs up, down, reset or a number")
+        }?.coerceIn(base * 70 / 100, base * 135 / 100)
+        return try {
+            val wm = Class.forName("android.view.WindowManagerGlobal").getMethod("getWindowManagerService").invoke(null)!!
+            val type = Class.forName("android.view.IWindowManager")
+            val user = android.os.Process.myUid() / 100000
+            val int = Int::class.javaPrimitiveType!!
+            if (want == null) type.getMethod("clearForcedDisplayDensityForUser", int, int).invoke(wm, 0, user)
+            else type.getMethod("setForcedDisplayDensityForUser", int, int, int).invoke(wm, 0, want, user)
+            if (want == null) "DPI reset" else "DPI $want"
+        } catch (e: Exception) {
+            // Android hides this call from apps until the policy is relaxed; the app reads the policy when it starts.
+            Settings.Global.putInt(ctx.contentResolver, "hidden_api_policy", 1)
+            throw StepFailure("DPI is now unlocked. Force stop Tarx, open it again and repeat the command")
+        }
+    }
+
     private fun start(ctx: Context, i: Intent): Boolean = try { ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true } catch (e: Exception) { false }
 
     private fun needWriteSettings(ctx: Context) {
@@ -306,6 +333,7 @@ object SystemControl {
             }
             "show_alarms" -> { if (!start(ctx, Intent(AlarmClock.ACTION_SHOW_ALARMS))) throw StepFailure("No clock app found"); "Showing alarms" }
             "show_timers" -> if (BlackoutOverlay.hasTimer) "VERIFIED: " + BlackoutOverlay.timerStatus() + " (read from the timer itself, not the screen)" else { if (!start(ctx, Intent(AlarmClock.ACTION_SHOW_TIMERS))) throw StepFailure("No clock app found"); "Showing timers (no Tarx timer is running; the Clock app's list was opened)" }
+            "dpi" -> setDpi(ctx, v)
             "font_scale" -> {
                 needWriteSettings(ctx)
                 val cur = Settings.System.getFloat(ctx.contentResolver, Settings.System.FONT_SCALE, 1.0f)

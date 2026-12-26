@@ -614,6 +614,16 @@ class WebBridge(private val a: MainActivity) {
         "liveStart" -> { app.live.start(); JsonNull }
         "liveStop" -> { app.live.stop(); JsonNull }
         "liveStartLocal" -> { if (app.live.active.value) app.live.stop() else app.live.start("Settings", mic = true, forceLocal = true); JsonNull }
+        "touch" -> {
+            val op = q.str("op")
+            if (op == "set") com.tarx.app.sound.TouchGestures.save(app, q.str("data"))
+            if (op == "play") {
+                val name = q.str("name")
+                a.runOnUiThread { a.moveTaskToBack(true) }
+                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ com.tarx.app.sound.TouchGestures.play(app, name) }, 2500L)
+            }
+            JsonPrimitive(if (op == "export") com.tarx.app.sound.TouchGestures.export(app) else com.tarx.app.sound.TouchGestures.load(app))
+        }
         "sound" -> {
             com.tarx.app.sound.SoundEngine.init(app)
             val op = q.str("op")
