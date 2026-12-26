@@ -262,6 +262,9 @@ class LiveSession(internal val app: TarxApp) {
     private fun gating() = !localMode && (standby || ((app.latestPrefs.tarxFirst || strictName) && !BlackoutOverlay.black))
     /** Asleep in the background: no 40 s window, nothing is done or said until the name is heard. */
     @Volatile internal var standby = false
+    /** May a command heard straight from the audio run now? Same rules as the transcript: name gate, standby, teaching, own voice. */
+    internal fun spotAllowed() = !standby && !trace.teaching && !((app.latestPrefs.tarxFirst || strictName) && !BlackoutOverlay.black) &&
+        (localMode || !gate.tarxSpeaking(System.currentTimeMillis()))
         private set
     @Volatile private var cardClosed = false
 
@@ -983,6 +986,7 @@ class LiveSession(internal val app: TarxApp) {
                     val tMic = System.nanoTime()
                     // Software noise gate + residual-echo gate (louder Tarx voice = higher bar), before anything measures or sends the audio.
                     cleaner.process(chunk, n, if (System.currentTimeMillis() - lastPlayAt < 500L) lastPlayRms else 0f)
+                    com.tarx.app.sound.LiveSpotter.feed(chunk, n)
                     val lvl = rmsOf(chunk, n)
                     // One gate decides: stream this frame? is the user talking over Tarx (cut playback now)? See AudioGate.
                     val act = gate.onMicFrame(System.currentTimeMillis(), lvl)
@@ -2736,7 +2740,7 @@ class LiveSession(internal val app: TarxApp) {
         if (!song && kind == "you" && !localMode && aiFirst) {
             val heard = buf.toString()
             shortcutJob?.cancel()
-            shortcutJob = scope.launch { delay(if (InstantControls.noWait(app)) 250L else 700L); fireShortcut(heard) }
+            shortcutJob = scope.launch { delay(if (InstantControls.noWait(app)) 0L else 700L); fireShortcut(heard) }
         }
         if (!song && kind == "you" && instantStream && !trace.teaching) feedInstant(t)
         else if (!song && kind == "you" && chain && !trace.teaching) chainFeed(t)
@@ -2839,7 +2843,7 @@ class LiveSession(internal val app: TarxApp) {
         SongPlay.prefetch(app, said)
         songJob = scope.launch {
             // long enough for the rest of the song name to arrive; a song played before starts at once, and a longer name replaces it
-            delay(if (SongPlay.known(app, q)) 0L else settle)
+            delay(if (InstantControls.noWait(app) || SongPlay.known(app, q)) 0L else settle)
             if (!active.value) return@launch
             armSuppress(); clearPlayback(); muteTurn = true
             songUntil = System.currentTimeMillis() + SUPPRESS_MS
@@ -3063,7 +3067,7 @@ class LiveSession(internal val app: TarxApp) {
         val said = if ((app.latestPrefs.tarxFirst || strictName) && !BlackoutOverlay.black) (TarxGate.strip(text) ?: return false) else text
         MediaFast.parse(said)?.let { m ->
             // Local media command: wait a moment so "stop the timer" is not taken for "stop"; more words cancel this job.
-            delay(260)
+            if (!InstantControls.noWait(app)) delay(260)
             if (!active.value || fastDone) return false
             fastDone = true
             instantKey = InstantControls.core(said); instantAt = System.currentTimeMillis()

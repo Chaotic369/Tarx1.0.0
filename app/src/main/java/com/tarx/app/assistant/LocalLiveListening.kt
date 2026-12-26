@@ -83,6 +83,7 @@ internal fun LocalLive.earPartial(text: String) {
         isSpeaking = false; currentSpeakingText = ""
     }
     if (isStop) {
+        stopSong(cleaned)
         cancelTurn(); live.instant.engine.reset()
         live.speechReplace("you", cleaned); app.overlay.updateLive("Stopped."); app.overlay.setLiveMode(OverlayManager.ORB_LISTENING)
         return
@@ -102,6 +103,7 @@ internal fun LocalLive.earEnd(text: String) {
     if (live.standby && Standby.wakeRest(cleaned) == null && Standby.command(cleaned) != Standby.Cmd.END) { live.instant.engine.reset(); return }
     val inBlackout = com.tarx.app.executor.BlackoutOverlay.black
     val gatePassed = inBlackout || !app.latestPrefs.tarxFirst || TarxGate.strip(cleaned) != null || live.windowOpen()
+    if (gatePassed) live.instant.audioRan(TarxGate.strip(cleaned)?.takeIf { it.isNotBlank() } ?: cleaned)
     val r = if (gatePassed) live.instant.engine.end(TarxGate.strip(cleaned)?.takeIf { it.isNotBlank() } ?: cleaned) else { live.instant.engine.reset(); Ended(0, "") }
     val toHandle = if (r.fired == 0) cleaned else r.rest
     live.speechReplace("you", cleaned); live.flushSpeech()
@@ -267,6 +269,7 @@ internal fun LocalLive.startListening() {
                         // Instant mode: whatever the stream already ran is done; only the words it did not take go on to the normal path.
                         val toHandle = if (instantOn()) {
                             live.instant.finalText(stripped)
+                            live.instant.audioRan(stripped)
                             val r = live.instant.engine.end(stripped)
                             if (r.fired == 0) stripped else r.rest
                         } else stripped
@@ -332,6 +335,7 @@ internal fun LocalLive.startListening() {
                         }
 
                         if (isStop) {
+                            stopSong(cleaned)
                             partialHandled = true
                             turnSeq++
                             turnJob?.cancel()
@@ -448,4 +452,12 @@ internal fun LocalLive.isPartialFastHit(cleaned: String): Boolean {
             LocalControls.earlyDelayMs(cleaned, m) != null
     }
     return false
+}
+
+/** "stop" also stops the song, not only Tarx's own task and voice. */
+internal fun LocalLive.stopSong(said: String) {
+    if (said.lowercase().trim().trimEnd('.', '!') !in setOf("stop", "ruko", "band karo")) return
+    SongPlay.halt()
+    live.scope.launch { live.runLocalTool("system_action", kotlinx.serialization.json.buildJsonObject {
+        put("key", kotlinx.serialization.json.JsonPrimitive("media")); put("value", kotlinx.serialization.json.JsonPrimitive("pause")) }) }
 }

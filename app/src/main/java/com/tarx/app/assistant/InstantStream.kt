@@ -140,6 +140,7 @@ class StreamEngine<S>(private val grammar: Grammar<S>, private val onStep: (S) -
     /** Words no step took: the ones skipped before a command, then everything after the cursor. Leading "and / then / please" removed. */
     private fun rest(): String {
         val all = skipped + tail()
+        if (fired > 0 && all.all { it in setOf("karo", "kro", "kar", "do") }) return ""
         return all.dropWhile { it in InstantGrammar.SKIP }.joinToString(" ")
     }
 }
@@ -226,12 +227,17 @@ class InstantGrammar(private val lexicon: () -> Lexicon) : Grammar<InstantStep> 
             if (said.any { it in NO_WORDS } || (said[0] == "don" && said.getOrNull(1) == "t")) return Look.Halt
             // "stop", "play", "gana roko", "gana change karo": the whole sentence, and only while media is there
             MediaFast.parse(said.joinToString(" "))?.let { v ->
-                if (!flushed) return Look.Wait
+                // No wait: run on the word. More words make a song request, which replaces what was resumed. "start" may be "start <app>".
+                if (!flushed && (!lex.noWait || said.joinToString(" ") == "start" || !lex.mediaActive())) return Look.Wait
                 if (!lex.mediaActive()) return Look.Halt
                 val c = LocalIntent.Control("system_action", mapOf("key" to "media", "value" to v), "")
                 return Look.Found(InstantStep.Ctl(c), s, n)
             }
-            verbLast(lex, said)?.let { return if (flushed) Look.Found(it, s, n) else Look.Wait }
+            verbLast(lex, said)?.let {
+                // "turn on ...", "tap on ..." are still being said: the verb comes first there, not last
+                val now = flushed || (lex.noWait && said[0] !in setOf("turn", "switch") && said[0] !in TAP_VERBS)
+                return if (now) Look.Found(it, s, n) else Look.Wait
+            }
             if (flushed) phrased(lex, said)?.let { return Look.Found(it, s, n) }
         }
         // "4th video", "hold the second chat": a position on screen, checked before search / play can take it
@@ -351,7 +357,7 @@ class InstantGrammar(private val lexicon: () -> Lexicon) : Grammar<InstantStep> 
         val end = i + len
         // "flash" with no on / off yet: only a command if nothing but "and / then / please" follows. "the flash is bright" is not.
         if (ctl.args["value"] == "toggle" && end < words.size && words[end] !in SKIP) return null
-        return Look.Found(InstantStep.Ctl(ctl), i, end, open = end == words.size && !closed)
+        return Look.Found(InstantStep.Ctl(ctl), i, end, open = end == words.size && !closed && !(lex.noWait && ctl.tool == "scroll"))
     }
 
     /** A command that is not introduced by a strong verb may only start the utterance or follow "and / then / after that". */

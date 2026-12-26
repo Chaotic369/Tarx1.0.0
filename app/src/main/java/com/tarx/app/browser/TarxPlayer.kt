@@ -73,6 +73,8 @@ function tarxCross(id,ms){if(cued!==id||!Q||!Q.ok)return false;settle();var o=P;
 P.setVolume(0);P.unMute();P.playVideo();var t0=0,w0=Date.now();
 // the old song stays loud until the new one is really audible, then an equal-power fade
 ramp=setInterval(function(){if(!t0){if(P.getPlayerState()!==1&&Date.now()-w0<2500)return;t0=Date.now()}var k=Math.min(1,(Date.now()-t0)/ms);P.setVolume(Math.round(100*Math.sin(k*1.5708)));Q.setVolume(Math.round(100*Math.cos(k*1.5708)));if(k>=1)settle()},50);return true}
+function tarxPause(){if(!ready){want=null;return}settle();if(P.getPlayerState()!==1&&P.getCurrentTime()<0.5)held=want;P.pauseVideo()}
+function tarxPlay(){if(!ready)return;held=null;P.unMute();P.playVideo()}
 function tarxStop(){want=null;held=null;cued=null;settle();if(ready){P.stopVideo();if(Q&&Q.ok)Q.stopVideo()}}
 setInterval(function(){if(!ready||!cued||ramp||held||P.getPlayerState()!==1)return;var d=P.getDuration();if(d>30&&d-P.getCurrentTime()<=6)tarxCross(cued,5000)},300);
 function tarxState(id){if(dead)return 'error';if(err)return 'error'+err;if(!ready)return 'wait';var d=P.getVideoData();
@@ -337,6 +339,7 @@ return d&&d.video_id===id&&P.getPlayerState()===1&&P.getCurrentTime()>0.05?'play
             "stop" -> "Stopped."
             else -> return null
         }
+        if (act == "pause") turn++   // a load still in progress gives up
         main.post {
             if (act == "stop") { stop(); return@post }
             if (FastPlayer.active) {
@@ -364,8 +367,8 @@ return d&&d.video_id===id&&P.getPlayerState()===1&&P.getCurrentTime()>0.05?'play
             }
             if (g != null && embedded) {
                 when (act) {
-                    "play", "resume" -> g.evaluateJavascript("P.playVideo()", null)
-                    "pause" -> g.evaluateJavascript("P.pauseVideo()", null)
+                    "play", "resume" -> g.evaluateJavascript("tarxPlay()", null)
+                    "pause" -> g.evaluateJavascript("tarxPause()", null)
                     "play_pause", "toggle" -> g.evaluateJavascript("P.getPlayerState()===1?P.pauseVideo():P.playVideo()", null)
                     else -> current?.let { id ->   // next / previous need the watch page's own list
                         embedded = false

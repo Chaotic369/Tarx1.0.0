@@ -60,8 +60,12 @@ object SystemControl {
         com.tarx.app.assistant.TorchReflex.switchOf(text)?.let { setInstantTorch(ctx, it) }
         com.tarx.app.assistant.TorchReflex.feed(source, text).forEach { reflexTorch(ctx, it) }
     }
+    @Volatile private var spottedAt = 0L
+    /** Heard straight from the audio. The transcript's bare "flash" arriving later must not toggle it back. */
+    fun spottedTorch(ctx: Context, on: Boolean) { spottedAt = System.currentTimeMillis(); reflexTorch(ctx, on) }
     /** The word "torch" was just heard: switch now. null = toggle. */
     @Synchronized fun reflexTorch(ctx: Context, want: Boolean?) {
+        if (want == null && System.currentTimeMillis() - spottedAt < 3_000L) return
         if (torchId == null) warmTorch(ctx)
         val id = torchId ?: return
         val on = want ?: !torchOn
@@ -193,6 +197,7 @@ object SystemControl {
                 "Media is now ${if (nowMuted) "muted" else "unmuted"} (volume ${am.getStreamVolume(AudioManager.STREAM_MUSIC)}/${am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)}). The player itself keeps playing silently; use media pause to stop it."
             }
             "media" -> {
+                if (v.lowercase() in setOf("pause", "stop")) com.tarx.app.assistant.SongPlay.halt()
                 if (com.tarx.app.browser.TarxPlayer.active && v.lowercase() !in setOf("play", "resume")) com.tarx.app.browser.TarxPlayer.control(v)?.let { return it }
                 val am = ctx.getSystemService(AudioManager::class.java)
                 fun key(code: Int) { am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code)); am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code)) }
@@ -221,7 +226,11 @@ object SystemControl {
                 }
                 suspend fun doPlay(): String {
                     // Only Tarx's own player is ever started: no media key that could wake another app.
-                    val own = com.tarx.app.browser.PlayerService.current() ?: return "No song is loaded in Tarx. Ask which song to play."
+                    val own = com.tarx.app.browser.PlayerService.current()
+                    if (own == null) {
+                        val q = com.tarx.app.assistant.SongPlay.last(ctx) ?: return "No song is loaded in Tarx. Ask which song to play."
+                        return if (com.tarx.app.assistant.SongPlay.play(ctx, q)) "Playing in Tarx." else "The song has NOT started."
+                    }
                     if (own.playing) return "Already playing."
                     com.tarx.app.browser.TarxPlayer.control("play")
                     // the player is asked for its state about every 2 s

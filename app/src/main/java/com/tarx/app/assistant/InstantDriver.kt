@@ -2,6 +2,7 @@ package com.tarx.app.assistant
 
 import com.tarx.app.TarxApp
 import com.tarx.app.data.*
+import com.tarx.app.sound.LiveSpotter
 import com.tarx.app.executor.*
 import com.tarx.app.executor.HotFrame
 import com.tarx.app.executor.LiveTap
@@ -60,6 +61,7 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
             val before = localTaps.put(key(step), now)
             if (before != null && now - before < 1_500L) return
         }
+        if (consumed(spottedMain, key(step))) { onRepeat?.invoke(); return }
         val at = earlyTaps.remove(key(step))
         if (at != null && System.currentTimeMillis() - at < 6_000L) { onRepeat?.invoke(); return }
         if (!live.localMode && (leftToAi || step is InstantStep.Search)) { leftToAi = true; return }
@@ -75,6 +77,7 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
     /** Local mode's partial text. A missing final must not leave the last command's position behind. */
     fun partial(words: String) {
         val now = System.currentTimeMillis()
+        audioRan(words)
         engine.caption(words, now - partialAt > 1_500L)
         partialAt = now
         if (typeNow(words)) return
@@ -104,14 +107,29 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
         val said = StreamText.words(words).dropWhile { it in InstantGrammar.SKIP }.joinToString(" ")
         val moves = !(com.tarx.app.executor.ScreenItems.parse(said) == null && GestureWords.parse(said) == null && !said.startsWith("scroll ") &&
             PhraseBook.canon(said).let { it == null || it.startsWith("search ") || it.startsWith("play ") })
+        if (actionNow(said, words, target)) return
         val wait = commandWait(said) ?: if (moves) 0L else return
         moveSettle = live.scope.launch(Dispatchers.Default) { kotlinx.coroutines.delay(wait); target.flush() }
+    }
+
+    /** No wait: a saved action the grammar does not know by name runs the moment it matches, not at the end of speech. */
+    private fun actionNow(said: String, words: String, target: StreamEngine<InstantStep>): Boolean {
+        if (!InstantControls.noWait(app) || target.firedSoFar() > 0) return false
+        if (!live.localMode && (captionMuted || live.modelWorking || Shortcuts.aiFirst(app))) return false
+        val hit = runCatching { InstantControls.find(app, said, app.repo.appsNow(), actions = app.repo.actionsNow()) }.getOrNull()
+            as? InstantControls.Hit.Action ?: return false
+        if (hit.action.risky || SkillStore.isDisabled(app, hit.action.id)) return false
+        target.swallow(words)
+        val step = InstantStep.Act(hit.action)
+        if (consumed(if (target === engine) spottedMain else spottedCaption, key(step))) return true
+        WordTimer.action("matched", step.toString().take(60)); onFound?.invoke(step); queue.trySend(step)
+        return true
     }
 
     /** No wait: 0 as soon as a command has formed; null = not something to run before the end of speech (calls, messages, alarms). */
     private fun commandWait(said: String): Long? {
         val hit = runCatching { InstantControls.find(app, said, app.repo.appsNow(), actions = app.repo.actionsNow()) }.getOrNull() ?: return null
-        if (hit.waitMs != 0L) return null
+        if (hit.waitMs != 0L && !InstantControls.noWait(app)) return null
         return when (hit) {
             is InstantControls.Hit.Open -> 0L
             is InstantControls.Hit.Ctl -> LocalControls.earlyDelayMs(said, hit.control)?.let { 0L }
@@ -229,6 +247,7 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
         (s is InstantStep.Ctl && s.control.tool in setOf("scroll", "pinch", "global_action", "drag", "hold_element"))
     private fun fromCaption(step: InstantStep) {
         if (early.firedSoFar() <= 1) captionHeld = false
+        if (consumed(spottedCaption, key(step))) return
         // App opening runs from the captions too. After one step that needs the model, the later ones wait for it (keeps the order).
         val now0 = direct(step) || (step is InstantStep.Open && !Shortcuts.aiFirst(app))
         if (captionMuted || (live.modelWorking && touchesScreen(step))) return
@@ -263,13 +282,103 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
         !com.tarx.app.executor.LabelMatch.risky(s.query) && !com.tarx.app.executor.LabelMatch.risky(s.label) &&
             RuleGuard.blocked(app.settings.userRulesCache, "tap_element ${s.query}") == null
 
+    // ---- commands heard straight from the audio, ahead of any transcript ----
+    private val spottedMain = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.ConcurrentLinkedQueue<Long>>()
+    private val spottedCaption = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.ConcurrentLinkedQueue<Long>>()
+    private val SPOKEN = listOf("play music", "pause music", "stop music", "next song", "previous song", "volume up", "volume down",
+        "go home", "go back", "scroll up", "scroll down", "recent apps", "show notifications", "take screenshot", "lock phone",
+        "flash on", "flash off", "torch on", "torch off", "flashlight on", "flashlight off", "turn on flash", "turn off flash",
+        "swipe left", "swipe right", "swipe up", "swipe down", "zoom in", "zoom out", "pinch in", "pinch out")
+
+    /** True once per spotted command: the transcript of the same words must not run it again. */
+    private fun consumed(map: Map<String, java.util.concurrent.ConcurrentLinkedQueue<Long>>, key: String): Boolean {
+        val q = map[key] ?: return false
+        while (true) { val at = q.poll() ?: return false; if (System.currentTimeMillis() - at < 6_000L) return true }
+    }
+
+    private fun sayable(s: String) = s.lowercase().replace(Regex("[^a-z' ]"), " ").trim().replace(Regex("\\s+"), " ")
+
+    /** Everything known before listening starts: basics, control words, saved actions and every app on the phone. */
+    private fun allPhrases(): List<String> {
+        val pm = app.packageManager
+        val installed = runCatching {
+            pm.queryIntentActivities(android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_LAUNCHER), 0)
+                .map { it.loadLabel(pm).toString() }
+        }.getOrDefault(emptyList())
+        val apps = (app.repo.appsNow().map { it.label } + installed).map { "open " + sayable(it) }.filter { it != "open " }
+        val mine = runCatching { com.tarx.app.sound.Controls.mine(app).map { sayable(it.first) } }.getOrDefault(emptyList())
+        val saved = app.repo.actionsNow().filter { it.isDefined && !it.risky }.flatMap { listOf(it.name) + it.phrases }.map { sayable(it) }
+        // one short word fires far too easily
+        return SPOKEN + (mine + saved).filter { (it.contains(' ') || it.length >= 6)  } + apps
+    }
+
+    /** Element names that may fire on their own. */
+    @Volatile private var bareNames: Set<String> = emptySet()
+    private val tappedAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    /** "X", "tap X", "click X", "hold X", "long press X" for every element on screen now. */
+    private fun screenPhrases() {
+        val names = (ScreenIndex.snapshot.nodes.map { it.label } + ScreenIndex.ocrNow().map { it.text })
+            .map { sayable(it) }.filter { it.length >= 2 && it.split(' ').size <= 4 }.distinct().take(150)
+        // an app's name stays with "open X", or saying that would also tap the icon
+        val apps = app.repo.appsNow().map { sayable(it.label) }.toSet()
+        bareNames = names.filter { it.length >= 4 && it !in apps && it !in SPOKEN }.toSet()
+        LiveSpotter.onScreen(names.flatMap { listOf("tap $it", "click $it", "hold $it", "long press $it") } + bareNames)
+    }
+
+    private val actionSpoken = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    /** A saved action already run from the audio: its transcript must not run it again. */
+    fun audioRan(words: String) {
+        val at = actionSpoken[sayable(words)] ?: return
+        if (System.currentTimeMillis() - at < 6_000L) engine.swallow(words)
+    }
+
+    private fun spotted(phrase: String, spokenMs: Int) {
+        if (!live.spotAllowed()) return
+        val said = phrase.split(' ')
+        if (said.any { it in setOf("flash", "torch", "flashlight") }) {   // switched right here: no queue, no transcript
+            if (RuleGuard.blocked(app.settings.userRulesCache, "system_action flashlight") != null) return
+            SystemControl.spottedTorch(app, "on" in said)
+            WordTimer.action("matched", "audio: $phrase")
+            return
+        }
+        // a bare name counts only when it is all that was said, not a word inside a sentence
+        val bare = phrase in bareNames
+        if (bare && spokenMs > 450 * said.size + 500) return
+        val action = app.repo.actionsNow().firstOrNull { a -> a.isDefined && (listOf(a.name) + a.phrases).any { sayable(it) == phrase } }
+        val step = action?.let { InstantStep.Act(it) }
+            ?: (if (bare) lexicon().bareScreenTarget(phrase) else null)
+            ?: GestureWords.parse(phrase)?.let { InstantStep.Ctl(GestureWords.control(it)) }
+            ?: (InstantGrammar { lexicon() }.look(StreamText.words(phrase), true) as? Look.Found<InstantStep>)?.step ?: return
+        val allowed = when (step) {
+            is InstantStep.Tap -> safeTap(step)
+            is InstantStep.Act -> !step.action.risky && !SkillStore.isDisabled(app, step.action.id)
+            is InstantStep.Ctl -> !com.tarx.app.executor.LabelMatch.risky(phrase) &&
+                RuleGuard.blocked(app.settings.userRulesCache, "${step.control.tool} ${step.control.args}") == null
+            is InstantStep.Open -> true
+            is InstantStep.Search -> false
+        }
+        if (!allowed) return
+        if (!live.localMode && (live.modelWorking && touchesScreen(step) || Shortcuts.aiFirst(app) && !direct(step))) return
+        val k = key(step)
+        val now = System.currentTimeMillis()
+        if (step is InstantStep.Tap) {   // "X" and "tap X" heard in one breath are one tap
+            val before = tappedAt.put(k, now)
+            if (before != null && now - before < 1_500L) return
+        }
+        if (step is InstantStep.Act) actionSpoken[phrase] = now
+        listOf(spottedMain, spottedCaption).forEach { it.getOrPut(k) { java.util.concurrent.ConcurrentLinkedQueue() }.add(now) }
+        WordTimer.action("matched", "audio: $phrase"); onFound?.invoke(step); queue.trySend(step)
+    }
+
     private fun lexicon(): Lexicon = InstantControls.lexicon(app, app.repo.appsNow(), app.repo.actionsNow())
 
     fun on(): Boolean = InstantControls.instantOn(app)
 
     fun start() {
-        ScreenIndex.onCache = { cacheChanged() }
+        ScreenIndex.onCache = { cacheChanged(); screenPhrases() }
         if (worker?.isActive == true) return
+        if (InstantControls.noWait(app)) { LiveSpotter.start(app, { allPhrases() }) { phrase, ms -> spotted(phrase, ms) }; screenPhrases() }
         worker = live.scope.launch(Dispatchers.Default) {
             for (s in queue) {
                 why = ""
@@ -290,6 +399,7 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
 
     fun stop() {
         ScreenIndex.onCache = null
+        LiveSpotter.stop(); spottedMain.clear(); spottedCaption.clear(); actionSpoken.clear(); LiveSpotter.onScreen(emptyList())
         worker?.cancel(); worker = null
         while (queue.tryReceive().isSuccess) { }
         songPlayed = null; songSettle?.cancel(); bareSettle?.cancel(); moveSettle?.cancel(); engine.reset(); early.reset(); earlyTaps.clear(); mainRan.clear(); captionRan.clear(); localTaps.clear()

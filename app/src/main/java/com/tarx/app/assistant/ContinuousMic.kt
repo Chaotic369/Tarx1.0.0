@@ -62,6 +62,7 @@ class ContinuousMic(private val muted: () -> Boolean, private val level: (Float)
                         level((rms / 4000.0).toFloat().coerceIn(0f, 1f))
                         if (frames++ % 25 == 0) musicOn = music()
                         if (rms > 1500 && !musicOn && ++voiced == DEAF_FRAMES) deaf()   // music is not speech
+                        com.tarx.app.sound.LiveSpotter.feed(frame, n)
                         out.write(frame, 0, n)
                     }
                 }

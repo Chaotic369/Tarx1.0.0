@@ -70,8 +70,24 @@ object SongPlay {
     /** Opens the TLS connection early, so the real search skips the handshake. */
     fun warm(ctx: Context? = null) {
         com.tarx.app.browser.TarxPlayer.warm(ctx)
+        ping()
+        keepWarm()
+    }
+
+    private fun ping() {
         scope.launch {
             runCatching { http.newCall(Request.Builder().url("https://www.youtube.com/generate_204").build()).execute().close() }
+        }
+    }
+
+    @Volatile private var warmUntil = 0L
+    private var keeper: Job? = null
+    /** Keeps the search connection open for 10 minutes after the last use, so a search never starts with a new handshake. */
+    @Synchronized private fun keepWarm() {
+        warmUntil = System.currentTimeMillis() + 600_000L
+        if (keeper?.isActive == true) return
+        keeper = scope.launch {
+            while (System.currentTimeMillis() < warmUntil) { delay(25_000L); ping() }
         }
     }
 
@@ -83,17 +99,29 @@ object SongPlay {
         val q = query(said) ?: return
         if (q.length < 3) return
         latest = q
+        keepWarm()
         val hit = cached(ctx, q)
         if (hit != null) { com.tarx.app.browser.TarxPlayer.prepare(ctx, hit); return }
         val search = lookup(ctx, q)
         scope.launch { val id = search.await(); if (id != null && latest == q) com.tarx.app.browser.TarxPlayer.prepare(ctx, id) }
     }
 
+    /** Raised by every "stop": a song still being searched for must not start afterwards. */
+    @Volatile private var stops = 0
+    @Volatile var loading = 0; private set
+    fun halt() { stops++ }
+    /** The last song asked for, so a bare "play" works even when nothing is loaded. */
+    fun last(ctx: Context): String? = prefs(ctx).getString("last song query", null)
+
     /** Call with the final speech result. Songs always play in Tarx's own player, whatever app was named or saved. */
     suspend fun play(ctx: Context, q: String, named: String? = askedPlayer): Boolean {
         val t0 = android.os.SystemClock.elapsedRealtime()
+        val stopped = stops
+        prefs(ctx).edit().putString("last song query", q).apply()
         val hit = cached(ctx, q)
-        val id = hit ?: lookup(ctx, q).await()
+        loading++
+        val id = try { hit ?: lookup(ctx, q).await() } finally { loading-- }
+        if (stopped != stops) return true   // "stop" was said while searching
         Perf.log("song.id", android.os.SystemClock.elapsedRealtime() - t0, if (hit != null) "cached" else "searched")
         val ok = com.tarx.app.browser.TarxPlayer.play(ctx, id, q)
         if (!ok) prefs(ctx).edit().remove(q).remove(songKey(q)).apply()   // never keep an id that did not play: search afresh next time
@@ -133,7 +161,7 @@ object SongPlay {
             if (left.decrementAndGet() == 0) out.complete(null)
         }
         source(0L) { search(q, slow) }
-        source(1_500L) { searchHtml(q) }
+        source(500L) { searchHtml(q) }
         return out
     }
 
