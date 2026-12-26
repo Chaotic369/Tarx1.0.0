@@ -1033,7 +1033,37 @@ object BlackoutOverlay {
             pl.firstOrNull { !it.metadata?.getString(MediaMetadata.METADATA_KEY_TITLE).isNullOrBlank() } ?: pl.firstOrNull() ?: l.firstOrNull()
         }.getOrNull()
 
-        @JavascriptInterface fun media(): String {
+        @JavascriptInterface fun media(): String = runCatching {
+            val m = player()
+            val data = m?.metadata
+            val named = data?.getString(MediaMetadata.METADATA_KEY_TITLE)?.takeIf { it.isNotBlank() }
+            val own = if (named == null) com.tarx.app.browser.PlayerService.current() else null
+            val title = named ?: own?.title ?: return@runCatching ""
+            val artist = if (named != null) data?.getString(MediaMetadata.METADATA_KEY_ARTIST)?.takeIf { it.isNotBlank() }
+                ?: appLabel(m?.packageName.orEmpty()) else own?.artist.orEmpty()
+            val state = m?.playbackState
+            val playing = if (named != null) state?.state == PlaybackState.STATE_PLAYING else own?.playing == true
+            var pos = if (named != null) state?.position ?: 0L else own?.position ?: 0L
+            if (named != null && playing && state != null && state.lastPositionUpdateTime > 0L) {
+                pos += ((android.os.SystemClock.elapsedRealtime() - state.lastPositionUpdateTime) * state.playbackSpeed).toLong()
+            }
+            val dur = if (named != null) data?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L else own?.length ?: 0L
+            val key = "$title|$artist"
+            val picture = if (named != null) data?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+                ?: data?.getBitmap(MediaMetadata.METADATA_KEY_ART) else own?.art
+            if (key != artKey || (art.isEmpty() && picture != null)) {
+                artKey = key
+                art = picture?.let {
+                    val out = java.io.ByteArrayOutputStream()
+                    Bitmap.createScaledBitmap(it, 128, 128, true).compress(Bitmap.CompressFormat.JPEG, 80, out)
+                    "data:image/jpeg;base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+                }.orEmpty()
+            }
+            JSONObject().put("key", key).put("title", title).put("artist", artist).put("art", art)
+                .put("playing", playing).put("pos", pos.coerceAtLeast(0L)).put("dur", dur.coerceAtLeast(0L)).toString()
+        }.getOrDefault("")
+
+        @JavascriptInterface fun ctl(cmd: String, ms: Double) {
             val m = player()
             if (m == null) {
                 if (cmd != "seek") com.tarx.app.browser.TarxPlayer.control(when (cmd) {
