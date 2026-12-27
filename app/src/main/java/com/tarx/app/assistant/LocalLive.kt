@@ -137,6 +137,9 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
     @Volatile internal var ttsReady = false
 
     @Volatile private var llm: LlmInference? = null
+    private val QUALITY_ASK = Regex("(?i)\\b(?:(?:audio|sound|song|music|gana|gaana) (?:ki )?quality|kbps|bit ?rate)\\b")
+    private val QUALITY_CHANGE = Regex("(?i)\\b(?:set|change|switch|badlo|increase|decrease|improve)\\b")
+
     private var llmKey = ""
 
     /** Frees the model when Android is short of memory and nothing is using it. */
@@ -874,8 +877,9 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
         }
         lastDone = norm
 
-        // Self patch commands, then commands for the browser inside Tarx.
-        if (com.tarx.app.dev.DevVoice.handle(app, text) { confirmQuietly(it) }) return
+        if (com.tarx.app.update.ReleaseUpdate.handle(app, text) { confirmQuietly(it) }) return
+
+        // Commands for the browser inside Tarx.
         if (kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { com.tarx.app.browser.BrowserVoice.handle(text) { confirmQuietly(it) } }) return
 
         // Already switched while it was being heard. Staying silent keeps the mic open for the next "torch".
@@ -907,9 +911,12 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
             else say("Saved, but ${DefaultsTalk.NAMES[player]} could not be opened.", false)
             return
         }
+        if (QUALITY_ASK.containsMatchIn(norm) && !QUALITY_CHANGE.containsMatchIn(norm)) {
+            say(com.tarx.app.browser.TarxPlayer.qualityAnswer(), false)
+            return
+        }
         DefaultsTalk.newDefault(norm)?.let {
-            Defaults.setMusic(app, it)
-            confirmQuietly("Saved: songs play in ${DefaultsTalk.NAMES[it]}.")
+            confirmQuietly("Saved: songs play in ${Defaults.choose(app, it, norm)}.")
             return
         }
 

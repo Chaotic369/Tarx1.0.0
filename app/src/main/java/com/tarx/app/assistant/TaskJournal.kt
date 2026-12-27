@@ -27,6 +27,8 @@ data class TaskRecord(
     /** Taught step by step by the user: saved exactly as done. */
     val taught: Boolean = false,
     val actionId: Long = 0,
+    /** "" = result not confirmed. */
+    val outcome: String = "",
 )
 
 /** Saves a copy of a store file that could not be read, so the next write does not destroy it. */
@@ -72,6 +74,7 @@ object TaskJournal {
     fun rename(c: Context, actionId: Long, name: String) = synchronized(lock) {
         write(c, read(c).map { if (it.actionId == actionId) it.copy(savedAs = name) else it })
     }
+    fun remove(c: Context, id: Long) { synchronized(lock) { write(c, read(c).filterNot { it.id == id }) } }
     fun clear(c: Context) { synchronized(lock) { runCatching { file(c).delete() } } }
 
     /** Short memory for the Live system prompt: what was done in earlier sessions. */
@@ -79,7 +82,7 @@ object TaskJournal {
         l.filter { it.steps.isNotEmpty() }.take(limit).joinToString("\n") { r ->
             "- ${fmt(r.startedAt)} · ${r.goal.ifBlank { "(untitled)" }.take(80)}" +
                 (r.pkg?.let { " · app $it" } ?: "") + (if (r.contact.isNotBlank()) " · for ${r.contact}" else "") +
-                " · ${r.steps.size} steps" + (if (r.savedAs.isNotBlank()) " · saved as \"${r.savedAs}\"" else " · not saved yet")
+                " · ${r.steps.size} steps" + (if (r.savedAs.isNotBlank()) " · saved as \"${r.savedAs}\"" else " · not saved yet") + " · result: ${r.outcome.ifBlank { "not confirmed" }}"
         }
 }
 
@@ -139,7 +142,7 @@ class SkillTrace(private val ctx: Context) {
         lastStepAt = now
         if (cur == null) said = hint
         val c = cur ?: TaskRecord(id = now, goal = hint.take(120), pkg = pkg, startedAt = now, taught = teaching)
-        val next = c.copy(pkg = if (c.steps.isEmpty() && c.pkg == null) pkg else c.pkg, goal = c.goal.ifBlank { hint.take(120) }, steps = c.steps + s)
+        val next = c.copy(pkg = if (c.steps.isEmpty() && c.pkg == null) pkg else c.pkg, goal = c.goal.ifBlank { hint.take(120) }, steps = c.steps + s, outcome = "")
         cur = next; persist(next)
     }
     @Synchronized fun snapshot(): List<Step> = cur?.steps.orEmpty()
@@ -161,6 +164,16 @@ class SkillTrace(private val ctx: Context) {
     @Synchronized fun markSaved(r: TaskRecord, name: String, actionId: Long, contact: String) {
         val done = r.copy(savedAs = name, actionId = actionId, contact = contact.ifBlank { r.contact })
         if (cur?.id == r.id) { cur = done; persist(done) } else io.execute { TaskJournal.markSaved(ctx, r.id, name, actionId, contact) }
+    }
+
+    /** Stores whether the current (or a just finished) task worked. */
+    @Synchronized fun verdict(o: String) {
+        val c = cur
+        if (c != null) { cur = c.copy(outcome = o); persist(c.copy(outcome = o)); return }
+        io.execute {
+            TaskJournal.load(ctx).maxByOrNull { it.startedAt }?.takeIf { System.currentTimeMillis() - maxOf(it.startedAt, it.endedAt) < 120_000L }
+                ?.let { TaskJournal.upsert(ctx, it.copy(outcome = o)) }
+        }
     }
 
     /** Ends the current task but keeps it in the journal. */

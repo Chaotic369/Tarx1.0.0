@@ -32,6 +32,14 @@ object Defaults {
         else prefs(c).edit().remove("p").apply()
     }
 
+    /** Saves what a spoken switch asked for and returns the name to confirm. */
+    fun choose(c: Context, app: String, said: String): String {
+        setMusic(c, app)
+        DefaultsTalk.newSaavn(said)?.let { setExoSaavn(c, it) }
+        val name = DefaultsTalk.NAMES[app] ?: app
+        return if (app != "exo") name else "$name (${if (exoSaavn(c)) "JioSaavn" else "YouTube"})"
+    }
+
     private fun installed(c: Context, app: String) = SongPlay.packages(app).any { c.packageManager.getLaunchIntentForPackage(it) != null }
 
     /** The question to put to the user when two players are installed and none is chosen; null = just play. */

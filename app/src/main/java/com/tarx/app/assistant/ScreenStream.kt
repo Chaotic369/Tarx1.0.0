@@ -49,22 +49,26 @@ object ScreenStream {
     @Volatile var active = false
         private set
 
-    /** Receives a Base64 JPEG for every frame the pump decides to send. Set by LiveSession while a session is ready. */
-    @Volatile var sink: ((String) -> Unit)? = null
+    /** Receives a Base64 JPEG for every frame the pump decides to send; false means "not now, offer it again". Set by LiveSession while a session is ready. */
+    @Volatile var sink: ((String) -> Boolean)? = null
+        set(v) { field = v; if (v != null) handler?.post { pump() } }   // a still screen is sent as soon as a session is ready
 
     private var proj: MediaProjection? = null
 
     /** Dev mode watch: send 3 frames a second even when nothing moves. */
     @Volatile var continuous = false
         set(v) { field = v; if (v) handler?.post(beat) }
+    /** Accuracy mode: resend the newest frame every second even when nothing moves. Changes still go out at once. */
+    @Volatile var watch = false
+        set(v) { field = v; if (v) handler?.post(beat) }
     private val beat: Runnable = object : Runnable {
         override fun run() {
             val h = handler ?: return
             h.removeCallbacks(this)
-            if (!continuous || !active) return
+            if (!(continuous || watch) || !active) return
             synchronized(frameLock) { if (frame != null) dirty = true }
             pump()
-            h.postDelayed(this, 333L)
+            h.postDelayed(this, if (continuous) 333L else 1_000L)
         }
     }
     private var projCb: MediaProjection.Callback? = null
@@ -92,6 +96,22 @@ object ScreenStream {
     private var statStatic = 0
     private var statBytes = 0L
 
+    /** A copy of [src] with the app in front, as Android reports it, written over the status bar. Size is unchanged, so tap positions still match. */
+    fun banner(src: Bitmap): Bitmap {
+        val name = runCatching {
+            val s = com.tarx.app.executor.TarxAccessibilityService.instance ?: return src
+            val pkg = s.rootInActiveWindow?.packageName?.toString() ?: return src
+            val home = s.packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)?.activityInfo?.packageName
+            if (pkg == home) "HOME SCREEN" else s.packageManager.getApplicationLabel(s.packageManager.getApplicationInfo(pkg, 0)).toString()
+        }.getOrDefault("unknown")
+        val out = src.copy(Bitmap.Config.ARGB_8888, true)
+        val c = android.graphics.Canvas(out)
+        val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { textSize = (min(out.width, out.height) * 0.032f).coerceAtLeast(14f) }
+        p.color = android.graphics.Color.BLACK; c.drawRect(0f, 0f, out.width.toFloat(), p.textSize * 1.5f, p)
+        p.color = android.graphics.Color.YELLOW; c.drawText("NOW: $name", 8f, p.textSize * 1.1f, p)
+        return out
+    }
+
     /** Called by the service once the user has agreed and the foreground service is running. */
     fun begin(ctx: Context, mp: MediaProjection) {
         val t0 = SystemClock.elapsedRealtime()
@@ -109,7 +129,7 @@ object ScreenStream {
         mp.registerCallback(cb, h)   // Android 14 needs the callback before the display exists
         if (!buildDisplay(ctx)) { stop(); return }
         active = true
-        if (continuous) h.post(beat)
+        if (continuous || watch) h.post(beat)
         Perf.log("stream.start", SystemClock.elapsedRealtime() - t0, "${outW}x$outH q$QUALITY max ${1000 / MIN_GAP_MS} fps")
     }
 
@@ -257,10 +277,13 @@ object ScreenStream {
         val sk = sink
         if (!dirty || sk == null) return
         val e = encode() ?: return
-        synchronized(frameLock) { dirty = false }
         val now = SystemClock.elapsedRealtime()
         lastSendAt = now
-        sk(e.b64)
+        if (!sk(e.b64)) {   // held back (private screen or a numbered shot just went out): the final page must not be lost
+            handler?.postDelayed({ pump() }, 500L)
+            return
+        }
+        synchronized(frameLock) { if (frameAt == e.at) dirty = false }
         statSent++; statBytes += e.bytes
         Perf.logUs("stream.encode", e.encUs, "${outW}x$outH ${e.bytes / 1024}KB")
         Perf.log("stream.age", now - e.at, "screen change to frame sent")
@@ -279,7 +302,9 @@ object ScreenStream {
         val t0 = System.nanoTime()
         val src = if (b.width == frameW) b else Bitmap.createBitmap(b, 0, 0, frameW, frameH)   // crop row padding
         val bo = ByteArrayOutputStream(64 * 1024)
-        src.compress(Bitmap.CompressFormat.JPEG, QUALITY, bo)
+        val marked = banner(src)
+        marked.compress(Bitmap.CompressFormat.JPEG, QUALITY, bo)
+        if (marked !== src) marked.recycle()
         if (src !== b) src.recycle()
         val bytes = bo.toByteArray()
         Enc(Base64.encodeToString(bytes, Base64.NO_WRAP), bytes.size, (System.nanoTime() - t0) / 1000, frameAt)

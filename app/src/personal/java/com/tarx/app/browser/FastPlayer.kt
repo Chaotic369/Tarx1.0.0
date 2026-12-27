@@ -85,9 +85,38 @@ object FastPlayer {
     /** The playing song reached its end. Main thread. */
     var onEnded: (() -> Unit)? = null
 
+    /** [id] is the loaded song and has not ended. Main thread. */
+    fun holding(id: String) = active && nowId == id && now?.let { healthy(it) && it.playbackState != Player.STATE_ENDED } == true
+
+    /** What the loaded song is really playing, e.g. "Opus, about 160 kbps, 48 kHz (YouTube)". Null when unknown. */
+    @Volatile var playingQuality: String? = null
+        private set
+    /** Saved-audio key to the JioSaavn rate that actually opened (it can be lower than the one asked for). */
+    private val served = ConcurrentHashMap<String, Int>()
+
+    private fun readQuality(p: ExoPlayer): String? {
+        val key = p.currentMediaItem?.localConfiguration?.customCacheKey ?: return null
+        val tag = key.substringAfterLast('.').toIntOrNull() ?: 0
+        val saavn = key.startsWith(SV)
+        val kbps = if (saavn) served[key] ?: tag else when (tag) { 139 -> 48; 140 -> 128; 141 -> 256; 249 -> 50; 250 -> 70; 251 -> 160; else -> 0 }
+        val f = p.audioFormat
+        val codec = when (f?.sampleMimeType) { "audio/opus" -> "Opus"; "audio/mp4a-latm" -> "AAC"; else -> null }
+        val rate = if (kbps > 0) "about $kbps kbps" else f?.bitrate?.takeIf { it > 0 }?.let { "about ${it / 1000} kbps" }
+        val khz = f?.sampleRate?.takeIf { it > 0 }?.let { "${it / 1000.0} kHz".replace(".0 ", " ") }
+        // measured: the real file size over its length. YouTube also writes the size into the address.
+        val size = disk?.getLong("size:$key", 0L)?.takeIf { it > 0 }
+            ?: if (saavn) null else known(key.substringBeforeLast('.'))?.url?.let { u ->
+                Uri.parse(u).takeIf { it.getQueryParameter("itag") == tag.toString() }?.getQueryParameter("clen")?.toLongOrNull()
+            }
+        val real = if (size != null && p.duration > 0) "${size * 8 / p.duration} kbps measured" else null
+        val parts = listOfNotNull(codec, real ?: rate, khz)
+        return if (parts.isEmpty()) null else parts.joinToString(", ") + if (saavn) " (JioSaavn)" else " (YouTube)"
+    }
+
     /** Position and length in ms, and whether it is paused. Main thread. */
     fun status(done: (String, Long, Long, Boolean) -> Unit) {
         val p = now ?: return
+        playingQuality = readQuality(p)
         done(nowId.orEmpty(), if (Intro.playing) Intro.position() else p.currentPosition, p.duration.coerceAtLeast(0L), !p.playWhenReady && !Intro.playing)
     }
 
@@ -191,7 +220,7 @@ object FastPlayer {
     /** Main thread. Forgets YouTube addresses and buffered songs of the old quality; the playing one finishes as it is. */
     fun youtubeQuality(ctx: Context) {
         open(ctx)
-        val old = (addresses.keys + disk?.all?.keys.orEmpty()).filter { !it.startsWith(SV) && !it.startsWith("info:") && it != nowId }
+        val old = (addresses.keys + disk?.all?.keys.orEmpty()).filter { !it.startsWith(SV) && !it.startsWith("info:") && !it.startsWith("size:") && it != nowId }
         old.forEach { forget(it) }
         kept.keys.filter { !it.startsWith(SV) }.forEach { id -> kept.remove(id)?.let { retire(it) } }
         if (spareId?.startsWith(SV) == false) { spare?.let { retire(it) }; spare = null; spareId = null }
@@ -298,19 +327,28 @@ object FastPlayer {
         private fun openAt(spec: DataSpec, id: String, s: Stream): Long {
             // bytes of two formats must never be mixed in one saved file
             if (!id.startsWith(SV) && spec.key != null && spec.key != audioKey(id, s.url)) throw IOException("the song is offered in another format now")
-            if (!id.startsWith(SV)) return net.open(spec.withUri(Uri.parse(s.url)))
+            if (!id.startsWith(SV)) return net.open(spec.withUri(Uri.parse(s.url))).also { measure(spec, it) }
             // the quality this player was loaded with, then lower ones if the song has no file at it
             val asked = spec.key?.substringAfterLast('.')?.toIntOrNull()?.takeIf { it > 0 } ?: kbps
             val order = listOf(asked, 160, 96, 48).filter { it <= asked }.distinct()
             var failure: HttpDataSource.InvalidResponseCodeException? = null
             for (rate in order) try {
-                return net.open(spec.withUri(Uri.parse(toSaavnBitrate(s.url, rate))).withAdditionalHeaders(mapOf("User-Agent" to SAAVN_UA)))
+                val bytes = net.open(spec.withUri(Uri.parse(toSaavnBitrate(s.url, rate))).withAdditionalHeaders(mapOf("User-Agent" to SAAVN_UA)))
+                spec.key?.let { served[it] = rate }
+                measure(spec, bytes)
+                return bytes
             } catch (e: HttpDataSource.InvalidResponseCodeException) {
                 if (e.responseCode != 403 && e.responseCode != 404) throw e
                 runCatching { net.close() }
                 failure = e
             }
             throw failure ?: IOException("no stream for the song")
+        }
+
+        /** The whole file's size, known when the request runs to the end of the file. */
+        private fun measure(spec: DataSpec, length: Long) {
+            val key = spec.key ?: return
+            if (spec.length == C.LENGTH_UNSET.toLong() && length > 0) disk?.edit()?.putLong("size:$key", spec.position + length)?.apply()
         }
 
         override fun read(buffer: ByteArray, offset: Int, length: Int) = net.read(buffer, offset, length)
@@ -535,6 +573,7 @@ object FastPlayer {
     /** Stops the playing song; it and the other buffered songs stay ready. */
     fun stop() {
         active = false
+        playingQuality = null
         main.post {
             if (active) return@post
             Intro.stop()

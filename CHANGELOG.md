@@ -1,5 +1,47 @@
 # Changelog
 
+## CHANGES-song-player
+
+- Say "change music to YouTube" or "use Tarx direct" to switch and save the player, in every mode.
+- Songs now follow that choice (they always used Tarx's own player before).
+- A request to play something never opens a fetch card; the song is played instead.
+
+Phrase rules tested off-device. App not built or tested on a phone.
+
+## CHANGES-icon-buttons
+
+- Unnamed icon buttons are numbered first, the number sits beside the icon, and an enlarged ICON KEY is sent with them.
+- A numbered tap is refused if the element's name, id, place or icon picture changed since it was shown.
+- Gemini asks when an icon is unclear.
+
+App not built or tested on a phone.
+
+## CHANGES-known-screen
+
+- Every stream picture carries the app in front; private screens send a PAUSED picture.
+- When the screen settles, Gemini gets the numbered elements before anything is said.
+- Accuracy mode taps from the warm cache and re-reads only if the screen changed. A number that now means another element is refused.
+
+App not built or tested on a phone.
+
+## CHANGES-live-screen
+
+- Screen sharing is offered at app start in every mode (off stays off).
+- Each new page goes to Gemini Live, and the newest one again when you start speaking. Held-back pages are retried.
+- Screen questions are answered from the picture, without a read_screen call first.
+
+App not built or tested on a phone.
+
+## CHANGES-gesture-exact
+
+- Gestures replay at the recorded position: the full screen size is stored (old recordings are corrected on play).
+- Names resolve with command words around them; unclear names are asked about, never guessed.
+- The AI gets each gesture's name, app, explanation and drawn shape, and the fresh list after every change.
+- Same path with different timing (tap and hold) can be saved as two gestures.
+- Accuracy mode waits through mid-sentence pauses and has a rule for corrections and references.
+
+Matcher and turn timing tested off-device. App not built or tested on a phone.
+
 ## CHANGES-accent-glow
 
 # Accent glow background

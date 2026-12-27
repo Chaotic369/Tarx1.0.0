@@ -64,6 +64,8 @@ internal class Tabs(private val k: Kit, body: LinearLayout, private val items: L
     private fun icon(key: String) = when (key) {
         "answer" -> Solid.ARTICLE
         "graph" -> Solid.CHART
+        "photos" -> Solid.PHOTO
+        "visual" -> Solid.SHAPES
         "timeline", "hours" -> Solid.CLOCK
         "sources" -> Solid.LINK
         "map" -> Solid.PIN

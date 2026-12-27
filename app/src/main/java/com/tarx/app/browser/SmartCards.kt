@@ -248,7 +248,7 @@ internal object SmartCards {
             k.put(page, k.text("Numbers found in each summary. Tap a pair to check they measure the same thing.", 9f, k.mute, lines = 3))
         }
         val items = mutableListOf(Tabs.Item("side", "Side by side", "side by side|details|text|answer", ::side))
-        if (shared.isNotEmpty()) items += Tabs.Item("graph", "Figures", "graph|chart|figures|comparison graph", ::figures)
+        if (shared.isNotEmpty() && Visuals.CHART_ASKED.containsMatchIn(query)) items += Tabs.Item("graph", "Figures", "graph|chart|figures|comparison graph", ::figures)
         val tabs = Tabs(k, body, items, Facts.wanted(query))
         CardCommands.bind(body) { tabs.command(it)?.also { host.keep(30) } }
     }
@@ -373,7 +373,7 @@ internal object SmartCards {
         val title = card.getString("title")
         val row = list(card.optJSONArray("rows")).firstOrNull()
         val image = card.optString("image")
-        if (image.isNotBlank()) k.put(body, k.picture(image, 14), 0, k.dp(150))
+        if (image.isNotBlank()) k.picture(image, 14).let { v -> k.put(body, v, 0, k.dp(150)); k.grow(v, v, 150, 240) { host.keep(30) } }
         k.put(body, k.text(title, 17f, k.ink, true, 2), 10)
         val extract = row?.getString("body").orEmpty()
         k.put(body, k.text(extract, 11.5f, lines = 5).apply { setOnClickListener { maxLines = 40; host.keep(30) } }, 6)
@@ -416,14 +416,19 @@ internal object SmartCards {
             at = (n + all.size) % all.size
             stage.removeAllViews()
             stage.addView(k.picture(all[at], 14), -1, -1)
-            count.text = "${at + 1} of ${all.size}  \u00b7  swipe or tap"
+            count.text = "${at + 1} of ${all.size}  \u00b7  swipe to change, tap to enlarge"
             thumbs.forEachIndexed { i, v -> v.alpha = if (i == at) 1f else 0.45f }
         }
         var downX = 0f
         stage.isClickable = true
         stage.setOnTouchListener { _, e ->
             if (e.actionMasked == android.view.MotionEvent.ACTION_DOWN) { downX = e.x }
-            if (e.actionMasked == android.view.MotionEvent.ACTION_UP) { show(if (e.x - downX > k.dp(30)) at - 1 else at + 1); host.keep(30) }
+            if (e.actionMasked == android.view.MotionEvent.ACTION_UP) {
+                val moved = e.x - downX
+                if (kotlin.math.abs(moved) > k.dp(30)) show(if (moved > 0) at - 1 else at + 1)
+                else { val lp = stage.layoutParams; lp.height = if (lp.height >= k.dp(280)) k.dp(190) else k.dp(280); stage.layoutParams = lp }
+                host.keep(30)
+            }
             true
         }
         k.put(body, stage, 0, k.dp(190))
@@ -439,7 +444,7 @@ internal object SmartCards {
         }
         show(0)
         val name = card.getString("title")
-        k.put(body, k.chipRow(listOf(k.chip("More photos") { host.ask("more photos of $name") }, k.chip("About") { host.ask("who is $name") })), 10)
+        k.put(body, k.chipRow(listOf(k.chip("More photos") { host.ask("more photos of $name") }, k.chip("About") { host.ask("about page $name") })), 10)
         CardCommands.bind(body) { said ->
             when {
                 said.matches(Regex("next(?: (?:photo|picture|pic|image|one))?")) -> { show(at + 1); host.keep(30); "Photo ${at + 1}." }

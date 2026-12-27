@@ -340,13 +340,15 @@ object ScreenOcr {
             // Skip full-screen background wrappers and prioritize inputs, large image/card targets, and interactive controls.
             val fullArea = screenW.toLong() * screenH.toLong()
             val usable = nodes.filter { it.bounds.area > 0 && it.bounds.area < (fullArea * 0.82).toLong() }
+            fun icon(n: IndexedNode) = n.clickable && !n.editable && n.label.isBlank() && n.bounds.r - n.bounds.l < screenW / 5 && n.bounds.b - n.bounds.t < screenW / 5
             val picked = (
                 usable.filter { it.editable } +
+                usable.filter { icon(it) } +
                 usable.filter { !it.editable && it.clickable && it.bounds.area >= 12000 } +
                 usable.filter { !it.editable && it.clickable && it.bounds.area < 12000 } +
                 usable.filter { n -> !n.editable && !n.clickable && !(fine && usable.any { c -> c.clickable &&
                     n.bounds.l >= c.bounds.l && n.bounds.t >= c.bounds.t && n.bounds.r <= c.bounds.r && n.bounds.b <= c.bounds.b }) }
-            ).take(if (fine) 220 else 100)
+            ).distinct().take(if (fine) 220 else 100)
             val boxPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2.5f }
             val tagBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
             val tagTxt = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = (out.width * 0.026f).coerceIn(16f, 26f); typeface = Typeface.DEFAULT_BOLD }
@@ -370,7 +372,11 @@ object ScreenOcr {
                 val bh = tagTxt.textSize + 6f
                 val maxX = (out.width - bw - 2f).coerceAtLeast(2f)
                 val maxY = (out.height - bh - 2f).coerceAtLeast(2f)
-                val spots = listOf(
+                val beside = listOf(
+                    l.coerceIn(2f, maxX) to (t - bh).coerceIn(2f, maxY), l.coerceIn(2f, maxX) to b.coerceIn(2f, maxY),
+                    (l - bw).coerceIn(2f, maxX) to t.coerceIn(2f, maxY), r.coerceIn(2f, maxX) to t.coerceIn(2f, maxY),
+                )
+                val spots = (if (icon(n)) beside else emptyList()) + listOf(
                     l.coerceIn(2f, maxX) to t.coerceIn(2f, maxY),
                     (r - bw).coerceIn(2f, maxX) to t.coerceIn(2f, maxY),
                     l.coerceIn(2f, maxX) to (b - bh).coerceIn(2f, maxY),

@@ -39,19 +39,28 @@ internal class CardUi(private val k: Kit, private val open: (String) -> Unit, pr
         val query = research.optString("query").ifBlank { heading }
         val results = list(research.optJSONArray("results"))
         val copy = query + "\n\n" + results.take(3).joinToString("\n\n") { it.optString("snippet") + "\n" + it.optString("url") }
-        return frame(Solid.SEARCH, query, limit, results.firstOrNull()?.optString("url"), copy) { body -> SearchView.fill(k, body, research, results, heading, host) }
+        return frame(Visuals.icon(query), query, limit, results.firstOrNull()?.optString("url"), copy) { body -> SearchView.fill(k, body, research, results, heading, host) }
     }
 
-    /** Placeholder lines and the latest research step. */
-    fun loading(heading: String, step: String): View = frame(Solid.SEARCH, heading, k.dp(200), null) { body ->
+    /** Placeholder lines, then the research steps so far: finished ones ticked, the current one highlighted. */
+    fun loading(heading: String, steps: List<String>): View = frame(Visuals.icon(heading), heading, k.dp(200), null) { body ->
         CardCommands.clear()
         for ((i, w) in intArrayOf(210, 180, 130).withIndex()) {
             val bar = View(c).apply { background = k.round(k.soft, 6) }
             body.addView(bar, LinearLayout.LayoutParams(k.dp(w), k.dp(10)).apply { topMargin = if (i == 0) 0 else k.dp(8) })
             bar.animate().alpha(0.35f).setStartDelay(i * 120L).setDuration(600L).withEndAction { bar.animate().alpha(1f).setDuration(600L).start() }.start()
         }
-        if (step.isNotBlank()) k.put(body, k.text(step, 10f, k.mute, lines = 1), 10)
+        val recent = steps.takeLast(4)
+        recent.forEachIndexed { i, line ->
+            val now = i == recent.lastIndex
+            k.put(body, k.row().apply {
+                addView(k.icon(if (now) Solid.SEARCH else Solid.CHECK, if (now) k.accent else k.mute, true), LinearLayout.LayoutParams(k.dp(11), k.dp(11)).apply { marginEnd = k.dp(6) })
+                addView(k.text(line, 10f, if (now) k.ink else k.mute, lines = 1), LinearLayout.LayoutParams(0, -2, 1f))
+            }, if (i == 0) 10 else 4)
+        }
     }
+
+    fun loading(heading: String, step: String): View = loading(heading, if (step.isBlank()) emptyList() else listOf(step))
 
     private fun frame(icon: String?, title: String, limit: Int, link: String?, copy: String? = null, fill: (LinearLayout) -> Unit): View {
         val root = k.column().apply { background = k.panel(); setPadding(k.dp(14), k.dp(6), k.dp(14), k.dp(14)); isClickable = true }

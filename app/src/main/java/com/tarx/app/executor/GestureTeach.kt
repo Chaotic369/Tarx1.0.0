@@ -34,16 +34,55 @@ object GestureTeach {
     /** True only the first time [name] is heard; partial and final copies of the same words keep it shut. */
     @Synchronized private fun first(name: String): Boolean = heard.put(name, now()).let { it == null || now() - it >= ONCE_MS }
 
-    /** "swipe up" and "scroll down" move the page the same way, so they are one gesture, never two. */
-    private val SAME = mapOf("swipe up" to "scroll down", "swipe down" to "scroll up", "swipe left" to "scroll right", "swipe right" to "scroll left",
-        "neeche scroll" to "scroll down", "scroll neeche" to "scroll down", "upar scroll" to "scroll up", "scroll upar" to "scroll up")
-    private fun key(name: String) = norm(name).let { SAME[it] ?: it }
+    /** A name is only a label: the gesture plays exactly as drawn, and no name is turned into another. */
+    private fun key(name: String) = norm(name)
+
+    /** What happened recently, kept on disk so the AI knows it in later turns and sessions. */
+    private fun logPrefs(c: Context) = c.getSharedPreferences("gesture_log", Context.MODE_PRIVATE)
+    @Synchronized private fun log(c: Context, what: String) {
+        val at = java.text.SimpleDateFormat("d MMM HH:mm", java.util.Locale.US).format(java.util.Date())
+        val lines = logPrefs(c).getString("lines", "").orEmpty().lines().filter { it.isNotBlank() } + "$at $what"
+        logPrefs(c).edit().putString("lines", lines.takeLast(15).joinToString("\n")).apply()
+    }
+    fun history(c: Context): String = logPrefs(c).getString("lines", "").orEmpty()
 
     /** Every taught gesture, app-specific ones marked with their app. */
     fun list(c: Context): List<String> = prefs(c).all.keys.map { k ->
         val app = k.substringBefore('|'); val about = info(c).getString(k, "").orEmpty()
         k.substringAfter('|') + (if (about.isEmpty()) "" else " = $about") + if (app.isEmpty()) "" else " (sirf $app)"
     }.sorted()
+    private fun strokesOf(o: JSONObject): List<List<FloatArray>> = o.getJSONArray("s").let { s ->
+        (0 until s.length()).map { i -> s.getJSONArray(i).let { a -> (0 until a.length()).map { j ->
+            a.getJSONArray(j).let { floatArrayOf(it.getDouble(0).toFloat(), it.getDouble(1).toFloat(), it.getDouble(2).toFloat()) } } } }
+    }
+
+    /** Every gesture with its app, the user's explanation and what was drawn, so none is mistaken for another. */
+    fun catalog(c: Context): String = prefs(c).all.entries.sortedBy { it.key }.joinToString("\n") { (k, v) ->
+        val app = k.substringBefore('|'); val about = info(c).getString(k, "").orEmpty()
+        val drawn = runCatching { JSONObject(v as String).let { GestureMatch.shape(strokesOf(it), it.getDouble("w").toFloat(), it.getDouble("h").toFloat()) } }.getOrDefault("")
+        "- \"${k.substringAfter('|')}\"" + (if (app.isEmpty()) "" else " (only in $app)") + (if (about.isEmpty()) "" else ": $about") + " [drawn: $drawn]"
+    }
+
+    /** Names only, for the speech recogniser. */
+    fun names(c: Context): List<String> = prefs(c).all.keys.map { it.substringAfter('|') }.distinct()
+
+    private fun usable(c: Context): List<String> {
+        val app = pkg()
+        return prefs(c).all.keys.filter { it.substringBefore('|').let { a -> a.isEmpty() || a == app } }.map { it.substringAfter('|') }.distinct()
+    }
+
+    /** The AI's play request. Plays only a certain match; otherwise the message says what to ask. */
+    suspend fun playNamed(c: Context, said: String): Pair<Boolean, String> {
+        val r = GestureMatch.resolve(key(said), usable(c), strict = false)
+        val name = r.name ?: return false to (
+            if (r.choices.isNotEmpty()) "Not played. '$said' could mean: ${r.choices.joinToString()}. Ask the user which one."
+            else "Not played. No gesture '$said' works on this screen. All saved:\n" + catalog(c).ifEmpty { "none" })
+        val json = find(name) ?: return false to "Not played. '$name' is not available."
+        val ok = play(json)
+        log(c, (if (ok) "AI played" else "AI FAILED to play") + " '$name'")
+        return ok to (if (ok) "Played '$name' once, exactly as recorded. Do not repeat." else "The gesture '$name' did not play.")
+    }
+
     /** Every taught gesture with its exact points (x, y, ms), keyed "app|name" ("|name" works everywhere). */
     fun exportAll(c: Context): String {
         val out = JSONObject()
@@ -78,8 +117,11 @@ object GestureTeach {
         return keys.isNotEmpty()
     }
     /** For the AI's instructions. */
-    fun note(c: Context): String = "\n\nTAUGHT GESTURES (the user's own recorded touches; use tarx_gesture to play, teach, list or delete them): " +
-        list(c).joinToString(", ").ifEmpty { "none yet" } + ". Play one when the user says its name or asks for what its description does, once per request. If a result says it was done, never repeat it. A gesture is NOT an action or skill: never use save_skill, rename_skill or screen recording for it. To teach: op=teach, the user draws, then op=save with name and about (ask what it does if not told). op=describe changes the explanation."
+    fun note(c: Context): String = "\n\nTAUGHT GESTURES (the user's own recorded touches; use tarx_gesture to play, teach, list or delete them):\n" +
+        catalog(c).ifEmpty { "none yet" } + "\nRECENT GESTURE HISTORY (facts; before saying something was not done, call op=list and check):\n" + history(c).ifEmpty { "nothing yet" } +
+        "\nWhen the user says a gesture's name, or asks for what its explanation says, call op=play with that exact saved name, once per request. Do not replace it with your own swipe or tap. " +
+        "The [drawn] part only describes it; playing always replays the recording. If two gestures could fit, ask which. If the name is not listed above, call op=list first: the user may have added it just now. " +
+        "If a result says it was played, never repeat it. A gesture is NOT an action or skill: never use save_skill, rename_skill or screen recording for it. To teach: op=teach, the user draws, then op=save with name and about (ask what it does if not told). op=describe changes the explanation."
 
     /** Why [name] cannot be used, or null. Scroll, swipe and zoom names replace the built-in move on purpose. */
     private fun clash(c: Context, name: String): String? {
@@ -102,11 +144,12 @@ object GestureTeach {
                 (0..8).map { k -> a.getJSONArray((a.length() - 1) * k / 8).let { it.getDouble(0) / w to it.getDouble(1) / h } }
             }
         }
-        val mine = shape(data); val scope = key.substringBefore('|')
+        fun times(json: String) = strokesOf(JSONObject(json)).flatMap { listOf(it.first()[2], it.last()[2]) }
+        val mine = shape(data); val myTimes = times(data); val scope = key.substringBefore('|')
         return prefs(c).all.entries.firstOrNull { (k, v) ->
             k != key && k.substringBefore('|') == scope && runCatching {
                 val other = shape(v as String)
-                other.size == mine.size && mine.indices.all { i -> (0..8).all { j -> kotlin.math.hypot(mine[i][j].first - other[i][j].first, mine[i][j].second - other[i][j].second) < 0.03 } }
+                other.size == mine.size && times(v).zip(myTimes).all { (a, b) -> kotlin.math.abs(a - b) <= maxOf(80f, b * 0.25f) } && mine.indices.all { i -> (0..8).all { j -> kotlin.math.hypot(mine[i][j].first - other[i][j].first, mine[i][j].second - other[i][j].second) < 0.03 } }
             }.getOrDefault(false)
         }?.key?.substringAfter('|')
     }
@@ -126,14 +169,12 @@ object GestureTeach {
     }
 
     fun findScroll(dir: String): String? {
-        val content = mapOf("up" to "down", "down" to "up", "left" to "right", "right" to "left")[dir]
         val s = TarxAccessibilityService.instance ?: return null
         val home = s.packageManager.resolveActivity(android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_HOME), 0)?.activityInfo?.packageName
         val app = pkg()
         // App drawer, recents and notifications keep their own swipes unless taught for that screen.
-        if (app == home || app == "com.android.systemui")
-            return prefs(s).getString("$app|" + key("swipe $dir"), null) ?: prefs(s).getString("$app|scroll $content", null)
-        return find("swipe $dir") ?: find("scroll $content")
+        if (app == home || app == "com.android.systemui") return prefs(s).getString("$app|swipe $dir", null)
+        return find("swipe $dir")
     }
 
     suspend fun play(json: String): Boolean {
@@ -146,8 +187,8 @@ object GestureTeach {
         val s = TarxAccessibilityService.instance ?: return false
         val o = JSONObject(json); val m = s.resources.displayMetrics
         val size = Point().also { s.getSystemService(WindowManager::class.java).defaultDisplay.getRealSize(it) }
-        val sx = size.x / o.optDouble("w", m.widthPixels.toDouble()).toFloat()
-        val sy = size.y / o.optDouble("h", m.heightPixels.toDouble()).toFloat()
+        val (sx, sy) = GestureMatch.scale(o.optDouble("w", m.widthPixels.toDouble()).toFloat(), o.optDouble("h", m.heightPixels.toDouble()).toFloat(),
+            size.x.toFloat(), size.y.toFloat(), o.optInt("v") >= 2)
         val arr = o.getJSONArray("s")
         val strokes = (0 until arr.length()).map { i ->
             val a = arr.getJSONArray(i)
@@ -224,13 +265,19 @@ object GestureTeach {
     fun fire(json: String) {
         if (playing == json) return
         voiceRan[json] = now()
-        scope.launch { playNow(json) }
+        scope.launch {
+            val ok = playNow(json)
+            val s = TarxAccessibilityService.instance ?: return@launch
+            if (!ok) { voiceRan.remove(json); log(s, "voice gesture FAILED"); Toast.makeText(s, "Gesture nahi chala", Toast.LENGTH_SHORT).show() }
+        }
     }
 
     /** Voice / text entry. Works fully offline. Returns (spoken reply, action). */
     fun voice(text: String): Pair<String, () -> Unit>? {
         val s = TarxAccessibilityService.instance ?: return null
         val t = norm(text)
+        fun run(name: String, json: String): Pair<String, () -> Unit> = name to { if (first(name)) { log(s, "voice played '$name'"); fire(json) } }
+        find(t)?.let { return run(t, it) }
         if (Regex("(hide|remove|band|chhupa\\w*|hata\\w*).*touch|touch.*(off|hide|band|hata|chhupa)").containsMatchIn(t))
             return "Touches chhupa diye." to { TouchViz.set(s, false) }
         if (Regex("(show|dikha\\w*).*touch|touch.*(on|show|dikha)\\b").containsMatchIn(t))
@@ -241,6 +288,7 @@ object GestureTeach {
             return (list(s).joinToString(", ").ifEmpty { "Abhi koi gesture nahi hai." }) to { }
         if (Regex("\\bgesture\\b.*\\b(wapas|panel|dikhao|open|kholo)\\b|\\b(wapas|open|kholo)\\b.*\\bgesture\\b").containsMatchIn(t) ||
             Regex("\\b(record|banao|banana|banani|naya|new|add)\\b.*\\bgesture\\b|\\bgesture\\b.*\\b(record|banao|banana|sikhna)\\b").containsMatchIn(t))
+            if (Regex("\\b(naya|new)\\b").containsMatchIn(t)) return "Theek hai, naya gesture karke dikhaiye." to { if (first("#new")) { draft = null; closePanel?.let { f -> main.post { f() } }; open() } }
             return (if (draft != null) "Aapka gesture wapas khol raha hoon." else "Theek hai, gesture karke dikhaiye.") to { if (first("#open")) open() }
         val topic = "(gesture|swipe|drag|zoom|scroll|tap|control)"
         val verb = "(teach|sikha\\w*|seekh\\w*)"
@@ -250,10 +298,14 @@ object GestureTeach {
             val n = m.groupValues[1]
             if (find(n) != null) return "$n bhool gaya." to { forget(s, n) }
         }
-        val name = t.removeSuffix(" karo").removeSuffix(" kar do").removePrefix("do ")
-        val g = find(name) ?: return null
-        val fresh = first(key(name))
-        return name to { if (fresh) fire(g) }
+        val r = GestureMatch.resolve(t, usable(s), strict = true)
+        r.name?.let { n -> find(n)?.let { return run(n, it) } }
+        if (r.choices.isNotEmpty()) return "Kaunsa gesture: ${r.choices.joinToString(" ya ")}?" to { }
+        // A gesture saved for one app, asked for somewhere else: say so instead of guessing. Scroll and swipe keep their built-in move.
+        val n = GestureMatch.resolve(t, names(s), strict = true).name ?: return null
+        if (Regex("^(scroll|swipe|zoom) .+").matches(n)) return null
+        val app = prefs(s).all.keys.first { it.substringAfter('|') == n }.substringBefore('|')
+        return "'$n' gesture sirf $app mein chalta hai." to { }
     }
 
     /** A drawn but unsaved gesture. Closing the panel keeps it, so it can be brought back. */
@@ -268,7 +320,10 @@ object GestureTeach {
     }
 
     /** Saves the drawn gesture (from the panel or by voice). Returns why it was refused, or null. */
-    fun saveDraft(c: Context, name: String, about: String, onlyApp: Boolean = false, replace: Boolean = false): String? {
+    fun saveDraft(c: Context, name: String, about: String, onlyApp: Boolean = false, replace: Boolean = false): String? =
+        trySave(c, name, about, onlyApp, replace).also { log(c, if (it == null) "saved '${key(name)}'" else "NOT saved '${key(name)}': $it") }
+
+    private fun trySave(c: Context, name: String, about: String, onlyApp: Boolean, replace: Boolean): String? {
         val d = draft ?: return "Pehle gesture draw kijiye."
         val n = key(name)
         if (n.isEmpty()) return "Pehle naam dijiye."
@@ -286,7 +341,8 @@ object GestureTeach {
 
     fun open(): Boolean = main.post {
         val s = TarxAccessibilityService.instance ?: return@post
-        if (overlay != null) return@post
+        if (overlay != null && overlay?.context === s) return@post
+        overlay = null
         val wm = s.getSystemService(WindowManager::class.java)
         val k = com.tarx.app.browser.Kit(s)
         val app = pkg()
@@ -309,6 +365,10 @@ object GestureTeach {
         }
         val lp = WindowManager.LayoutParams(-1, -1, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS, PixelFormat.TRANSLUCENT)
+        if (android.os.Build.VERSION.SDK_INT >= 30) {   // draw over the status and navigation bars too
+            lp.fitInsetsTypes = 0
+            lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+        }
         fun showNaming() {
             main.removeCallbacksAndMessages(strokes)
             val d = draft ?: return
@@ -339,7 +399,7 @@ object GestureTeach {
                 scope.launch {
                     delay(600); playNow(d.data); delay(800)
                     testing = false
-                    if (overlay === root) runCatching { wm.addView(root, lp) }
+                    if (overlay === root) runCatching { wm.addView(root, lp) }.onFailure { overlay = null }
                 }
             }, button("Dobara") { draft = null; close(); open() })
             row(button("Baad mein") { close() }, button("Save", true) {
@@ -352,7 +412,9 @@ object GestureTeach {
         }
         fun finish() {
             if (strokes.isEmpty()) return
-            val json = JSONObject().put("w", root.width).put("h", root.height)
+            // Points are raw screen positions, so the size stored with them is the whole screen, not the panel.
+            val screen = Point().also { wm.defaultDisplay.getRealSize(it) }
+            val json = JSONObject().put("v", 2).put("w", screen.x).put("h", screen.y)
                 .put("s", JSONArray(strokes.map { st -> JSONArray(st.pts.map { JSONArray(listOf(it[0], it[1], it[2])) }) })).toString()
             draft = Draft(json, app)
             strokes.clear(); root.invalidate()
@@ -398,5 +460,6 @@ object GestureTeach {
                 button("Done", true) { finish() }, button("Close") { close() })
         }
         runCatching { wm.addView(root, lp); overlay = root; closePanel = ::close; if (draft != null) showNaming() }
+            .onSuccess { log(s, "draw panel opened") }.onFailure { log(s, "draw panel FAILED to open: ${it.message}") }
     }
 }

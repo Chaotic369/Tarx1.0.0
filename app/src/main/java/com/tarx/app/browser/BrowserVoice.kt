@@ -143,7 +143,10 @@ object BrowserVoice {
         val search = uri.host.orEmpty().contains("google.") && uri.path == "/search" && uri.getQueryParameter("tbm") == null && uri.getQueryParameter("udm") == null
         val query = if (search) uri.getQueryParameter("q").orEmpty() else ""
         if (query.isNotBlank()) {
-            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch { WebData.fetch(ctx.applicationContext, query) }
+            val song = if (com.tarx.app.assistant.DefaultsTalk.wantsSong(query)) com.tarx.app.assistant.SongPlay.query(query) else null
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
+                if (song != null) com.tarx.app.assistant.SongPlay.play(ctx.applicationContext, song) else WebData.fetch(ctx.applicationContext, query)
+            }
             return true
         }
         fun load(tries: Int) {

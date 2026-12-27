@@ -67,6 +67,7 @@ dependencies {
     implementation(libs.coroutines)
     implementation(libs.serialization)
     implementation(libs.okhttp)
+    implementation("org.jsoup:jsoup:1.18.1")   // reads web pages for fetch and research
     implementation(libs.mlkit.text)
     implementation("com.google.mlkit:text-recognition-devanagari:16.0.1")
     implementation(libs.mediapipe.genai)

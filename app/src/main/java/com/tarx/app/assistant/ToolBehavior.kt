@@ -12,7 +12,7 @@ object ToolBehavior {
     private val MODELS = setOf("gemini-4-live", "gemini-3.8-live")
 
     /** Jobs that can take minutes, or wait for someone else's move. */
-    private val SLOW = setOf("tarx_dev", "git_manage", "chess_play")
+    private val SLOW = setOf("git_manage", "chess_play")
 
     fun blocking(model: String, tool: String): Boolean =
         model.removePrefix("models/") in MODELS && tool !in SLOW

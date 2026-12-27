@@ -30,6 +30,7 @@ import java.io.File
 
 /** Hosts the HTML UI (assets/ui/index.html, or a custom file pushed to the app's files/ui folder) and the native bridge. */
 class MainActivity : ComponentActivity() {
+    private companion object { var streamAsked = false }
     lateinit var web: WebView
     private lateinit var bridge: WebBridge
     lateinit var ai: com.tarx.app.browser.AiPane
@@ -149,7 +150,6 @@ class MainActivity : ComponentActivity() {
             bridge.setInsets(if (under) b.top else 0, if (under && ime == 0) b.bottom else 0)
             WindowInsetsCompat.CONSUMED
         }
-        com.tarx.app.dev.HotSync.onAppStart(this)
         com.tarx.app.StandbyService.start(this)
         askToStayAlive()
         loadUi()
@@ -164,7 +164,6 @@ class MainActivity : ComponentActivity() {
         val app = TarxApp.get(this)
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                launch { com.tarx.app.dev.HotSync.watch(this@MainActivity, ::reloadHot) }
                 launch { app.controller.state.map { bridge.assistantJson(it) }.distinctUntilChanged().collect { bridge.emit("assistant", it) } }
                 // The window behind the page (status / navigation bar areas) follows the Tarx theme live, not the phone's dark mode.
                 launch { com.tarx.app.data.ThemeMode.changes.collect { setTheme(if (isDark) com.tarx.app.R.style.Theme_Tarx else com.tarx.app.R.style.Theme_Tarx_Light); applyChrome(isDark); workspace.retheme(); bridge.emit("theme", kotlinx.serialization.json.JsonPrimitive(com.tarx.app.data.ThemeMode.get(this@MainActivity))) } }
@@ -191,11 +190,7 @@ class MainActivity : ComponentActivity() {
         ic.isAppearanceLightNavigationBars = !dark
     }
 
-    /** Applies hot-pushed files to what is on screen. */
-    fun reloadHot(ui: Boolean, browser: Boolean) {
-        if (ui) loadUi()
-        if (browser) { ai.rescript(); secondPane?.rescript(); fetchPane?.rescript(); playerPane?.rescript() }
-    }
+
 
     fun loadUi() { if (customUi.exists()) web.loadUrl("file://" + customUi.absolutePath) else web.loadUrl("file:///android_asset/ui/index.html") }
     private fun hideBars() {
@@ -206,7 +201,16 @@ class MainActivity : ComponentActivity() {
         c.show(WindowInsetsCompat.Type.systemBars())
     }
     override fun onWindowFocusChanged(hasFocus: Boolean) { super.onWindowFocusChanged(hasFocus); if (hasFocus) hideBars() }
-    override fun onResume() { super.onResume(); Thread { runCatching { com.tarx.app.sound.SoundService.ensure(applicationContext) } }.start(); hideBars(); if (::bridge.isInitialized) bridge.emit("resume", JsonNull) }
+    override fun onResume() { super.onResume(); askStreamForAccuracy(); Thread { runCatching { com.tarx.app.sound.SoundService.ensure(applicationContext) } }.start(); hideBars(); if (::bridge.isInitialized) bridge.emit("resume", JsonNull) }
+    /** Gemini sees every page through the live stream. Android wants consent each time, so ask once per app start, unless switched off. */
+    private fun askStreamForAccuracy() {
+        window.decorView.postDelayed({
+            if (!streamAsked && !isFinishing && getSharedPreferences("tarx_stream", MODE_PRIVATE).getBoolean("wanted", true) && !com.tarx.app.assistant.ScreenStream.active) {
+                streamAsked = true
+                runCatching { requestProjection() }
+            }
+        }, 1_500L)
+    }
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); handleIntent(intent) }
     private fun handleIntent(i: Intent?) { if (i?.getBooleanExtra("browser", false) == true) { i.removeExtra("browser"); window.decorView.post { workspace.set("full") } }; if (i?.getBooleanExtra("player", false) == true) { i.removeExtra("player"); window.decorView.post { workspace.openPlayer() } }; i?.getStringExtra("listen")?.let { src -> window.decorView.post { TarxApp.get(this).live.start(src) } } }
     override fun onPause() { ai.flush(); secondPane?.flush(); fetchPane?.flush(); playerPane?.flush(); super.onPause() }

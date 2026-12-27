@@ -339,6 +339,13 @@ details.acx>.card{margin:0 10px 12px;background:var(--sf2);box-shadow:none;max-h
 .hist .row{align-items:flex-start}
 .hsub{font-size:12px;color:var(--tx3)}
 details summary{cursor:pointer}
+details.mus+details.mus{border-top:1px solid var(--line)}
+details.mus>summary{display:flex;align-items:center;gap:10px;min-height:44px;list-style:none;font-size:14px;font-weight:650}
+details.mus>summary::-webkit-details-marker{display:none}
+details.mus>summary small{margin-left:auto;color:var(--tx3);font-size:12.5px;font-weight:550}
+details.mus>summary::after{content:"";width:7px;height:7px;border-right:2px solid var(--tx3);border-bottom:2px solid var(--tx3);transform:rotate(45deg);transition:transform .2s}
+details.mus[open]>summary::after{transform:rotate(225deg)}
+details.mus>div{display:flex;flex-direction:column;gap:8px;padding:2px 0 12px}
 .turn{display:flex;flex-direction:column;gap:6px;padding:10px 0;border-top:1px solid var(--line)}
 .turn.bad{font-size:inherit;color:inherit;border-left:3px solid var(--bad);padding-left:10px}
 .tg{display:grid;grid-template-columns:82px minmax(0,1fr);gap:3px 8px;font-size:12.5px;overflow-wrap:anywhere}
@@ -787,6 +794,28 @@ html[data-theme=light] body #nvfab#nvfab.live{background:color-mix(in srgb,var(-
 #home .np .npx{padding:9px 11px;gap:7px}
 #home .np .npv-artbox{width:40px;height:40px}
 #home .np .npr #npp2{width:36px;height:36px}
+/* compact settings + gesture list */
+html body #set :is(#_a#_b,.sgrp){gap:4px!important;margin-bottom:6px!important}
+html body #set :is(#_a#_b,.sgrph){padding:4px 6px 0}
+html body #set :is(#_a#_b,.slist){gap:2px}
+html body #set :is(#_a#_b,.acch,.slist>.btn){min-height:44px!important;padding:6px 12px!important;gap:10px}
+html body #set :is(#_a#_b,.acci){width:26px;height:26px}
+html body #set :is(#_a#_b,.acci svg.i){width:16px;height:16px}
+html body #set :is(#_a#_b,.accb){gap:8px}
+html body #set :is(#_a#_b,.acc.open .accb){padding:2px 12px 10px}
+html body #set :is(#_a#_b,.accb>.card){padding:10px!important;gap:6px;border-radius:12px!important}
+html body #set :is(#_a#_b,.chip){min-height:30px;padding:4px 11px;font-size:12px}
+html body #set :is(#_a#_b,.chips){gap:6px}
+html body #set :is(#_a#_b,.btn:not(.slist>.btn)){min-height:38px;padding:7px 14px;font-size:13px}
+html body #set :is(#_a#_b,input.f,.dd){min-height:36px;padding:6px 11px;font-size:13px}
+html body #set :is(#_a#_b,.pm){padding:7px 10px}
+html body #set :is(#_a#_b,.mut){font-size:12px;line-height:16px}
+html body #set :is(#_a#_b,.sw){transform:scale(.84);transform-origin:right center}
+.tgh{font-size:12px;font-weight:650;color:var(--tx3);margin-top:2px}
+.tgadd{display:flex;gap:6px;overflow-x:auto;padding-bottom:2px;scrollbar-width:none}
+.tgadd>.chip{flex:none}
+.tgr{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;gap:4px 6px;align-items:center}
+.tgr small{grid-column:1/-1;font-size:11px;color:var(--tx3);padding-left:4px}
 </style>
 </head><body>
 <div id="ph" data-tab="home">
@@ -1390,11 +1419,13 @@ function tgStats(g){
   return tgKind(g.strokes)+' · '+Math.max(...g.strokes.map(s=>s.t+s.d))+' ms · pressure '+avg(3)+' · size '+avg(4);
 }
 function touchCard(){
-  return '<div class="mut">Record your own touch. To remap, pick it as a trigger action.</div><div class="chips">'
-    +TG_PRE.filter(n=>!TG.some(g=>g.name===n)).concat('Custom').map(n=>'<button class="chip" data-a="tgRec" data-n="'+(n==='Custom'?'':n)+'">+ '+n+'</button>').join('')+'</div>'
-    +TG.map(g=>'<input class="f" data-tg="'+esc(g.name)+'" value="'+esc(g.name)+'" aria-label="Gesture name"><div class="mut">'+esc(tgStats(g))+'</div><div class="chips">'
-      +[['tgTest','Test'],['tgRec','Re-record'],['tgDel','Delete']].map(b=>'<button class="chip" data-a="'+b[0]+'" data-n="'+esc(g.name)+'">'+b[1]+'</button>').join('')+'</div>').join('')
-    +'<div class="chips"><button class="chip p" data-a="tgAll">Teach all</button><button class="chip" data-a="tgExport">Export</button><button class="chip" data-a="tgData">Touch data</button></div><div class="mut">Taught gestures: exact points. Edit the text to change, rename or delete one, then Save.</div><div class="chips"><button class="chip" data-a="gtShow">View / edit</button><button class="chip" data-a="gtCopy">Copy all</button>'+(S.gt?'<button class="chip p" data-a="gtSave">Save</button></div><textarea class="f" id="gtbox" rows="10">'+esc(S.gt)+'</textarea>':'</div>')+''+(S.tgData?'<textarea class="f" rows="6" readonly>'+esc(JSON.stringify(TG))+'</textarea>':'');
+  const b=(a,n,t,c)=>'<button class="chip'+(c||'')+'" data-a="'+a+'" data-n="'+esc(n)+'">'+t+'</button>';
+  return '<div class="tgh">New gesture</div><div class="tgadd">'
+    +TG_PRE.filter(n=>!TG.some(g=>g.name===n)).concat('Custom').map(n=>b('tgRec',n==='Custom'?'':n,'+ '+n)).join('')+'</div>'
+    +(TG.length?'<div class="tgh">Saved ('+TG.length+')</div>':'<div class="mut">No gestures yet. Tap one above to record it.</div>')
+    +TG.map(g=>'<div class="tgr"><input class="f" data-tg="'+esc(g.name)+'" value="'+esc(g.name)+'" aria-label="Gesture name">'
+      +b('tgTest',g.name,'Test',' g')+b('tgRec',g.name,'Redo')+b('tgDel',g.name,'✕')+'<small>'+esc(tgStats(g))+'</small></div>').join('')
+    +'<div class="chips"><button class="chip p" data-a="tgAll">Teach all</button><button class="chip" data-a="tgExport">Export</button><button class="chip" data-a="tgData">Touch data</button></div><div class="tgh">Voice-taught gestures</div><div class="chips"><button class="chip" data-a="gtShow">View / edit</button><button class="chip" data-a="gtCopy">Copy all</button>'+(S.gt?'<button class="chip p" data-a="gtSave">Save</button></div><textarea class="f" id="gtbox" rows="6">'+esc(S.gt)+'</textarea>':'</div>')+''+(S.tgData?'<textarea class="f" rows="6" readonly>'+esc(JSON.stringify(TG))+'</textarea>':'');
 }
 function tgPad(name,next){
   const el=document.createElement('div');
@@ -1611,6 +1642,17 @@ function wdgPrev(){const box=$('wdpv');if(!box)return;const v=wdg(),b=!!S.wdBlac
   box.querySelectorAll('[data-c]').forEach(e=>{[e].concat([...e.querySelectorAll('*')]).forEach(x=>{x.style.setProperty('color',e.dataset.c,'important');x.style.setProperty('-webkit-text-fill-color',e.dataset.c,'important')})})}
 function wdgSet(k,val,save){const o=wdg();o[k]=val;S.prefs.widgets=JSON.stringify(o);wdgPrev();applyWidgetColors();if(k==='cap')ovPrev();if(save)sp('widgets',S.prefs.widgets)}
 function sp(k,v){return native('setPref',{key:k,value:v}).then(p=>{if(p&&p.model){S.prefs=p;if(k==='accent'||!p.accent)S.prefs.accent=ACCNOW}}).catch(fail)}
+function memCard(p){
+  if(!S.tasks){S.tasks=[];native('memTasks').then(l=>{S.tasks=l||[];renderSettings()}).catch(()=>{})}
+  const row=(text,attrs)=>'<div class="row"><span class="sp" style="font-size:12.5px;overflow-wrap:anywhere">'+esc(text)+'</span><button class="chip" '+attrs+' aria-label="Delete">✕</button></div>';
+  const part=(t,h)=>'<div class="tgh">'+t+'</div>'+(h||'<div class="mut">Nothing saved.</div>');
+  return part('Rules',(p.userRules||[]).map(r=>row(r,'data-a="delRule" data-r="'+esc(r)+'"')).join(''))
+    +part('Extra phrases',(S.actions||[]).flatMap(a=>(a.phrases||[]).filter(x=>x!==a.name).map(x=>row(x+' → '+a.name,'data-a="memPhrase" data-id="'+a.id+'" data-p="'+esc(x)+'"'))).join(''))
+    +part('Recent tasks',S.tasks.map(t=>row(t.text+' ('+t.result+')','data-a="memTask" data-id="'+t.id+'"')).join(''))
+    +'<div class="chips"><button class="chip" data-a="memRefresh">Refresh</button></div>';
+}
+const MUS={player:true};
+document.addEventListener('toggle',e=>{const d=e.target;if(d.classList&&d.classList.contains('mus'))MUS[d.dataset.k]=d.open},true);
 function renderSettings(){
   if(document.querySelector('#setb input:focus,#setb textarea:focus'))return;   // never wipe what is being typed
   const p=S.prefs,mdl=S.models.length?S.models:[{id:p.model,desc:'Save your API key to load available models.'}];
@@ -1676,10 +1718,16 @@ function renderSettings(){
     +ovSl('Orb size','ovsz',p.overlayOrb||60,44,100,2,' dp')
     +'<div class="row"><button class="chip sp" data-a="ovreset">Reset overlay</button></div>',(p.overlayOpacity==null?96:p.overlayOpacity)+'%');}
   ov+=wdgPanel();
-  let songs='';songs+='<div class="card"><span class="albl">Play songs in</span><div class="chips">'+[['ask','Ask me'],['youtube','YouTube app'],['spotify','Spotify'],['ytmusic','YT Music'],['brave','Brave'],['internal','Tarx direct'],['exo','Exo Instant']].map(x=>'<button class="chip'+((p.songPlayer||'ask')===x[0]?' p':'')+'" data-a="songPlayer" data-id="'+x[0]+'">'+x[1]+'</button>').join('')+'</div>'
-    +(p.songPlayer==='exo'?'<span class="albl">Exo Instant source</span><div class="chips">'+[['yt','YouTube'],['sv','JioSaavn']].map(x=>'<button class="chip'+(!!p.exoSaavn===(x[0]==='sv')?' p':'')+'" data-a="exoSrc" data-id="'+x[0]+'">'+x[1]+'</button>').join('')+'</div>':'')
-    +(p.songPlayer==='exo'&&p.exoSaavn?'<span class="albl">JioSaavn quality</span><div class="chips">'+[48,96,160,320].map(k=>'<button class="chip'+((p.saavnKbps||48)===k?' p':'')+'" data-a="saavnKbps" data-id="'+k+'">'+k+' kbps</button>').join('')+'</div>':'')
-    +(p.songPlayer==='exo'&&!p.exoSaavn?'<span class="albl">YouTube quality (up to)</span><div class="chips">'+[64,128,160,256].map(k=>'<button class="chip'+((p.ytKbps||160)===k?' p':'')+'" data-a="ytKbps" data-id="'+k+'">'+k+' kbps</button>').join('')+'</div><div class="mut">256 plays only if YouTube offers it (normally Premium only); otherwise you get the best available.</div>':'')+'</div>';
+  const chips=(a,list,cur)=>'<div class="chips">'+list.map(x=>'<button class="chip'+(cur===x[0]?' p':'')+'" data-a="'+a+'" data-id="'+x[0]+'">'+x[1]+'</button>').join('')+'</div>';
+  const fold=(k,t,v,body)=>'<details class="mus" data-k="'+k+'"'+(MUS[k]?' open':'')+'><summary><span>'+t+'</span><small>'+v+'</small></summary><div>'+body+'</div></details>';
+  const players=[['ask','Ask me'],['internal','Tarx direct'],['exo','Exo Instant'],['youtube','YouTube app'],['ytmusic','YT Music'],['spotify','Spotify'],['brave','Brave']];
+  const cur=p.songPlayer||'ask',sv=!!p.exoSaavn,rates=sv?[48,96,160,320]:[64,128,160,256],rate=sv?(p.saavnKbps||48):(p.ytKbps||160);
+  const songs='<div class="card">'
+    +fold('player','Play songs in',(players.find(x=>x[0]===cur)||players[0])[1],chips('songPlayer',players,cur))
+    +fold('source','Exo Instant source',sv?'JioSaavn':'YouTube',chips('exoSrc',[['yt','YouTube'],['sv','JioSaavn']],sv?'sv':'yt')+(cur==='exo'?'':'<div class="mut">Used when songs play in Exo Instant.</div>'))
+    +fold('quality','Audio quality',rate+' kbps',chips(sv?'saavnKbps':'ytKbps',rates.map(k=>[String(k),k+' kbps']),String(rate))+(sv?'':'<div class="mut">256 plays only if YouTube offers it (normally Premium only).</div>'))
+    +fold('voice','Voice commands','4',['“Change music to YouTube” opens songs in the YouTube app','“Use Tarx direct” plays inside Tarx','“Change music search to YouTube” uses Exo Instant with YouTube','“Change music search to JioSaavn” uses Exo Instant with JioSaavn'].map(x=>'<div class="mut">'+x+'</div>').join(''))
+    +'</div>';
   g3+='<button class="btn g" data-a="ovPage">'+ic('layers')+'<span>Overlays, widgets &amp; pop-ups</span></button>';
   const hc=h=>{if(!h)return '';const warn=h.show?'<div class="hl"><b>'+esc(h.headline)+'</b><ol>'+h.steps.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ol></div>':'';
     const st=h.connected?'Running':(h.enabledInSettings?'On in Android, not running':'Off');
@@ -1702,6 +1750,7 @@ function renderSettings(){
     +'<div class="mut"><span class="mono">Set variable</span>, <span class="mono">Wait</span>, and <span class="mono">End</span> — store values, pause, or stop early.</div>'
     +'<span class="albl">Your saved actions</span>'
     +(S.actions.length?S.actions.map(x=>'<div class="mut"><span class="mono">'+esc(x.name)+'</span></div>').join(''):'<div class="mut">No custom actions yet.</div>'),S.actions.length+' tasks');
+  g4+=sec('Memory','folder',memCard(p));
   g4+=sec('Data','folder','<div class="row"><button class="chip sp" style="justify-content:center" data-a="export">Export '+ic('upload')+'</button><button class="chip sp" style="justify-content:center" data-a="import">Import '+ic('download')+'</button></div><button class="chip" data-a="clearRuns">'+ic('trash')+' Clear history</button>','');
   g4+=sec('About &amp; UI','info','<div class="mut">Version '+esc(S.ver)+' · '+(S.flavorAll?'Personal build (all installed apps)':'Play build (launcher apps only)')+'</div>'
     +'<div class="mut">Active UI: <span class="mono">'+esc(S.ui.source||'')+'</span></div>'
@@ -1716,7 +1765,7 @@ function renderSettings(){
   const sm=p.speedMode||'custom';
   const modes='<div class="card" style="gap:8px"><h3>Mode</h3><div class="chips">'+[['fastest','Fastest'],['balanced','Balanced'],['accuracy','Accuracy'],['custom','Custom']].map(x=>'<button class="chip'+(sm===x[0]?' p':'')+'" data-a="speedMode" data-id="'+x[0]+'">'+x[1]+'</button>').join('')+'</div><div class="mut">'+({fastest:'No pause after you speak and shortest waits. More mistakes are possible.',balanced:'Good speed with screen checks.',accuracy:'Waits longer and checks carefully. Slower.',custom:'Your own settings. Change any of them below.'})[sm]+'</div></div>';
   const body=(q?'':modes)+grp('Basics',pick(sick?'Service health':'','Gemini','Permissions'))
-    +grp('Talking with Tarx',pick('Live mode','Voice','Voice output','Personality','Humour','Tarx check-ins')+(!q||'play songs in youtube brave'.includes(q)?songs:''))
+    +grp('Talking with Tarx',pick('Live mode','Voice','Voice output','Personality','Humour','Tarx check-ins')+(!q||'play songs in youtube brave music exo instant jiosaavn spotify source quality voice commands'.includes(q)?songs:''))
     +grp('Starting Tarx',pick('Wake word','Triggers','Sound triggers','Human touch'))
     +grp('Look',g3)+grp('Privacy and data',pick('Safety','Sending and speed','Cloud backup','Data'));
   const out=body||adv?setup+body+(q?adv:'<button class="chip" data-a="advToggle" aria-expanded="'+!!showAdv+'">'+(showAdv?'Hide':'Show')+' advanced settings</button>'+(showAdv?grp('Advanced',adv):'')):'';
@@ -1945,6 +1994,9 @@ const ACT={
   async savePin(){const el=$('pinIn'),v=(el&&el.value||'').trim();if(!v)return toast('Enter a PIN or password first');try{S.prefs=await native('savePin',{pin:v});renderSettings();toast('PIN saved (encrypted)')}catch(e){fail(e)}},
   async clearPin(){try{S.prefs=await native('clearPin');renderSettings();toast('Saved PIN cleared')}catch(e){fail(e)}},
   async addRule(){const el=$('ruleIn'),v=(el&&el.value||'').trim();if(!v)return toast('Type a rule first');try{S.prefs=await native('addRule',{rule:v});renderSettings();toast('Rule remembered')}catch(e){fail(e)}},
+  async memPhrase(d){try{await native('forgetPhrase',{id:d.id,phrase:d.p});await reload();renderSettings()}catch(e){fail(e)}},
+  async memTask(d){try{await native('forgetTask',{id:d.id});S.tasks=null;renderSettings()}catch(e){fail(e)}},
+  memRefresh(){S.tasks=null;renderSettings()},
   async delRule(d){try{S.prefs=await native('deleteRule',{rule:d.r});renderSettings();toast('Rule forgotten')}catch(e){fail(e)}},
   async clearRuns(){await native('clearRuns').catch(fail);reload()},
   async perm(d){

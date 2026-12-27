@@ -93,8 +93,7 @@ object AppVoice {
 
     /** Runs [text] when it is a command for this app. Null: not one, so the normal path goes on. Numbers wait 300 ms so "6" then "60" ends at 60. */
     @Synchronized fun handle(ctx: Context, text: String): Cmd? {
-        val c = com.tarx.app.executor.GestureTeach.voice(text)?.let { (say, run) -> Cmd("gesture:$say", say, 0L) { run() } }
-            ?: Lanes.voice(TarxApp.get(ctx), text) ?: parse(text) ?: return null
+        val c = peek(ctx, text) ?: return null
         val now = System.currentTimeMillis()
         val sig = c.key + "|" + c.say
         if (sig == lastSig && now - lastAt < 1500L) { lastAt = now; return c }
@@ -105,6 +104,11 @@ object AppVoice {
         if (c.delayMs <= 0L || InstantControls.noWait(ctx)) job.run() else { pend = job; pendKey = c.key; main.postDelayed(job, c.delayMs) }
         return c
     }
+
+    /** Only looks the command up. Nothing runs, so partial and alternative transcripts can be checked safely. */
+    fun peek(ctx: Context, text: String): Cmd? =
+        com.tarx.app.executor.GestureTeach.voice(text)?.let { (say, run) -> Cmd("gesture:$say", say, 0L) { run() } }
+            ?: Lanes.voice(TarxApp.get(ctx), text) ?: parse(text)
 
     private fun nav(c: String, say: String) = Cmd(c, say, 0L) { push(c) }
     private fun ri(v: Double) = Math.round(v).toInt()
@@ -558,7 +562,7 @@ object InstantControls {
             val say = if (v) "Screen mapping on." else "Screen mapping off."
             return Hit.Ctl(LocalIntent.Control("system_action", mapOf("key" to "say", "value" to say), say), 0L)
         }
-                AppVoice.handle(ctx, said)?.let { v -> return Hit.Ctl(LocalIntent.Control("system_action", mapOf("key" to "say", "value" to v.say), v.say), v.delayMs) }
+                AppVoice.peek(ctx, said)?.let { v -> return Hit.Ctl(LocalIntent.Control("system_action", mapOf("key" to "app_voice", "value" to said), v.say), v.delayMs) }
         if (c.isEmpty()) return null
         // "open file manager" is Tarx's own sheet. This runs before any app lookup, so an installed app called Files or File Manager can never be launched instead.
         (LocalControls.match(c) ?: LocalControls.match(norm(said)))?.takeIf { it.tool == "files" }?.let { return Hit.Ctl(it, 0L) }

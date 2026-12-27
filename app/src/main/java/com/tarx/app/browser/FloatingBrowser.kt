@@ -223,7 +223,7 @@ object FloatingBrowser {
     /** The latest research step under the placeholders. */
     fun progress(lines: List<String>) {
         if (ready || music || root == null) return
-        put(ui().loading(heading, lines.lastOrNull().orEmpty()))
+        put(ui().loading(heading, lines))
     }
 
     fun show(data: JSONObject) {

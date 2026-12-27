@@ -53,7 +53,7 @@ object GitVoiceTools {
         // Voice may edit code. Build workflow and signing files stay off limits, and an edit that goes straight to GitHub needs a yes.
         val editing = action in CODE_EDIT_ACTIONS
         val paths = listOf(arg("path"), arg("to")).filter { it.isNotBlank() }.map { it.removePrefix("./").removePrefix("/") }
-        if (editing && paths.any { com.tarx.app.dev.DevProtocol.blocked(it) })
+        if (editing && paths.any { blocked(it) })
             return GitResult(false, "Build workflow and signing files are not changed by voice.")
         if (editing && action.startsWith("remote_") && !yes && paths.any { isCodePath(it) })
             return GitResult(false, "CONFIRM: this changes code directly on GitHub. Say yes to go ahead.")
@@ -81,8 +81,8 @@ object GitVoiceTools {
             full = hits.firstOrNull() ?: return GitResult(false, "I can't find a repository called $spoken.")
         }
         val local = full.substringAfterLast('/')
-        if (editing && local.equals(com.tarx.app.dev.RepoGuess.SELF.substringAfterLast('/'), true))
-            return GitResult(false, "NOT CHANGED: Tarx's own code is changed only by self patch on an AI site. Call tarx_dev op start with the request.")
+        if (editing && local.equals("tarx1.0.0", true))
+            return GitResult(false, "NOT CHANGED: Tarx's own code is not changed by voice.")
 
         val result = if (route == GitRouter.Route.FILES) {
             // Files work on the phone's copy. A repo that is only on GitHub is cloned first, so "read my repo" just works.
@@ -152,4 +152,11 @@ private fun findZip(spoken: String): String {
     zips.firstOrNull { it.name.equals(name, true) || it.name.equals("$name.zip", true) }?.let { return it.path }
     val q = RepoNames.norm(name.removeSuffix(".zip"))
     return zips.firstOrNull { q.isNotEmpty() && RepoNames.norm(it.name).contains(q) }?.path ?: s
+}
+
+/** Build workflow and signing files. */
+private fun blocked(path: String): Boolean {
+    val p = path.lowercase()
+    return p.startsWith(".github") || p.contains("signing") || p.endsWith(".jks") ||
+        p.endsWith(".keystore") || p == "gradlew" || p == "local.properties"
 }

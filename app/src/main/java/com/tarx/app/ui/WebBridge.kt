@@ -741,6 +741,17 @@ class WebBridge(private val a: MainActivity) {
             }
             prefsJson(app.settings.prefs.first())
         }
+        "memTasks" -> buildJsonArray {
+            com.tarx.app.assistant.TaskJournal.load(app).sortedByDescending { it.startedAt }.take(15).forEach { t ->
+                add(buildJsonObject { put("id", t.id.toString()); put("text", t.goal.ifBlank { "(untitled)" }); put("result", t.outcome.ifBlank { "not confirmed" }) })
+            }
+        }
+        "forgetTask" -> { com.tarx.app.assistant.TaskJournal.remove(app, q.str("id").toLong()); JsonPrimitive(true) }
+        "forgetPhrase" -> {
+            val (_, actions, _) = app.repo.snapshot()
+            actions.firstOrNull { it.id == q.str("id").toLong() }?.let { a -> app.repo.saveAction(a.copy(phrases = a.phrases - q.str("phrase"))); app.live.refreshCatalog() }
+            JsonPrimitive(true)
+        }
         "deleteRule" -> { app.settings.removeUserRule(q.str("rule")); prefsJson(app.settings.prefs.first()) }
         "saveKey" -> saveKey(q.str("key"))
         "cloudStatus" -> JsonPrimitive(com.tarx.app.data.CloudSync.status)
@@ -764,14 +775,20 @@ class WebBridge(private val a: MainActivity) {
         val s = app.settings
         when (k) {
             "perfLog" -> com.tarx.app.assistant.Perf.setEnabled(app, v.boolean)
-            "screenStream" -> if (v.boolean) a.requestProjection() else com.tarx.app.assistant.ScreenStreamService.stop(app)
+            "screenStream" -> {
+                app.getSharedPreferences("tarx_stream", android.content.Context.MODE_PRIVATE).edit().putBoolean("wanted", v.boolean).apply()
+                if (v.boolean) a.requestProjection() else com.tarx.app.assistant.ScreenStreamService.stop(app)
+            }
             "silenceSec" -> s.setSilence(v.float)
             "volumeDoubleDown" -> s.setVolDD(v.boolean)
             "volumeUpDown" -> s.setVolUD(v.boolean)
             "confirmRisky" -> s.setConfirm(v.boolean)
             "tarxFirst" -> s.setTarxFirst(v.boolean)
             "turboSteps" -> s.setTurbo(v.boolean)
-            "speedMode" -> s.setSpeedMode(v.content)
+            "speedMode" -> {
+                s.setSpeedMode(v.content)
+                if (v.content == "accuracy" && !com.tarx.app.assistant.ScreenStream.active) a.runOnUiThread { a.requestProjection() }
+            }
             "externalTriggers" -> s.setExternal(v.boolean)
             "model" -> s.setModel(v.content)
             "liveModel" -> s.setLiveModel(v.content)

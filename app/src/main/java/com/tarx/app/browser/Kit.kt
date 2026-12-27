@@ -79,6 +79,7 @@ internal object Solid {
     const val COMPARE = "M3,4h8v16H3z M13,4h8v16h-8z"
     const val TRAIN = "M12,2c-4,0 -8,0.5 -8,4v9.5C4,17.43 5.57,19 7.5,19L6,20.5V21h2l2,-2h4l2,2h2v-0.5L16.5,19c1.93,0 3.5,-1.57 3.5,-3.5V6c0,-3.5 -3.58,-4 -8,-4zM7.5,17C6.67,17 6,16.33 6,15.5S6.67,14 7.5,14 9,14.67 9,15.5 8.33,17 7.5,17zM11,10H6V6h5zM16.5,17c-0.83,0 -1.5,-0.67 -1.5,-1.5s0.67,-1.5 1.5,-1.5 1.5,0.67 1.5,1.5 -0.67,1.5 -1.5,1.5zM18,10h-5V6h5z"
     const val DROP = "M12,3C9,7 6,11 6,14.5a6,6 0 0 0 12,0C18,11 15,7 12,3z"
+    const val SHAPES = "M12,2l-5.5,9h11L12,2zM17.5,17.5m-4.5,0a4.5,4.5 0 1,0 9,0a4.5,4.5 0 1,0 -9,0M3,13.5h8v8H3z"
 }
 
 /** The one look every card shares: a flat surface, a hairline edge, no gradients and no boxes inside boxes. */
@@ -126,6 +127,14 @@ internal class Kit(val c: Context) {
     }
 
     /** A picture that takes no space when it cannot be loaded. [gone] runs then. */
+    /** Tap: [target] grows a bit; tap again: back to its size. [small] and [big] are heights in dp. */
+    fun grow(tapped: View, target: View, small: Int, big: Int, after: () -> Unit = {}) = tapped.setOnClickListener {
+        val lp = target.layoutParams ?: return@setOnClickListener
+        lp.height = if (lp.height >= dp(big)) dp(small) else dp(big)
+        target.layoutParams = lp
+        after()
+    }
+
     fun picture(src: String, radius: Int = 10, gone: (View) -> Unit = { it.visibility = View.GONE }): ImageView {
         val view = ImageView(c).apply { scaleType = ImageView.ScaleType.CENTER_CROP; background = round(soft, radius); clipToOutline = true }
         cache.get(src)?.let { view.setImageBitmap(it); return view }

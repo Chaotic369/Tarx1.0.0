@@ -50,7 +50,8 @@ object SongPlay {
     fun query(said: String): String? {
         if (com.tarx.app.executor.ScreenItems.parse(Roman.of(said)) != null) return null   // "play the 2nd video" is on screen, not a search
         val t = Roman.of(said).lowercase().trim().trimEnd('.', '!', '?', ',', '\u0964')
-        if (!PLAY.containsMatchIn(t) || NOT_COMMAND.containsMatchIn(t) || DefaultsTalk.aboutPlay(t) || DefaultsTalk.halts(t)) return null
+        if (DefaultsTalk.newDefault(t) != null) return null   // choosing the player, not naming a song
+        if (!(PLAY.containsMatchIn(t) || DefaultsTalk.wantsSong(t)) || NOT_COMMAND.containsMatchIn(t) || DefaultsTalk.aboutPlay(t) || DefaultsTalk.halts(t)) return null
         // Only words that ask for an app or another browser leave Tarx; "on youtube" and "in browser" stay inside.
         askedPlayer = when {
             Regex("\\b(?:youtube|yt) ?music\\b").containsMatchIn(t) -> "ytmusic"
@@ -60,7 +61,7 @@ object SongPlay {
             Regex("\\b(?:youtube app|yt app|(?:in|on) (?:the )?app)\\b").containsMatchIn(t) -> "youtube"
             else -> null
         }
-        val q = t.replace(FILLER, " ").replace(Regex("[,\\s]+"), " ").trim()
+        val q = t.replace(Regex("\\b(?:lagao|laga do|sunao|suna do)\\b"), " ").replace(FILLER, " ").replace(Regex("[,\\s]+"), " ").trim()
         return q.takeIf { it.isNotEmpty() && !SKIP.containsMatchIn(it) && !com.tarx.app.executor.ScreenItems.unfinished(it) }
     }
 
@@ -100,7 +101,7 @@ object SongPlay {
         if (q.length < 3) return
         latest = q
         keepWarm()
-        if (com.tarx.app.browser.TarxPlayer.saavn(ctx)) { com.tarx.app.browser.TarxPlayer.prepare(ctx, com.tarx.app.browser.FastPlayer.saavnId(q)); return }
+        if (outside(ctx, askedPlayer) == null && com.tarx.app.browser.TarxPlayer.saavn(ctx)) { com.tarx.app.browser.TarxPlayer.prepare(ctx, com.tarx.app.browser.FastPlayer.saavnId(q)); return }
         val hit = cached(ctx, q)
         if (hit != null) { com.tarx.app.browser.TarxPlayer.prepare(ctx, hit); return }
         val search = lookup(ctx, q)
@@ -114,21 +115,39 @@ object SongPlay {
     /** The last song asked for, so a bare "play" works even when nothing is loaded. */
     fun last(ctx: Context): String? = prefs(ctx).getString("last song query", null)
 
-    /** Call with the final speech result. Songs always play in Tarx's own player, whatever app was named or saved. */
+    /** The other app songs go to, or null for Tarx's own player. An app named in the sentence beats the saved choice. */
+    fun outside(ctx: Context, named: String?): String? = (named ?: Defaults.music(ctx))?.takeIf { it != "internal" && it != "exo" }
+
+    private fun openOutside(ctx: Context, app: String, q: String, id: String?): Boolean {
+        val words = android.net.Uri.encode(q)
+        val url = when {
+            app == "spotify" -> "spotify:search:$words"
+            app == "ytmusic" -> "https://music.youtube.com/" + (if (id != null) "watch?v=$id" else "search?q=$words")
+            id != null -> "https://www.youtube.com/watch?v=$id"
+            else -> "https://www.youtube.com/results?search_query=$words"
+        }
+        return packages(app).any { pkg ->
+            runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)).setPackage(pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
+        }
+    }
+
+    /** Call with the final speech result. Plays in the app named in the sentence, else the saved choice. */
     suspend fun play(ctx: Context, q: String, named: String? = askedPlayer): Boolean {
         val t0 = android.os.SystemClock.elapsedRealtime()
         val stopped = stops
         prefs(ctx).edit().putString("last song query", q).apply()
         loading++
         var hit: String? = null
+        val other = outside(ctx, named)
         val id = try {
-            val saavn = if (com.tarx.app.browser.TarxPlayer.saavn(ctx)) com.tarx.app.browser.FastPlayer.findSaavn(ctx, q) else null
+            val saavn = if (other == null && com.tarx.app.browser.TarxPlayer.saavn(ctx)) com.tarx.app.browser.FastPlayer.findSaavn(ctx, q) else null
             hit = saavn ?: cached(ctx, q)
             hit ?: lookup(ctx, q).await()
         } finally { loading-- }
         if (stopped != stops) return true   // "stop" was said while searching
         Perf.log("song.id", android.os.SystemClock.elapsedRealtime() - t0, if (hit != null) "cached" else "searched")
-        val ok = com.tarx.app.browser.TarxPlayer.play(ctx, id, q)
+        val ok = if (other == null) com.tarx.app.browser.TarxPlayer.play(ctx, id, q)
+        else withContext(Dispatchers.Main) { com.tarx.app.browser.TarxPlayer.stop(); openOutside(ctx, other, q, id) }
         if (!ok) prefs(ctx).edit().remove(q).remove(songKey(q)).apply()   // never keep an id that did not play: search afresh next time
         Perf.log("song.sound", android.os.SystemClock.elapsedRealtime() - t0, if (ok) "playing" else "failed")
         return ok

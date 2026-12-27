@@ -77,6 +77,7 @@ function tarxPause(){if(!ready){want=null;return}settle();if(P.getPlayerState()!
 function tarxPlay(){if(!ready)return;held=null;P.unMute();P.playVideo()}
 function tarxStop(){want=null;held=null;cued=null;settle();if(ready){P.stopVideo();if(Q&&Q.ok)Q.stopVideo()}}
 setInterval(function(){if(!ready||!cued||ramp||held||P.getPlayerState()!==1)return;var d=P.getDuration();if(d>30&&d-P.getCurrentTime()<=6)tarxCross(cued,5000)},300);
+function tarxHas(id){if(!ready||err||held||want!==id)return false;var d=P.getVideoData(),s=P.getPlayerState();return !!d&&d.video_id===id&&(s===1||s===2||s===3)}
 function tarxState(id){if(dead)return 'error';if(err)return 'error'+err;if(!ready)return 'wait';var d=P.getVideoData();
 return d&&d.video_id===id&&P.getPlayerState()===1&&P.getCurrentTime()>0.05?'playing':'wait'}
 </script><script src="https://www.youtube.com/iframe_api" onerror="dead=1"></script></body></html>"""
@@ -105,7 +106,9 @@ return d&&d.video_id===id&&P.getPlayerState()===1&&P.getCurrentTime()>0.05?'play
 
     private fun cueNext() {
         val next = upcoming.firstOrNull() ?: return
-        if (embedded) ghost?.evaluateJavascript("window.tarxCue&&tarxCue('$next')", null)
+        val c = appContext
+        if (c != null && exo(c)) FastPlayer.prepare(c, next)
+        else if (embedded) ghost?.evaluateJavascript("window.tarxCue&&tarxCue('$next')", null)
     }
 
     /** YouTube's own mix for this song, read in the background. */
@@ -134,6 +137,7 @@ return d&&d.video_id===id&&P.getPlayerState()===1&&P.getCurrentTime()>0.05?'play
                 upcoming.addAll(fresh)
                 cueNext()
                 if (wantNext && upcoming.isNotEmpty()) { wantNext = false; step(true) }
+                else if (wantNext) { wantNext = false; if (!exo(appContext ?: return@post)) pageNext() }
             }
         }.start()
     }
@@ -145,16 +149,45 @@ return d&&d.video_id===id&&P.getPlayerState()===1&&P.getCurrentTime()>0.05?'play
         if (g == null && !native) return false
         val id = (if (forward) upcoming.removeFirstOrNull() else history.removeLastOrNull())
         if (id == null) {
-            // Nothing lined up yet (the native player has no other retry): fetch, then move on.
-            if (forward && native && songNow.isNotEmpty()) { wantNext = true; fill(songNow) }
+            // Nothing lined up yet: fetch the mix, then move on. No slow page reload.
+            if (forward && songNow.isNotEmpty()) { wantNext = true; fill(songNow); return true }
             return false
         }
         if (songNow.isNotEmpty()) { if (forward) history.add(songNow) else upcoming.add(0, songNow) }
         songNow = id; current = id; switchedAt = android.os.SystemClock.elapsedRealtime()
-        if (!native && embedded) g?.evaluateJavascript("tarxCross('$id',1200)||tarxLoad('$id')", null) else appContext?.let { playAsync(it, id, "Music") }
-        cueNext()
+        if (!native && embedded) { g?.evaluateJavascript("tarxCross('$id',300)||tarxLoad('$id')", null); cueNext() }
+        else appContext?.let { c ->
+            kotlinx.coroutines.CoroutineScope(Dispatchers.Main).launch {
+                // a song that will not play is passed over, at most three in a row
+                if (!play(c, id, "Music") && songNow == id && skipped++ < 3) step(true) else skipped = 0
+            }
+        }
         if (upcoming.size < 3) fill(id)
         return true
+    }
+
+    /** Last resort when no mix came back: the watch page's own next button. */
+    private fun pageNext() {
+        val g = ghost ?: return
+        val id = current ?: return
+        embedded = false
+        g.loadUrl("https://m.youtube.com/watch?v=$id")
+        main.postDelayed({ g.evaluateJavascript(NEXT, null) }, 1_500L)
+    }
+
+    private var skipped = 0
+    private var skipAt = 0L
+
+    /** The same song asked again while it is loaded resumes where it is; it never starts over. */
+    private suspend fun resumed(ctx: Context, id: String): Boolean {
+        if (!active || id != current) return false
+        val held = if (exo(ctx)) FastPlayer.holding(id) else ghost?.takeIf { embedded }?.let { w ->
+            withTimeoutOrNull(500L) {
+                suspendCancellableCoroutine<String> { c -> w.evaluateJavascript("window.tarxHas?tarxHas('$id'):false") { if (c.isActive) c.resume(it.orEmpty()) } }
+            } == "true"
+        } == true
+        if (held) control("play")
+        return held
     }
 
     /** A song that ended or cannot be played moves on by itself. Called with each status poll. */
@@ -208,7 +241,8 @@ return d&&d.video_id===id&&P.getPlayerState()===1&&P.getCurrentTime()>0.05?'play
         PlayerService.send(ctx, PlayerService.PLAYING, query)
         val ok = FastPlayer.play(ctx, id) { mine == turn }
         if (mine != turn) return true
-        if (ok) onSong(id) else PlayerService.send(ctx, PlayerService.PAUSED, null)
+        // cued only after this song has taken its buffered player, so the next one cannot push it out
+        if (ok) { onSong(id); cueNext() } else PlayerService.send(ctx, PlayerService.PAUSED, null)
         return ok
     }
 
@@ -312,6 +346,7 @@ return d&&d.video_id===id&&P.getPlayerState()===1&&P.getCurrentTime()>0.05?'play
 
     /** Plays the video [id], or the first result for [query]. True once sound is really running. */
     suspend fun play(ctx: Context, id: String?, query: String): Boolean = withContext(Dispatchers.Main) {
+        if (id != null && resumed(ctx, id)) return@withContext true
         val direct = com.tarx.app.assistant.SongPlay.direct(ctx)
         if (exo(ctx)) return@withContext playExo(ctx, id, query)
         FastPlayer.stop()
@@ -369,6 +404,11 @@ return d&&d.video_id===id&&P.getPlayerState()===1&&P.getCurrentTime()>0.05?'play
         onPage("if(window.tarxState&&window.P&&P.seekTo)P.seekTo($at,true);else{var v=document.querySelector('video');if(v)v.currentTime=$at}") {}
     }
 
+    /** The answer to "what audio quality is playing". */
+    fun qualityAnswer(): String = if (!active) "Nothing is playing in Tarx. The YouTube app and Spotify do not tell Tarx their quality."
+        else FastPlayer.playingQuality?.let { "Playing $it." }
+            ?: "The quality is not available for this song. Tarx direct leaves it to YouTube; Exo Instant can show it."
+
     /** play, pause, stop, next or previous. Null for anything else. Safe from any thread. */
     fun control(action: String): String? {
         val act = action.trim().lowercase()
@@ -380,6 +420,11 @@ return d&&d.video_id===id&&P.getPlayerState()===1&&P.getCurrentTime()>0.05?'play
             "previous", "prev" -> "Went back to the previous video."
             "stop" -> "Stopped."
             else -> return null
+        }
+        if (act == "next") {
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (now - skipAt < 700L) return said
+            skipAt = now
         }
         if (act == "pause") turn++   // a load still in progress gives up
         main.post {

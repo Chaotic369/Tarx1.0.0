@@ -28,6 +28,13 @@ class TarxApp : Application() {
     override fun onCreate() {
         super.onCreate()
         CrashGuard.start(this)
+        // Once: remove what the old self-patch / hot push left behind.
+        runCatching {
+            java.io.File(filesDir, "hot").deleteRecursively()
+            val ship = getSharedPreferences("tarx_ship", MODE_PRIVATE)
+            if (ship.getBoolean("ui_hot", false)) getExternalFilesDir("ui")?.let { java.io.File(it, "index.html").delete() }
+            ship.edit().clear().apply()
+        }
         com.tarx.app.sound.TouchGestures.applyDefaults(this)
         // Record any crash to crash.txt, then let Android handle it as before.
         val previous = Thread.getDefaultUncaughtExceptionHandler()
@@ -56,6 +63,7 @@ class TarxApp : Application() {
                     settings.prefs.collect {
                         latestPrefs = it
                         com.tarx.app.executor.AccuracyFlag.on = com.tarx.app.data.SpeedMode.of(it) == "accuracy"
+                        com.tarx.app.assistant.ScreenStream.watch = com.tarx.app.executor.AccuracyFlag.on
                         com.tarx.app.gemini.Thinking.deep = com.tarx.app.data.SpeedMode.of(it) == "accuracy"
                         android.os.Handler(mainLooper).post { com.tarx.app.browser.TarxPlayer.warm(this@TarxApp) }
                         // Keep Tarx always listening (also with the screen off) when the wake word is enabled.

@@ -20,18 +20,13 @@ class SafeRecoveryActivity : Activity() {
         }
         fun button(label: String, tap: () -> Unit) =
             column.addView(Button(this).apply { text = label; setOnClickListener { tap() } })
-        button("Reset custom UI and hot files") {
-            com.tarx.app.dev.HotSync.setHot(this, false)
+        button("Reset custom UI") {
             File(filesDir, "hot").deleteRecursively()
             getExternalFilesDir("ui")?.let { File(it, "index.html").renameTo(File(it, "index.html.bak")) }
         }
         // A bad release can crash the main screen, so the fix must be installable from here.
         button("Install latest release") {
-            Thread {
-                val said = runCatching { com.tarx.app.dev.AppUpdater.check(applicationContext, force = true) }
-                    .getOrElse { "Update failed: ${it.message}" }
-                runOnUiThread { android.widget.Toast.makeText(this, said, android.widget.Toast.LENGTH_LONG).show() }
-            }.start()
+            android.widget.Toast.makeText(this, com.tarx.app.update.ReleaseUpdate.start(this), android.widget.Toast.LENGTH_LONG).show()
         }
         button("Copy crash log") {
             val log = File(filesDir, "crash.txt").takeIf { it.exists() }?.readText() ?: "No crash log"

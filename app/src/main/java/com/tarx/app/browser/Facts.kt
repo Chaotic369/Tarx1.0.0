@@ -4,7 +4,7 @@ import kotlin.math.abs
 
 /** Numbers and years found in result text, so they can be drawn. Plain Kotlin, no Android. */
 object Facts {
-    class Figure(val value: Double, val unit: String, val shown: String, val sentence: String, val url: String)
+    class Figure(val value: Double, val unit: String, val shown: String, val sentence: String, val url: String, val about: String = "")
     class Event(val year: Int, val sentence: String, val url: String)
 
     private val SCALE = mapOf("thousand" to 1e3, "lakh" to 1e5, "lakhs" to 1e5, "million" to 1e6, "crore" to 1e7, "crores" to 1e7, "billion" to 1e9, "trillion" to 1e12)
@@ -28,6 +28,17 @@ object Facts {
             "mp" -> "MP"
             else -> w
         }
+    }
+
+    private val FILLER = setOf("the", "and", "was", "were", "are", "has", "have", "had", "its", "their", "that", "this", "with", "from", "for", "of", "in", "at", "to",
+        "by", "about", "around", "nearly", "over", "than", "more", "less", "approximately", "roughly", "almost", "been", "which", "who", "also", "now", "is", "as", "a", "an", "on")
+
+    /** The few words that say what a figure is about: the words just before it in its sentence, or just after it. */
+    private fun about(sentence: String, from: Int, to: Int): String {
+        fun words(s: String) = s.split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length > 1 && it.lowercase() !in FILLER && !it.first().isDigit() }
+        val before = words(sentence.substring(0, from)).takeLast(3)
+        val pick = before.ifEmpty { words(sentence.substring(minOf(to, sentence.length))).take(3) }
+        return pick.joinToString(" ").replaceFirstChar { it.uppercase() }
     }
 
     fun short(v: Double): String {
@@ -59,7 +70,7 @@ object Facts {
             val u = unit(money, word)
             if (u.isEmpty() && scale.isEmpty()) continue
             val v = (digits.replace(",", "").toDoubleOrNull() ?: continue) * (SCALE[scale.lowercase()] ?: 1.0)
-            all += Figure(v, u, label(v, u), s, url)
+            all += Figure(v, u, label(v, u), s, url, about(s, m.range.first, m.range.last + 1))
         }
         return all.distinctBy { it.unit to it.value }.groupBy { it.unit }
             .mapValues { it.value.take(6) }.filterValues { it.size >= atLeast }
@@ -85,6 +96,8 @@ object Facts {
             has("rain|raining|baarish|barish|umbrella|chhata") -> "rain"
             has("week|weekly|7 days|seven days|hafta|hafte|tomorrow|kal") -> "week"
             has("sunrise|sunset|uv|humidity|wind") -> "details"
+            has("photos?|pictures?|images?|gallery|tasveer|tasvir") -> "photos"
+            has("diagram|shapes?|visual|3d|structure|solid") -> "visual"
             has("timeline|history|itihaas|over the years") -> "timeline"
             has("graph|chart|stats|statistics|figures|data|numbers") -> "graph"
             has("sources|links|websites") -> "sources"

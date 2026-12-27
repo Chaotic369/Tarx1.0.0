@@ -65,7 +65,19 @@ object WebData {
 
     /** [input]: a question, a search or an address. Blank reads the page fetched last. */
     suspend fun fetch(ctx: Context, input: String): Out = withContext(Dispatchers.Main) {
-        val q = input.trim()
+        var q = input.trim()
+        // "About" on a follow-up card: the first page of this subject comes back as it was
+        ABOUT_PAGE.matchEntire(q)?.let { m ->
+            val name = m.groupValues[1]
+            val saved = firstPages.entries.lastOrNull { sameSubject(it.key, name) }
+            if (saved != null && FloatingBrowser.open(ctx, saved.key)) {
+                ++turn
+                running?.cancel()
+                FloatingBrowser.show(saved.value)
+                return@withContext Out(true, "DONE: the first page about ${saved.key} is on screen again. Say nothing.")
+            }
+            q = "who is $name"
+        }
         // words for the card on screen must not drop the search that is filling it
         CardCommands.run(q)?.let { reply ->
             spokenText = reply.take(280)
@@ -85,6 +97,28 @@ object WebData {
         }
     }
 
+    private val ABOUT_PAGE = Regex("(?i)about page (.+)")
+    /** The last few "about" and research pages, as first shown. Main thread. */
+    private val firstPages = LinkedHashMap<String, JSONObject>()
+
+    private fun sameSubject(a: String, b: String): Boolean {
+        fun words(s: String) = s.lowercase().split(Regex("[^\\p{L}\\p{M}\\p{N}]+")).filter { it.length > 1 && it !in setOf("who", "is", "of", "the", "about") }.toSet()
+        val x = words(a); val y = words(b)
+        return x.isNotEmpty() && y.isNotEmpty() && (x.containsAll(y) || y.containsAll(x))
+    }
+
+    private fun remember(heading: String, data: JSONObject) {
+        val card = data.optJSONObject("card")
+        val subject = when {
+            card?.optString("kind") == "about" -> card.optString("title")
+            data.optBoolean("research") && !Regex("(?i)\\b(news|video|photos?)\\b").containsMatchIn(heading) -> heading
+            else -> return
+        }
+        firstPages.remove(subject)
+        firstPages[subject] = data
+        while (firstPages.size > 8) firstPages.remove(firstPages.keys.first())
+    }
+
     private suspend fun load(ctx: Context, q: String, mine: Int): Out = lock.withLock {
         withContext(Dispatchers.Main) {
             val heading = q.ifEmpty { "Current page" }
@@ -102,7 +136,7 @@ object WebData {
             fun address() = pane?.url ?: FloatingBrowser.url
             if (q.isEmpty() && address().isEmpty()) return@withContext Out(false, "FAILED: no page has been fetched yet. Pass a query or an address.")
             s?.peek(heading)
-            fun present(card: JSONObject) { if (mine != turn) return; if (float) FloatingBrowser.show(card) else s?.showData(heading, card) }
+            fun present(card: JSONObject) { if (mine != turn) return; remember(heading, card); if (float) FloatingBrowser.show(card) else s?.showData(heading, card) }
             val here = if (Places.wants(q) || (Places.last != null && q.length < 40)) Weather.here(ctx)?.let { it.latitude to it.longitude } else null
             val places = withContext(Dispatchers.IO) { runCatching { Places.follow(q, here) ?: if (Places.wants(q)) Places.search(q, here) else null }.getOrNull() }
             if (places != null) {

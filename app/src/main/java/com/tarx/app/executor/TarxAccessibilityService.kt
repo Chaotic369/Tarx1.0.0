@@ -218,6 +218,25 @@ class TarxAccessibilityService : AccessibilityService() {
         }
     }
 
+    private var watchJob: kotlinx.coroutines.Job? = null
+
+    /** Accuracy mode: keep the hot cache reading the screen even when Android reports no change. */
+    private fun startWatch() {
+        if (watchJob?.isActive == true) return
+        watchJob = hotScope.launch {
+            while (isActive) {
+                if (AccuracyFlag.on) scheduleHotRefresh(learn = false)
+                // Without the live stream each look is a real screenshot, so leave room for the ones tools ask for.
+                delay(when {
+                    !AccuracyFlag.on -> 1_000L
+                    com.tarx.app.assistant.ScreenStream.active -> 500L
+                    android.os.Build.VERSION.SDK_INT >= 34 -> 700L
+                    else -> 1_800L
+                })
+            }
+        }
+    }
+
     private val eyeAgain = AtomicBoolean(false)
 
     /** One screenshot pass at a time; a change that arrives during a pass gets another pass right after it. */
@@ -316,6 +335,7 @@ class TarxAccessibilityService : AccessibilityService() {
         TarxApp.get(this).overlay.attach(this)
         runCatching { CoachMode.attach(this) }
         startHotWorker()
+        startWatch()
         hotScope.launch { com.tarx.app.assistant.ScreenMapper.load(this@TarxAccessibilityService) }
         com.tarx.app.StandbyService.start(this)   // also after a reboot or a restart without the app being opened
         scheduleHotRefresh(250L)
@@ -324,6 +344,7 @@ class TarxAccessibilityService : AccessibilityService() {
     override fun onUnbind(intent: Intent?): Boolean {
         com.tarx.app.data.ExitLog.add("accessibility service unbound")
         hotJob?.cancel()
+        watchJob?.cancel()
         HotFrame.clear()
         ScreenMemory.shared.clear()
         ScreenIndex.invalidate()

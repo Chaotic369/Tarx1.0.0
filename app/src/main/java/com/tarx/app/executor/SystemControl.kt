@@ -192,7 +192,9 @@ object SystemControl {
                 val nowMuted = if (Build.VERSION.SDK_INT >= 23) am.isStreamMute(AudioManager.STREAM_MUSIC) else !off
                 "Media is now ${if (nowMuted) "muted" else "unmuted"} (volume ${am.getStreamVolume(AudioManager.STREAM_MUSIC)}/${am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)}). The player itself keeps playing silently; use media pause to stop it."
             }
+            "app_update" -> com.tarx.app.update.ReleaseUpdate.start(ctx)
             "media" -> {
+                if (v.lowercase() == "quality") return com.tarx.app.browser.TarxPlayer.qualityAnswer()
                 if (v.lowercase() in setOf("pause", "stop")) com.tarx.app.assistant.SongPlay.halt()
                 if (com.tarx.app.browser.TarxPlayer.active && v.lowercase() !in setOf("play", "resume")) com.tarx.app.browser.TarxPlayer.control(v)?.let { return it }
                 val am = ctx.getSystemService(AudioManager::class.java)
@@ -349,6 +351,7 @@ object SystemControl {
                 if (g == cur) (if (f > g) "Text is already at its largest." else "Text is already at its smallest.") else "Text size ${"%.2f".format(g)}"
             }
             "say" -> v
+            "app_voice" -> com.tarx.app.assistant.AppVoice.handle(ctx, v)?.say ?: throw StepFailure("Command no longer matches: $v")
             "dismiss_timer" -> { if (!BlackoutOverlay.cancel() && !start(ctx, Intent(AlarmClock.ACTION_DISMISS_TIMER))) throw StepFailure("No clock app could stop the timer"); "Timer stopped" }
             "dismiss_alarm" -> {
                 if (!start(ctx, Intent(AlarmClock.ACTION_DISMISS_ALARM).putExtra(AlarmClock.EXTRA_ALARM_SEARCH_MODE, AlarmClock.ALARM_SEARCH_MODE_NEXT))) throw StepFailure("No clock app could dismiss the alarm")

@@ -40,9 +40,6 @@ import android.view.ViewGroup
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
 import com.tarx.app.R
-import com.tarx.app.dev.AppUpdater
-import com.tarx.app.dev.DevLoop
-import com.tarx.app.dev.HotSync
 import com.tarx.app.ui.MainActivity
 
 /** The browser half of the screen. Each site keeps its own live WebView, so switching does not reload. */
@@ -195,8 +192,6 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
 
     private fun toolsMenu() {
         val page = url
-        val hot = HotSync.hotOn(a)
-        val auto = HotSync.updateOn(a)
         val items = mutableListOf<Item?>(
             Item(R.drawable.ic_br_copy, "Copy link") { copy(page, "Link copied") },
             Item(R.drawable.ic_br_open, "Open outside") { openOutside(page) },
@@ -215,46 +210,8 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
             Item(R.drawable.ic_br_trash, "Clear history") {
                 confirm("Clear browsing history?") { BrowserData.clearHistory(a) }
             },
-            null,
-            Item(R.drawable.ic_br_chatgpt, "Hot push", hot) {
-                if (hot) { HotSync.setHot(a, false); (a as? MainActivity)?.reloadHot(true, true) }
-                else confirm("Anyone who can push to your repository's main branch can then change what Tarx runs. Turn on?") {
-                    HotSync.setHot(a, true)
-                }
-            },
-            Item(R.drawable.ic_br_download, "Auto update", auto) {
-                if (auto) HotSync.setUpdate(a, false)
-                else confirm("Install new releases from your repository automatically?") { HotSync.setUpdate(a, true) }
-            },
-            Item(R.drawable.ic_br_reload, "Check for update") { updateNow() },
         )
-        if (current in listOf("Gemini", "Claude", "ChatGPT")) {
-            val dev = DevLoop.cfg(a)
-            val mine = "browser:$current"
-            val using = dev.getString("ai_pkg", null) == mine
-            items += Item(R.drawable.ic_br_code, "Dev mode: use $current", using) {
-                val edit = dev.edit()
-                if (!using) edit.putString("ai_pkg", mine) else edit.remove("ai_pkg")
-                edit.apply()
-            }
-        }
         popupMenu(items)
-    }
-
-    private fun updateNow() {
-        Toast.makeText(a, "Checking for a new release", Toast.LENGTH_SHORT).show()
-        Thread {
-            val said = runCatching { AppUpdater.check(a, force = true) }.getOrElse { "Update failed: ${it.message}" }
-            a.runOnUiThread { Toast.makeText(a, said, Toast.LENGTH_LONG).show() }
-        }.start()
-    }
-
-    /** New page-reader files: rebuild the pages so they load them, keeping their addresses. */
-    fun rescript() {
-        val open = view.visibility == View.VISIBLE
-        webs.entries.forEach { (k, w) -> w.url?.let { saved[k] = it } }
-        drop("")
-        if (open) show()
     }
 
     private fun renameDialog() {
