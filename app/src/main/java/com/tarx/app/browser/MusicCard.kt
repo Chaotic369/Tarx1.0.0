@@ -105,7 +105,7 @@ internal object MusicCard {
                     val found = runCatching { Lyrics.find(t.title, t.artist, t.length / 1000L, video) }
                     main.post {
                         if (mine != request) return@post
-                        val text = found.getOrNull()
+                        val text = found.getOrNull()?.let { LyricsClean.strip(it) }
                         words.text = text ?: if (found.isFailure) "Could not reach the lyrics services." else "No lyrics found."
                         // nothing in the lyrics services: the web search opens by itself
                         if (text == null && found.isSuccess) {

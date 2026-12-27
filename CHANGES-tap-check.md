@@ -6,3 +6,4 @@
 - Taps wait up to 600 ms for Tarx overlays to become non-touchable, and last at least 60 ms.
 - A bare "play" waits for the rest of the sentence; "play <song>" is no longer saved or fired as a learned shortcut.
 - A "done" reply with no tool run gets one honesty note.
+- Lyrics: English meaning lines are removed from Hindi / Urdu / Punjabi songs.
