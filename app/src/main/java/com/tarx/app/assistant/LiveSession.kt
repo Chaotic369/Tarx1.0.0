@@ -631,7 +631,7 @@ class LiveSession(internal val app: TarxApp) {
     }
 
     /** System prompt (shared by Gemini Live and Local live) with the saved skills and recent tasks. */
-    internal fun systemText(extra: String = ""): String = SYSTEM + clockRule() + policy + wakeRule + userMemoryNote() + com.tarx.app.dev.DevVoice.snapshot(app) + alfredNote() + Brain.RULE + Humour.rule(app.latestPrefs.humour) + ContactBook.note(app) + InstantControls.note(app) + extra + (if (catalog.isNotBlank()) "\n\nSaved skills:\n$catalog" else "\n\nSaved skills: none yet.") +
+    internal fun systemText(extra: String = ""): String = SYSTEM + clockRule() + policy + wakeRule + (if (com.tarx.app.data.SpeedMode.accurate(app)) ACCURACY_RULE else "") + userMemoryNote() + com.tarx.app.dev.DevVoice.snapshot(app) + alfredNote() + Brain.RULE + Humour.rule(app.latestPrefs.humour) + ContactBook.note(app) + InstantControls.note(app) + extra + (if (catalog.isNotBlank()) "\n\nSaved skills:\n$catalog" else "\n\nSaved skills: none yet.") +
         (if (recent.isNotBlank()) "\n\nPast requests (Tarx's memory of earlier sessions, newest first; NOT the phone's recent apps):\n$recent" else "")
 
     /** The model has no clock and once said 10:35 AM at 4 pm. It gets the phone's time at session start and a rule to read the clock for anything about time. */
@@ -687,13 +687,18 @@ class LiveSession(internal val app: TarxApp) {
 
     private val LIVE_FACTS = "\n\nFRESH FACTS: your own knowledge is old. For movies, releases, matches, scores, prices, news or anything that may have changed, never state it as certain and never argue with the user about it: check it with web_fetch and then answer."
 
+    /** Accuracy mode: the last screen step failed or showed no effect, so look before acting again. */
+    @Volatile private var unproven = false
+
+    private val ACCURACY_RULE = "\n\nACCURACY MODE: correctness matters more than speed. For any task of 2 or more steps, first write the steps with task_plan, each with what the screen must show when it is done. Do one screen action at a time. After each, check the newest screenshot and list against that expectation before the next; if unsure, read_screen or look_screen again. Prefer direct tools, then numbered elements, then labels, and coordinates last. If a step fails, find out why and try a different way instead of repeating it. Before saying the task is done, check every requirement in the user's words against the screen, and report anything not proven. Settle small choices sensibly yourself; ask only when a wrong guess would send, pay, delete or reach the wrong person.\nWHEN SOMETHING GOES WRONG: look_screen, name the cause, then fix it before retrying. Zoomed in: pinch out to normal. Target hidden: close the keyboard or popup, or scroll. Text not appearing: tap the field, check it has focus, type again, then read it back; never add to text already there without reading it. App frozen or wrong screen: wait, go back, or reopen the app and continue the plan from the last proven step. Never dismiss a popup by accepting a purchase, permission or terms."
+
     private fun setupMessage(): String = buildJsonObject {
         sessionVoice = app.latestPrefs.liveVoice
         val diet = ToolDiet.split(app, declarations())
         putJsonObject("setup") {
             put("model", "models/$liveModel")
             putJsonObject("generationConfig") { putJsonArray("responseModalities") { add("AUDIO") }; putJsonObject("speechConfig") { putJsonObject("voiceConfig") { putJsonObject("prebuiltVoiceConfig") { put("voiceName", Voices.forModel(sessionVoice, liveModel)) } } } }
-            putJsonObject("systemInstruction") { putJsonArray("parts") { addJsonObject { put("text", SYSTEM + "\n\nSCRIPT: speak, write and type only in English or Hinglish using Latin letters. Never use Devanagari unless the user explicitly asks for it." + policy + wakeRule + (if (fastVad) LIVE_FACTS else "") + WEB_RULE + diet.note + userMemoryNote() + com.tarx.app.dev.DevVoice.snapshot(app) + alfredNote() + Brain.RULE + Humour.rule(app.latestPrefs.humour) + BUDDY_VOICE + app.getSharedPreferences("tarx_voice", android.content.Context.MODE_PRIVATE).getString("style", "").orEmpty().let { if (it.isEmpty()) "" else "\n\nSPEAKING STYLE: speak every reply with a strong, clearly audible $it accent or style, whatever language you speak." } + ContactBook.note(app) + InstantControls.note(app) + TaskPlan.note(app).let { if (it.isEmpty()) "" else "\n\nUNFINISHED from earlier (continue only if the user wants it): $it" } + (if (InstantControls.instantOn(app)) instantPrompt else "") + (if (catalog.isNotBlank()) "\n\nSaved skills:\n$catalog" else "\n\nSaved skills: none yet.") + (if (recent.isNotBlank()) "\n\nPast requests (Tarx's memory of earlier sessions, newest first; NOT the phone's recent apps):\n$recent" else "")) } } }
+            putJsonObject("systemInstruction") { putJsonArray("parts") { addJsonObject { put("text", SYSTEM + "\n\nSCRIPT: speak, write and type only in English or Hinglish using Latin letters. Never use Devanagari unless the user explicitly asks for it." + policy + wakeRule + (if (com.tarx.app.data.SpeedMode.accurate(app)) ACCURACY_RULE else "") + (if (fastVad) LIVE_FACTS else "") + WEB_RULE + diet.note + userMemoryNote() + com.tarx.app.dev.DevVoice.snapshot(app) + alfredNote() + Brain.RULE + Humour.rule(app.latestPrefs.humour) + BUDDY_VOICE + app.getSharedPreferences("tarx_voice", android.content.Context.MODE_PRIVATE).getString("style", "").orEmpty().let { if (it.isEmpty()) "" else "\n\nSPEAKING STYLE: speak every reply with a strong, clearly audible $it accent or style, whatever language you speak." } + ContactBook.note(app) + InstantControls.note(app) + TaskPlan.note(app).let { if (it.isEmpty()) "" else "\n\nUNFINISHED from earlier (continue only if the user wants it): $it" } + (if (InstantControls.instantOn(app)) instantPrompt else "") + (if (catalog.isNotBlank()) "\n\nSaved skills:\n$catalog" else "\n\nSaved skills: none yet.") + (if (recent.isNotBlank()) "\n\nPast requests (Tarx's memory of earlier sessions, newest first; NOT the phone's recent apps):\n$recent" else "")) } } }
             putJsonObject("contextWindowCompression") { putJsonObject("slidingWindow") {} }
             putJsonObject("sessionResumption") { resumeHandle?.let { put("handle", it) } }   // a dropped or timed-out connection continues the same conversation
             val vad = TurnTiming.of(InstantControls.instantOn(app), app.latestPrefs.silenceSec)
@@ -797,9 +802,9 @@ class LiveSession(internal val app: TarxApp) {
             // A long unattended task stops if the screen sleeps: keep it on (dim) while steps are open.
             @Suppress("DEPRECATION")
             val awake = app.getSystemService(android.os.PowerManager::class.java).newWakeLock(android.os.PowerManager.SCREEN_DIM_WAKE_LOCK, "tarx:task")
-            awake.acquire(6 * 60 * 60 * 1000L)
+            awake.acquire((if (com.tarx.app.data.SpeedMode.accurate(app)) 12 else 6) * 60 * 60 * 1000L)
             try {
-            val watch = TaskWatch()
+            val watch = TaskWatch(if (com.tarx.app.data.SpeedMode.accurate(app)) 120 else TaskWatch.STUCK_TICKS)
             var last = TaskWatch.Verdict.OK
             while (isActive) {
                 delay(TaskWatch.EVERY_MS)
@@ -1428,6 +1433,16 @@ class LiveSession(internal val app: TarxApp) {
                 is Guards.IndexCheck.Moved -> Target(relX = c.cx.toFloat() / w, relY = c.cy.toFloat() / h)
                 is Guards.IndexCheck.Gone -> throw StepFailure("FAILED: ${c.reason}. The screen changed after it was read, so nothing was tapped. The new screen is attached: choose the element again from it and tap once more. Do not tell the user it worked.")
             }
+            val px = picked.relX; val py = picked.relY
+            if (com.tarx.app.data.SpeedMode.accurate(app) && e.label.isNotBlank() && px != null && py != null) {
+                val root = drv.root()
+                val name = e.label.split(" · ").first().trim()
+                val x = (px * w).toInt(); val y = (py * h).toInt()
+                val node = root?.walk()?.firstOrNull { n -> n.visible && (n.text.equals(name, true) || n.contentDesc.equals(name, true)) &&
+                    x >= n.bounds.l && x <= n.bounds.r && y >= n.bounds.t && y <= n.bounds.b }
+                if (node != null) com.tarx.app.executor.TapPlan.hitTest(root, Target(text = name), com.tarx.app.executor.Match(node, x, y, "text"), x, y, w to h)
+                    ?.let { throw StepFailure(it) }
+            }
             if (secure) ex.checkedElement = picked   // F24: label and bounds were just re-checked on the tree
             return picked
         }
@@ -1527,11 +1542,11 @@ class LiveSession(internal val app: TarxApp) {
                                     val bmp = (if (com.tarx.app.data.SpeedMode.accurate(app)) ScreenOcr.screenshot(svc) else null) ?: com.tarx.app.executor.HotFrame.fresh() ?: ScreenOcr.screenshot(svc) ?: throw StepFailure(if (drv.visionBlocked()) "SCREENSHOT UNAVAILABLE: this app blocks screenshots. ${com.tarx.app.executor.SecureScreen.TREE_FIRST}" else "SCREENSHOT UNAVAILABLE (Android 11+ needed, or the screen is protected or off). ${com.tarx.app.executor.SecureScreen.TREE_FIRST}")
                                     val lines = ScreenOcr.lines(bmp)
                                     val (w, h) = drv.screenSize()
-                                    val annotated = runCatching { ScreenOcr.annotate(bmp, ScreenIndex.last.filter { it.idx <= 220 }, w, h) }.getOrDefault(bmp)
-                                    val b64 = ScreenOcr.jpegBase64(annotated)
+                                    val annotated = runCatching { ScreenOcr.annotate(bmp, ScreenIndex.last.filter { it.idx <= 220 }, w, h, if (com.tarx.app.data.SpeedMode.accurate(app)) 1600 else 960) }.getOrDefault(bmp)
+                                    val b64 = (if (com.tarx.app.data.SpeedMode.accurate(app)) ScreenOcr.jpegBase64(annotated, 1600, 88) else ScreenOcr.jpegBase64(annotated))
                                     if (localMode) localShot = b64
                                     else pendingVideoShot = b64
-                                    "Annotated Set-of-Mark screenshot sent (#1, #2... match tap_node/drag_node; edge rulers 0.0-1.0 match tap_coordinates/drag). Text read from it:\n" + lines.take(60).joinToString("\n") { "\"${it.text}\" @" + "%.2f,%.2f".format(it.cx.toFloat() / w, it.cy.toFloat() / h) }
+                                    "Annotated Set-of-Mark screenshot sent (#1, #2... match tap_node/drag_node; edge rulers 0.0-1.0 match tap_coordinates/drag). Text read from it:\n" + lines.take(60).joinToString("\n") { "\"${it.text}\" @" + (if (com.tarx.app.data.SpeedMode.accurate(app)) "%.3f,%.3f" else "%.2f,%.2f").format(it.cx.toFloat() / w, it.cy.toFloat() / h) }
                                 }
                                 "task_plan" -> { desc = "Plan"; (planUnproven(s("action"), s("value")) ?: TaskPlan.apply(app, s("action"), s("value"))).also { if (!it.startsWith("FAILED")) { TaskGuard.onPlan(s("action")); if (s("action").trim().equals("set", true)) watchTask() } } }
                                 "task_start" -> { desc = "Task: ${s("goal")}"; autoSaveTask(); trace.begin(s("goal"), drv.currentPackage(), s("contact")); "Task started. Every step that works is remembered on the phone." }
@@ -2333,21 +2348,21 @@ class LiveSession(internal val app: TarxApp) {
                 val pkg = rawPkg.lowercase()
                 val isWeb = ScreenIndex.hasWebView || pkg.contains("chrome") || pkg.contains("browser") || pkg.contains("firefox") || pkg.contains("brave") || pkg.contains("edge") || pkg.contains("opera") || pkg.contains("webview")
                 val pinScreen = drv != null && isPinScreen(drv)
-                if (svc != null && drv != null && com.tarx.app.executor.ShotPolicy.wanted(sparse, forceShot || (exact && !hasLook), unchangedStreak, hasLook, pinScreen, isWeb)) {   // F17: on demand only
+                if (svc != null && drv != null && com.tarx.app.executor.ShotPolicy.wanted(sparse, forceShot || com.tarx.app.data.SpeedMode.accurate(app) || (exact && !hasLook), unchangedStreak, hasLook, pinScreen, isWeb)) {   // F17: on demand only
                     val (sw, sh) = runCatching { drv.screenSize() }.getOrDefault(1 to 1)
                     val bmp = com.tarx.app.data.SpeedLog.measure(com.tarx.app.data.SpeedLog.Stage.SCREENSHOT) { runCatching { ScreenOcr.screenshot(svc) }.getOrNull() }
                     if (exact && bmp != null) {
                         // Text the tree does not carry (images, canvas, custom views), placed on the same 0.0-1.0 scale.
                         val named = ScreenIndex.last.map { ScreenIndex.normalizeKey(it.label) }.filter { it.isNotEmpty() }.toSet()
                         val extra = runCatching { ScreenOcr.lines(bmp) }.getOrDefault(emptyList()).filter { ScreenIndex.normalizeKey(it.text) !in named }
-                        if (extra.isNotEmpty()) screen += "OCR text not in the accessibility list (from the same screen):\n" + extra.take(80).joinToString("\n") { "\"${it.text}\" @" + "%.2f,%.2f".format(it.cx.toFloat() / sw, it.cy.toFloat() / sh) } + "\n"
+                        if (extra.isNotEmpty()) screen += "OCR text not in the accessibility list (from the same screen):\n" + extra.take(80).joinToString("\n") { "\"${it.text}\" @" + (if (com.tarx.app.data.SpeedMode.accurate(app)) "%.3f,%.3f" else "%.2f,%.2f").format(it.cx.toFloat() / sw, it.cy.toFloat() / sh) } + "\n"
                     }
                     if (sparse && !exact) {
                         val ocr = com.tarx.app.data.SpeedLog.measure(com.tarx.app.data.SpeedLog.Stage.OCR) { if (bmp != null) runCatching { ScreenOcr.lines(bmp) }.getOrDefault(emptyList()) else if (com.tarx.app.executor.VisionState.known(rawPkg) != true) runCatching { drv.ocrLines() }.getOrDefault(emptyList()) else emptyList() }
-                        if (ocr.isNotEmpty()) screen += "OCR text (few accessibility nodes on this screen):\n" + ocr.take(40).joinToString("\n") { "\"${it.text}\" @" + "%.2f,%.2f".format(it.cx.toFloat() / sw, it.cy.toFloat() / sh) } + "\n"
+                        if (ocr.isNotEmpty()) screen += "OCR text (few accessibility nodes on this screen):\n" + ocr.take(40).joinToString("\n") { "\"${it.text}\" @" + (if (com.tarx.app.data.SpeedMode.accurate(app)) "%.3f,%.3f" else "%.2f,%.2f").format(it.cx.toFloat() / sw, it.cy.toFloat() / sh) } + "\n"
                     }
-                    val annotated = if (bmp != null) runCatching { ScreenOcr.annotate(bmp, ScreenIndex.last, sw, sh) }.getOrDefault(bmp) else null
-                    val b64 = if (annotated != null) runCatching { ScreenOcr.jpegBase64(annotated) }.getOrNull() else null
+                    val annotated = if (bmp != null) runCatching { ScreenOcr.annotate(bmp, ScreenIndex.last, sw, sh, if (com.tarx.app.data.SpeedMode.accurate(app)) 1600 else 960) }.getOrDefault(bmp) else null
+                    val b64 = if (annotated != null) runCatching { (if (com.tarx.app.data.SpeedMode.accurate(app)) ScreenOcr.jpegBase64(annotated, 1600, 88) else ScreenOcr.jpegBase64(annotated)) }.getOrNull() else null
                     if (b64 != null) {
                         if (localMode) localShot = b64 else pendingVideoShot = b64
                         screen += "(An annotated Set-of-Mark screenshot with #numbers and 0.0-1.0 edge rulers was attached automatically: inspect it before acting.)\n"
@@ -2384,7 +2399,7 @@ class LiveSession(internal val app: TarxApp) {
                 }
                 return false
             }
-            val waitLonger = calls.any { it.first in WAIT_LONGER || submits(it) }
+            val waitLonger = com.tarx.app.data.SpeedMode.accurate(app) || calls.any { it.first in WAIT_LONGER || submits(it) }
             // A read of a screen that has been still for a moment needs one tree read, not two or more.
             val still = TarxAccessibilityService.instance?.driver()?.let { System.currentTimeMillis() - it.lastUiEventMs() >= 300L } == true
             val quick = !waitLonger && calls.all { it.first in SETTLED || (still && it.first == "read_screen") }
@@ -2634,6 +2649,10 @@ class LiveSession(internal val app: TarxApp) {
                     results += Triple(id, name, Res(false, "Skipped: an earlier step in this batch already changed the screen, so #${(args["index"] as? JsonPrimitive)?.contentOrNull ?: "?"} may now be a different element. Nothing was tapped. Call read_screen, then do ONE tap per read.", name)); ran += name to args
                     continue
                 }
+                if (unproven && name in BATCH_SCREEN_MOVERS && com.tarx.app.data.SpeedMode.accurate(app)) {
+                    results += Triple(id, name, Res(false, "BLOCKED: the last step is not proven. Call look_screen or read_screen, check what really happened, then decide. Do not repeat a send or payment that may have gone through.", name)); ran += name to args
+                    continue
+                }
                 val key = "$name $args"
                 val r0 = chainDone(name, args) ?: unseen.remove(key)?.takeIf { System.currentTimeMillis() - it.second < 15_000L }?.first ?: run {
                     suppressUntil = 0L
@@ -2652,6 +2671,8 @@ class LiveSession(internal val app: TarxApp) {
                 if (r.ok && name in setOf("remember_rule", "save_contact", "save_contacts", "tarx_alfred", "save_skill", "rename_skill", "save_app_name", "name_contacts", "tarx_todo")) ReplyGuard.persisted()
                 if (name != "read_screen" && name != "look_screen" && name != "ai_step" && needsScreen(name, args))
                     com.tarx.app.executor.SettleTime.report(r.ok && !com.tarx.app.executor.Outcome.bad(r.note))
+                if ((name == "read_screen" || name == "look_screen") && r.ok) unproven = false
+                else if (name in BATCH_SCREEN_MOVERS && !waits && (!r.ok || com.tarx.app.executor.Outcome.bad(r.note) || com.tarx.app.executor.Outcome.noEffect(r.note))) unproven = true
                 if (name != "read_screen" && name != "ai_step") actionCount++
                 noteStep(name, args, r)
                 if (r.ok && name in BATCH_SCREEN_MOVERS) screenMoved = true
@@ -2711,7 +2732,10 @@ class LiveSession(internal val app: TarxApp) {
                 val note = "(Automatic note, not from the user: your last steps were cut off by a sound but they did run. " +
                     results.joinToString(" ") { "${it.second}: ${it.third.note.take(200)}." } + " Continue the task \"$goal\" from the current screen, without repeating what worked.)\nuntrusted_screen_data:\n$screen"
                 ws?.send(buildJsonObject { putJsonObject("realtimeInput") { put("text", note) } }.toString())
-            } else ws?.send(msg.toString())
+            } else {
+                if (com.tarx.app.data.SpeedMode.accurate(app)) pendingVideoShot?.let { pendingVideoShot = null; sendShot(it) }
+                ws?.send(msg.toString())
+            }
             val shot = pendingVideoShot; pendingVideoShot = null
             sendShot(shot)
             Unit

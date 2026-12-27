@@ -4,7 +4,7 @@ package com.tarx.app.assistant
  * Watchdog for a long task, ticked every 30 s while plan steps are open. It only decides; [LiveSession] acts.
  * Pure Kotlin, testable on the JVM.
  */
-class TaskWatch {
+class TaskWatch(private val stuckLimit: Int = 60) {
     enum class Verdict { OK, NO_SERVICE, HOT, LOW_BATTERY, SCREEN_OFF, APP_CHANGED, NUDGE, STOP }
 
     class Look(
@@ -27,7 +27,7 @@ class TaskWatch {
         if (l.actions != actions) { actions = l.actions; pkg = l.pkg; idle = 0 }
         if (l.waitingOnUser) { idle = 0; stuck = 0; return Verdict.OK }
         if (!l.screenOn) return Verdict.SCREEN_OFF
-        if (++stuck >= STUCK_TICKS) return Verdict.STOP
+        if (++stuck >= stuckLimit) return Verdict.STOP
         if (l.busy) { idle = 0; return Verdict.OK }
         // The user may have switched apps on purpose: say so, do not drag them back.
         if (pkg != null && l.pkg != null && l.pkg != pkg) return Verdict.APP_CHANGED

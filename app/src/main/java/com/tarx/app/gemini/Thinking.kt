@@ -22,6 +22,9 @@ object Thinking {
     private fun level(l: String): JsonObject = buildJsonObject { putJsonObject("thinkingConfig") { put("thinkingLevel", l) } }
     private fun budget(tokens: Int): JsonObject = buildJsonObject { putJsonObject("thinkingConfig") { put("thinkingBudget", tokens) } }
 
+    /** Accuracy mode: reason as hard as the model allows. */
+    @Volatile var deep = false
+
     /** generationConfig objects to try for [model], most aggressive first; the last one is null. */
     fun options(model: String): List<JsonObject?> {
         val m = model.lowercase().removePrefix("models/")
@@ -30,10 +33,10 @@ object Thinking {
         val major = f.groupValues[1].toInt(); val minor = f.groupValues[2].toIntOrNull() ?: 0
         val pro = "pro" in m; val lite = "lite" in m
         return when {
-            major == 2 && minor == 5 -> listOf(budget(if (pro) 128 else 0), null)
+            major == 2 && minor == 5 -> listOf(budget(if (deep) -1 else if (pro) 128 else 0), null)
             major >= 3 -> {
                 val noMinimal = pro || major >= 4 || (major == 3 && minor >= 7 && !lite)
-                if (noMinimal) listOf(level("low"), null) else listOf(level("minimal"), level("low"), null)
+                if (deep) listOf(level("high"), level("low"), null) else if (noMinimal) listOf(level("low"), null) else listOf(level("minimal"), level("low"), null)
             }
             else -> listOf(null)
         }
@@ -42,8 +45,8 @@ object Thinking {
     /** No extra effort on hard steps: every step uses the fastest setting from [options]. */
     fun boosted(model: String): JsonObject? = null
 
-    fun startIndex(model: String): Int = demoted[model] ?: 0
-    fun demote(model: String, to: Int) { demoted[model] = to }
+    fun startIndex(model: String): Int = demoted["$model$deep"] ?: 0
+    fun demote(model: String, to: Int) { demoted["$model$deep"] = to }
 
     /** A 400 that is about the thinking setting (not about the request itself). */
     fun isThinkingError(message: String?): Boolean = message?.contains("think", ignoreCase = true) == true

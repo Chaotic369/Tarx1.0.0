@@ -8,7 +8,7 @@ object TaskPlan {
     private fun file(c: Context) = java.io.File(c.filesDir, "task_plan.txt")
 
     @Synchronized private fun read(c: Context): List<String> = runCatching {
-        file(c).takeIf { System.currentTimeMillis() - it.lastModified() < FRESH_MS }?.readLines()?.filter { it.length > 1 }
+        file(c).takeIf { System.currentTimeMillis() - it.lastModified() < (if (com.tarx.app.data.SpeedMode.accurate(c)) 6 * FRESH_MS else FRESH_MS) }?.readLines()?.filter { it.length > 1 }
     }.getOrNull().orEmpty()
 
     @Synchronized fun clear(c: Context) { runCatching { file(c).delete() } }

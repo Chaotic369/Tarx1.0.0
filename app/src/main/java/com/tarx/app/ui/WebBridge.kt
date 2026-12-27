@@ -614,6 +614,10 @@ class WebBridge(private val a: MainActivity) {
         "liveStart" -> { app.live.start(); JsonNull }
         "liveStop" -> { app.live.stop(); JsonNull }
         "liveStartLocal" -> { if (app.live.active.value) app.live.stop() else app.live.start("Settings", mic = true, forceLocal = true); JsonNull }
+        "taught" -> {
+            val g = com.tarx.app.executor.GestureTeach
+            JsonPrimitive(if (q.str("op") == "set") runCatching { g.importAll(app, q.str("data")); "" }.getOrElse { it.message ?: "Could not read that text" } else g.exportAll(app))
+        }
         "touch" -> {
             val op = q.str("op")
             if (op == "set") com.tarx.app.sound.TouchGestures.save(app, q.str("data"))

@@ -1394,7 +1394,7 @@ function touchCard(){
     +TG_PRE.filter(n=>!TG.some(g=>g.name===n)).concat('Custom').map(n=>'<button class="chip" data-a="tgRec" data-n="'+(n==='Custom'?'':n)+'">+ '+n+'</button>').join('')+'</div>'
     +TG.map(g=>'<input class="f" data-tg="'+esc(g.name)+'" value="'+esc(g.name)+'" aria-label="Gesture name"><div class="mut">'+esc(tgStats(g))+'</div><div class="chips">'
       +[['tgTest','Test'],['tgRec','Re-record'],['tgDel','Delete']].map(b=>'<button class="chip" data-a="'+b[0]+'" data-n="'+esc(g.name)+'">'+b[1]+'</button>').join('')+'</div>').join('')
-    +'<div class="chips"><button class="chip p" data-a="tgAll">Teach all</button><button class="chip" data-a="tgExport">Export</button><button class="chip" data-a="tgData">Touch data</button></div>'+(S.tgData?'<textarea class="f" rows="6" readonly>'+esc(JSON.stringify(TG))+'</textarea>':'');
+    +'<div class="chips"><button class="chip p" data-a="tgAll">Teach all</button><button class="chip" data-a="tgExport">Export</button><button class="chip" data-a="tgData">Touch data</button></div><div class="mut">Taught gestures: exact points. Edit the text to change, rename or delete one, then Save.</div><div class="chips"><button class="chip" data-a="gtShow">View / edit</button><button class="chip" data-a="gtCopy">Copy all</button>'+(S.gt?'<button class="chip p" data-a="gtSave">Save</button></div><textarea class="f" id="gtbox" rows="10">'+esc(S.gt)+'</textarea>':'</div>')+''+(S.tgData?'<textarea class="f" rows="6" readonly>'+esc(JSON.stringify(TG))+'</textarea>':'');
 }
 function tgPad(name,next){
   const el=document.createElement('div');
@@ -1907,6 +1907,9 @@ const ACT={
   tgTest(d){toast('Open the target screen. Playing in 2.5 s');native('touch',{op:'play',name:d.n}).catch(fail)},
   tgDel(d){TG=TG.filter(g=>g.name!==d.n);tgSave()},
   tgAll(){tgTeach()},
+  gtShow(){native('taught',{op:'get'}).then(d=>{S.gt=d;renderSettings()}).catch(fail)},
+  gtCopy(){native('taught',{op:'get'}).then(d=>navigator.clipboard.writeText(d)).then(()=>toast('Gestures copied')).catch(fail)},
+  gtSave(){const t=document.getElementById('gtbox').value;native('taught',{op:'set',data:t}).then(e=>{toast(e||'Gestures saved');if(!e){S.gt=t;renderSettings()}}).catch(fail)},
   tgExport(){native('touch',{op:'export'}).then(toast).catch(fail)},
   tgData(){S.tgData=!S.tgData;renderSettings();if(S.tgData&&navigator.clipboard)navigator.clipboard.writeText(JSON.stringify(TG)).then(()=>toast('Touch data copied')).catch(()=>{})},
   sndOn(){sndCall({op:'enable',value:String(!(SND&&SND.on))})},

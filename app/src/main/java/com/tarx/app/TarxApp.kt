@@ -55,6 +55,8 @@ class TarxApp : Application() {
         CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
                     settings.prefs.collect {
                         latestPrefs = it
+                        com.tarx.app.executor.AccuracyFlag.on = com.tarx.app.data.SpeedMode.of(it) == "accuracy"
+                        com.tarx.app.gemini.Thinking.deep = com.tarx.app.data.SpeedMode.of(it) == "accuracy"
                         android.os.Handler(mainLooper).post { com.tarx.app.browser.TarxPlayer.warm(this@TarxApp) }
                         // Keep Tarx always listening (also with the screen off) when the wake word is enabled.
                     }

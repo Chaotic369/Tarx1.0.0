@@ -323,11 +323,12 @@ object ScreenOcr {
             val rulerBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xAA000000.toInt(); style = Paint.Style.FILL }
             val rulerTxt = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = (out.width * 0.022f).coerceIn(14f, 22f); typeface = Typeface.DEFAULT_BOLD }
             val gridLine = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x26FFFFFF; strokeWidth = 1f }
-            for (step in listOf(2, 4, 6, 8)) {
+            val fine = maxSide > 960   // accuracy mode
+            for (step in if (fine) (1..9).toList() else listOf(2, 4, 6, 8)) {
                 val f = step / 10f
                 val tx = out.width * f; val ty = out.height * f
-                canvas.drawLine(tx, 0f, tx, 14f, gridLine)
-                canvas.drawLine(0f, ty, 14f, ty, gridLine)
+                canvas.drawLine(tx, 0f, tx, if (fine) out.height.toFloat() else 14f, gridLine)
+                canvas.drawLine(0f, ty, if (fine) out.width.toFloat() else 14f, ty, gridLine)
                 val lbl = "0.$step"
                 val tw = rulerTxt.measureText(lbl)
                 canvas.drawRoundRect(RectF(tx - tw / 2f - 4f, 2f, tx + tw / 2f + 4f, rulerTxt.textSize + 6f), 4f, 4f, rulerBg)
@@ -343,8 +344,9 @@ object ScreenOcr {
                 usable.filter { it.editable } +
                 usable.filter { !it.editable && it.clickable && it.bounds.area >= 12000 } +
                 usable.filter { !it.editable && it.clickable && it.bounds.area < 12000 } +
-                usable.filter { !it.editable && !it.clickable }
-            ).take(100)
+                usable.filter { n -> !n.editable && !n.clickable && !(fine && usable.any { c -> c.clickable &&
+                    n.bounds.l >= c.bounds.l && n.bounds.t >= c.bounds.t && n.bounds.r <= c.bounds.r && n.bounds.b <= c.bounds.b }) }
+            ).take(if (fine) 220 else 100)
             val boxPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2.5f }
             val tagBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
             val tagTxt = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = (out.width * 0.026f).coerceIn(16f, 26f); typeface = Typeface.DEFAULT_BOLD }
@@ -373,10 +375,17 @@ object ScreenOcr {
                     (r - bw).coerceIn(2f, maxX) to t.coerceIn(2f, maxY),
                     l.coerceIn(2f, maxX) to (b - bh).coerceIn(2f, maxY),
                     (r - bw).coerceIn(2f, maxX) to (b - bh).coerceIn(2f, maxY),
+                ) + if (!fine) emptyList() else listOf(
+                    l.coerceIn(2f, maxX) to (t - bh).coerceIn(2f, maxY),
+                    l.coerceIn(2f, maxX) to b.coerceIn(2f, maxY),
+                    (l - bw).coerceIn(2f, maxX) to t.coerceIn(2f, maxY),
+                    r.coerceIn(2f, maxX) to t.coerceIn(2f, maxY),
+                    ((l + r - bw) / 2f).coerceIn(2f, maxX) to ((t + b - bh) / 2f).coerceIn(2f, maxY),
                 )
                 val badge = spots.map { (bx, by) -> RectF(bx, by, bx + bw, by + bh) }
                     .firstOrNull { cand -> usedBadges.none { RectF.intersects(it, cand) } }
-                    ?: RectF(spots[0].first, spots[0].second, spots[0].first + bw, spots[0].second + bh)
+                    ?: if (fine) continue   // no clear place: leave it to the text list rather than cover another number
+                    else RectF(spots[0].first, spots[0].second, spots[0].first + bw, spots[0].second + bh)
                 usedBadges += badge
                 tagBg.color = 0xDD000000.toInt()
                 canvas.drawRoundRect(badge, 5f, 5f, tagBg)
@@ -440,7 +449,13 @@ object ScreenOcr {
                     recognizer.process(InputImage.fromBitmap(bmp, 0))
                         .addOnSuccessListener { text ->
                             var best: Rect? = null; var bestScore = Int.MAX_VALUE
-                            fun offer(r: Rect?, score: Int) { if (r != null && score < bestScore) { bestScore = score; best = r } }
+                            var twins = false   // another place matches just as well
+                            fun offer(r: Rect?, score: Int) {
+                                if (r == null) return
+                                val b0 = best
+                                if (score < bestScore) { bestScore = score; best = r; twins = false }
+                                else if (score == bestScore && b0 != null && !Rect.intersects(b0, r)) twins = true
+                            }
                             for (b in text.textBlocks) for (l in b.lines) {
                                 val lt = l.text.trim()
                                 when {
@@ -457,7 +472,7 @@ object ScreenOcr {
                                     }
                                 }
                             }
-                            if (c.isActive) c.resume(best?.let { it.centerX() to it.centerY() })
+                            if (c.isActive) c.resume(best?.takeUnless { twins && com.tarx.app.data.SpeedMode.accurate(service) }?.let { it.centerX() to it.centerY() })
                         }
                         .addOnFailureListener { if (c.isActive) c.resume(null) }
                 }

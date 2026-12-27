@@ -355,6 +355,7 @@ class StepExecutor(
             }
             if (attempt < step.retries) react(400)
         }
+        if (AccuracyFlag.on) recover(step, last) { attemptStep(step, vars, onSetSkipNext, onSetErrorPolicy) }?.let { return it }
         // Renamed or moved element: use the same one Tarx has seen before in this app, and save the repair.
         if (!last.startsWith("AMBIGUOUS") && !last.startsWith("FAILED")) SelfHeal.heal(driver, step, strict)?.let { return it }
         // Self-healing attempt: if targeting a missing node, search by label across all screen text
@@ -619,6 +620,32 @@ class StepExecutor(
     }
 
     /** The typing field went missing on a step whose zoom the user asked to check. Never fails the step. */
+    /**
+     * Accuracy mode: nothing was done yet, so clear what commonly gets in the way and try the same named step again.
+     * Never for guessed positions, appending text, ambiguous names or passwords.
+     */
+    private suspend fun recover(step: Step, why: String, again: suspend () -> String): String? {
+        if (step.type !in setOf(StepType.TAP, StepType.LONG_PRESS, StepType.HOLD, StepType.SET_TEXT)) return null
+        val t = step.target ?: return null
+        if (t.text.isNullOrBlank() && t.contentDesc.isNullOrBlank() && t.viewId.isNullOrBlank()) return null
+        if (step.mode.equals("append", true) || why.startsWith("AMBIGUOUS") || why.contains("password", true)) return null
+        for (name in listOf("closed the keyboard", "reset the zoom", "scrolled down", "scrolled up")) {
+            currentCoroutineContext().ensureActive()
+            val fixed = when (name) {
+                "closed the keyboard" -> driver.keyboardTop() < driver.screenSize().second && driver.back()
+                "reset the zoom" -> { repairZoom(doubleTap = false); true }
+                "scrolled down" -> scrollOnce("down", null, false)
+                else -> scrollOnce("up", null, false) && scrollOnce("up", null, false)
+            }
+            if (!fixed) continue
+            react(400)
+            try { return again() + " (recovered: $name)" }
+            catch (e: ScreenUnreadable) { throw e } catch (e: HandOver) { throw e }
+            catch (e: StepFailure) { if (e.acted) throw e }
+        }
+        return null
+    }
+
     internal suspend fun repairZoom(doubleTap: Boolean) {
         try { fixPage(doubleTap)?.let { zoomNote = it } }
         catch (e: kotlin.coroutines.cancellation.CancellationException) { throw e }

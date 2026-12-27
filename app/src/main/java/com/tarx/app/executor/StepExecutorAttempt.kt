@@ -271,6 +271,10 @@ internal suspend fun StepExecutor.attemptStep(
                     if (f.showingHint) return@any false
                     val cur = Guards.norm(f.text)
                     if (cur.isEmpty()) return@any false
+                    // Accuracy mode: exact. A number may only be re-spaced or grouped by the field.
+                    fun bare(s: String) = s.filterNot { it in " -()," }
+                    if (AccuracyFlag.on) return@any cur == wantNorm || (wantNorm.none { it.isLetter() } && bare(cur) == bare(wantNorm)) ||
+                        (Guards.AddressBar.matches(f) && cur.startsWith(wantNorm))
                     cur == wantNorm || (append && cur.contains(valNorm)) ||
                         // The address bar adds its own autocomplete after what was typed.
                         (Guards.AddressBar.matches(f) && cur.startsWith(wantNorm)) || (valNorm.length >= 2 && cur.contains(valNorm) && cur.length <= wantNorm.length + 4)

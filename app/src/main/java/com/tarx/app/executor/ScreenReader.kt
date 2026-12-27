@@ -171,6 +171,7 @@ object ScreenReader {
     private fun clean(s: String?) = if (s.isNullOrEmpty()) "" else s.replace(WHITESPACE, " ").trim()
     /** A 0..1 screen fraction with two decimals; String.format is slow when called for every element. */
     private fun frac(v: Float): String {
+        if (AccuracyFlag.on) { val m = Math.round(v * 1000f); return "${m / 1000}." + (m % 1000).toString().padStart(3, '0') }
         val c = Math.round(v * 100f)
         val rest = c % 100
         return "${c / 100}." + (if (rest < 10) "0$rest" else "$rest")

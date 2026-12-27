@@ -44,6 +44,32 @@ object GestureTeach {
         val app = k.substringBefore('|'); val about = info(c).getString(k, "").orEmpty()
         k.substringAfter('|') + (if (about.isEmpty()) "" else " = $about") + if (app.isEmpty()) "" else " (sirf $app)"
     }.sorted()
+    /** Every taught gesture with its exact points (x, y, ms), keyed "app|name" ("|name" works everywhere). */
+    fun exportAll(c: Context): String {
+        val out = JSONObject()
+        prefs(c).all.forEach { (k, v) -> out.put(k, JSONObject().put("about", info(c).getString(k, "")).put("data", JSONObject(v as String))) }
+        return out.toString(1)
+    }
+
+    /** Replaces all taught gestures with [json]. Everything is checked first: one bad entry changes nothing. */
+    fun importAll(c: Context, json: String) {
+        val o = JSONObject(json)
+        val rows = o.keys().asSequence().toList().map { k ->
+            require('|' in k && k.substringAfter('|').isNotBlank()) { "Bad name: $k" }
+            val g = o.getJSONObject(k); val d = g.getJSONObject("data")
+            require(d.getDouble("w") > 0 && d.getDouble("h") > 0) { "Bad screen size: $k" }
+            val s = d.getJSONArray("s"); require(s.length() > 0) { "No strokes: $k" }
+            for (i in 0 until s.length()) {
+                val a = s.getJSONArray(i); require(a.length() > 0) { "Empty stroke: $k" }
+                for (j in 0 until a.length()) for (n in 0..2) require(a.getJSONArray(j).getDouble(n) >= 0) { "Bad point: $k" }
+            }
+            Triple(k, g.optString("about"), d.toString())
+        }
+        val p = prefs(c).edit().clear(); val q = info(c).edit().clear()
+        rows.forEach { (k, about, data) -> p.putString(k, data); q.putString(k, about) }
+        p.apply(); q.apply()
+    }
+
     fun forgetAll(c: Context) { prefs(c).edit().clear().apply() }
     fun forgetNamed(c: Context, name: String): Boolean {
         val p = prefs(c); val n = key(name)
