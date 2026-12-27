@@ -533,6 +533,23 @@ object InstantControls {
     }
 
     /** Only a whole short utterance matches, so long commands ("message mom on whatsapp") fall through to the normal path. */
+    /** The control phrases normalised once per rule list: doing it for every partial word cost time on the hot path. */
+    private class Phrases(val rules: List<Rule>) {
+        val exact = HashMap<String, String>()
+        val prefixes = HashSet<String>()
+        init {
+            for (r in rules) if (r.on) for (say in r.say.split(',') + r.name) {
+                val p = core(say)
+                if (p.isEmpty()) continue
+                if (p !in exact) exact[p] = r.run
+                var cut = p.indexOf(' ')
+                while (cut > 0) { prefixes.add(p.substring(0, cut)); cut = p.indexOf(' ', cut + 1) }
+            }
+        }
+    }
+    @Volatile private var phraseCache: Phrases? = null
+    private fun phrasesOf(rules: List<Rule>): Phrases = phraseCache?.takeIf { it.rules === rules } ?: Phrases(rules).also { phraseCache = it }
+
     fun find(ctx: Context, said: String, apps: List<AppDef>, longOk: Boolean = false, actions: List<ActionDef> = emptyList()): Hit? {
         val (openApps, rules) = load(ctx)
         val c = core(Phonetics.fixWords(said))
@@ -550,12 +567,9 @@ object InstantControls {
             val longer = shortcuts.any { o -> o.id != hit.id && (o.phrases + o.name).any { core(it).startsWith("$c ") } }
             return Hit.Action(hit, if (longer) LONGER_WAIT_MS else 0L)
         }
-        val phrases = rules.filter { it.on }.flatMap { r -> (r.say.split(',') + r.name).map { core(it) to r.run } }.filter { it.first.isNotEmpty() }
-        val ck = Phonetics.key(c)
-        val found = phrases.firstOrNull { it.first == c }
-            ?: (if (ck.length >= 6) phrases.filter { Phonetics.key(it.first) == ck }.let { same -> if (same.map { it.second }.distinct().size == 1) same.first() else null } else null)
-        found?.let { (p, run) ->
-            val w = if (phrases.any { it.first.startsWith("$p ") }) LONGER_WAIT_MS else 0L
+        val phrases = phrasesOf(rules)
+        phrases.exact[c]?.let { run ->
+            val w = if (c in phrases.prefixes) LONGER_WAIT_MS else 0L
             actionFor(run, actions)?.let { return Hit.Action(it, w) }
             val m = LocalControls.match(norm(run))
             if (m != null) return Hit.Ctl(m, w)
@@ -601,10 +615,26 @@ object InstantControls {
         return null
     }
 
+    private val SPOKEN = Regex("[a-z]+(?:[ '][a-z]+)*")
+    private val BUILT_IN = listOf("scroll up", "scroll down", "scroll left", "scroll right", "back", "go back", "home", "go home", "recents",
+        "volume up", "volume down", "mute", "unmute", "play", "pause", "stop", "next", "previous", "next song", "previous song",
+        "torch on", "torch off", "flashlight on", "flashlight off", "wifi on", "wifi off", "bluetooth on", "bluetooth off",
+        "brightness up", "brightness down", "notifications", "screenshot", "lock screen", "zoom in", "zoom out")
+
+    /** Every fixed phrase that can be said: built-ins, the person's controls, saved actions and "open <app>". */
+    fun spoken(ctx: Context, apps: List<AppDef>, actions: List<ActionDef>): List<String> =
+        (BUILT_IN +
+            load(ctx).second.filter { it.on }.flatMap { it.say.split(',') + it.name } +
+            actions.flatMap { it.phrases + it.name } +
+            (apps + installed(ctx)).map { "open ${it.label}" })
+            .map { it.lowercase().replace(SPACES, " ").trim() }
+            .filter { SPOKEN.matches(it) }
+            .distinct()
+
     fun chain(ctx: Context): Boolean = prefs(ctx).getBoolean("chain", false)
 
     /** System speech only: remove every wait (silence windows, hold timers, loop pauses). Kept in its own file so "Reset controls" does not clear it. */
-    fun noWait(ctx: Context): Boolean = ctx.getSharedPreferences("tarx_speech", Context.MODE_PRIVATE).getBoolean("nowait", true)
+    fun noWait(ctx: Context): Boolean = !com.tarx.app.data.SpeedMode.accurate(ctx) && ctx.getSharedPreferences("tarx_speech", Context.MODE_PRIVATE).getBoolean("nowait", true)
     fun setNoWait(ctx: Context, v: Boolean) { ctx.getSharedPreferences("tarx_speech", Context.MODE_PRIVATE).edit().putBoolean("nowait", v).apply() }
 
     private val APP_VERBS = setOf("open", "launch", "start")
@@ -717,8 +747,19 @@ object InstantControls {
     /** Added to the AI's system prompt so it knows the user's own control names and sound-alike words. Empty when nothing was customised. */
     fun note(ctx: Context): String {
         val custom = load(ctx).second.filter { it.on && isCustom(it) && ruleWords(it).isNotEmpty() }.take(60)
-        if (custom.isEmpty()) return ""
-        return "\n\nUSER CONTROL WORDS: the user named these commands and listed how the speech recogniser may write them. Treat any of the quoted words as that command: " +
+        val strict = if (!com.tarx.app.data.SpeedMode.accurate(ctx)) "" else "\n\nACCURACY MODE. Correctness matters far more than speed, and these rules win over any rule that asks you to be quick or not to ask: " +
+            "1) Act only on what you clearly heard. If a name, number, amount, contact, app or target is unclear or could mean two things, ask one short question and do nothing yet. " +
+            "2) Read the screen before every tap or text entry and use only an element that is really there; never guess coordinates or a look-alike label. " +
+            "3) Do one step at a time and check the screen after it before the next. " +
+            "4) Before sending, calling, paying, deleting or posting, check the recipient, content and amount on screen against what the user said. " +
+            "5) Say done only when the screen or the tool result proves it; otherwise say what is unconfirmed or failed. Never invent facts."
+        val handsFree = "\n\nHANDS-FREE TASKS (any task of more than one step): set task_plan first and keep going until every step is done, however long it takes. " +
+            "Make no sound while working: no narration, no progress talk, only tool calls. Speak once, briefly, when the whole task is done or every route has failed. " +
+            "If a step fails, try another route. On a password or PIN prompt call type_password without asking; after one wrong-password message stop, never retry it. " +
+            "Never repeat a send, payment, call or post that may already have happened."
+        val gestures = handsFree + strict + com.tarx.app.executor.GestureTeach.note(ctx)
+        if (custom.isEmpty()) return gestures
+        return gestures + "\n\nUSER CONTROL WORDS: the user named these commands and listed how the speech recogniser may write them. Treat any of the quoted words as that command: " +
             custom.joinToString("; ") { r -> ruleWords(r).distinct().joinToString(" / ") { "\"$it\"" } + " = " + r.run }
     }
 

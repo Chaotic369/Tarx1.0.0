@@ -214,10 +214,14 @@ object FastPlayer {
 
     /** More songs by the same artist, for "next". Blocking. */
     fun saavnMore(id: String): List<String> {
-        val now = saavnInfo(id) ?: return emptyList()
-        return saavnSearch(now.second.ifBlank { now.first }, 15).filter { !it.title.equals(now.first, true) }.map {
+        val now = saavnInfo(id)
+        val title = now?.first ?: id.removePrefix(SV)
+        fun others(query: String) = saavnSearch(query, 15).filter { !it.title.equals(title, true) && saavnId("${it.title} ${it.artist}") != id }
+        val found = now?.second?.takeIf { it.isNotBlank() }?.let { others(it) }.orEmpty().ifEmpty { others(title) }
+        return found.distinctBy { it.title.lowercase() }.map {
             val next = saavnId("${it.title} ${it.artist}")
             keep(next, saavnStream(next, it))
+            saavnStream(next, it)   // keep() may have trimmed the store: write the title again
             next
         }.distinct()
     }

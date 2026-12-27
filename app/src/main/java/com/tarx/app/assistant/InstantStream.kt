@@ -599,7 +599,7 @@ object SearchRoute {
 /** Which phone controls may run from a half-spoken sentence, and which must go through the normal path (spoken answers, secrets, calls). */
 object StreamControls {
     private val NORMAL_PATH = setOf(
-        "call", "send_sms", "type_password", "set_auto_pin_pay", "remember_rule", "forget_rule", "tarx_timer",
+        "call", "send_sms", "type_password", "set_auto_pin_pay", "remember_rule", "forget_rule", "tarx_timer", "tarx_gesture",
         "read_sms", "read_notifications", "read_calendar", "call_log", "add_event", "remind_me", "dnd_for",
         // searches and links are the grammar's own "search / play X" step: the shared matcher would run them on half a query
         "web_search", "open_url",

@@ -62,12 +62,43 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
         }
         val at = earlyTaps.remove(key(step))
         if (at != null && System.currentTimeMillis() - at < 6_000L) { onRepeat?.invoke(); return }
+        if (byVosk(step)) return
         if (!live.localMode && (leftToAi || step is InstantStep.Search)) { leftToAi = true; return }
         // AI first: the model still handles everything except a plain, harmless tap on something that is on screen.
         if (!live.localMode && Shortcuts.aiFirst(app) && !direct(step)) { leftToAi = true; return }
         if (!live.localMode && live.modelWorking && touchesScreen(step)) { leftToAi = true; return }
         if (direct(step) || step is InstantStep.Open) mainRan[key(step)] = System.currentTimeMillis()
+        if (live.localMode) otherRan[key(step)] = System.currentTimeMillis()
         WordTimer.action("matched", step.toString().take(60)); onFound?.invoke(step); queue.trySend(step)
+    }
+
+    // ---- Vosk command mode: whichever recogniser is first runs the command, the other one's copy is dropped ----
+    private val voskRan = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val otherRan = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val voskSaid = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private fun byVosk(step: InstantStep): Boolean {
+        val at = voskRan.remove(key(step)) ?: return false
+        return System.currentTimeMillis() - at < 2_500L
+    }
+    /** Vosk already ran what these final words say. */
+    fun voskDid(said: String): Boolean {
+        val at = voskSaid.remove(InstantControls.core(said)) ?: return false
+        return System.currentTimeMillis() - at < 4_000L
+    }
+    /** A fixed phrase from Vosk: looked up and fired at once. Calls, messages and risky actions are left alone. */
+    fun voskFire(said: String) {
+        val hit = runCatching { InstantControls.find(app, said, app.repo.appsNow(), actions = app.repo.actionsNow()) }.getOrNull() ?: return
+        val step = when (hit) {
+            is InstantControls.Hit.Open -> InstantStep.Open(hit.app)
+            is InstantControls.Hit.Ctl -> if (LocalControls.earlyDelayMs(said, hit.control) == null) return else InstantStep.Ctl(hit.control)
+            is InstantControls.Hit.Action -> if (hit.action.risky || SkillStore.isDisabled(app, hit.action.id)) return else InstantStep.Act(hit.action)
+        }
+        val now = System.currentTimeMillis()
+        val other = otherRan.remove(key(step))
+        if (other != null && now - other < 2_500L) return
+        voskRan[key(step)] = now
+        voskSaid[InstantControls.core(said)] = now
+        WordTimer.action("vosk", step.toString().take(60)); onFound?.invoke(step); queue.trySend(step)
     }
 
     private val localTaps = java.util.concurrent.ConcurrentHashMap<String, Long>()
@@ -104,27 +135,30 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
         val said = StreamText.words(words).dropWhile { it in InstantGrammar.SKIP }.joinToString(" ")
         val moves = !(com.tarx.app.executor.ScreenItems.parse(said) == null && GestureWords.parse(said) == null && !said.startsWith("scroll ") &&
             PhraseBook.canon(said).let { it == null || it.startsWith("search ") || it.startsWith("play ") })
-        if (actionNow(said, words, target)) return
-        val wait = commandWait(said) ?: if (moves) 0L else return
+        // looked up once for both checks
+        val hit = runCatching { InstantControls.find(app, said, app.repo.appsNow(), actions = app.repo.actionsNow()) }.getOrNull()
+        if (actionNow(hit, words, target)) return
+        val wait = commandWait(said, hit) ?: if (moves) 0L else return
         moveSettle = live.scope.launch(Dispatchers.Default) { kotlinx.coroutines.delay(wait); target.flush() }
     }
 
     /** No wait: a saved action the grammar does not know by name runs the moment it matches, not at the end of speech. */
-    private fun actionNow(said: String, words: String, target: StreamEngine<InstantStep>): Boolean {
+    private fun actionNow(found: InstantControls.Hit?, words: String, target: StreamEngine<InstantStep>): Boolean {
         if (!InstantControls.noWait(app) || target.firedSoFar() > 0) return false
         if (!live.localMode && (captionMuted || live.modelWorking || Shortcuts.aiFirst(app))) return false
-        val hit = runCatching { InstantControls.find(app, said, app.repo.appsNow(), actions = app.repo.actionsNow()) }.getOrNull()
-            as? InstantControls.Hit.Action ?: return false
+        val hit = found as? InstantControls.Hit.Action ?: return false
         if (hit.action.risky || SkillStore.isDisabled(app, hit.action.id)) return false
         target.swallow(words)
         val step = InstantStep.Act(hit.action)
+        if (byVosk(step)) return true
+        if (live.localMode) otherRan[key(step)] = System.currentTimeMillis()
         WordTimer.action("matched", step.toString().take(60)); onFound?.invoke(step); queue.trySend(step)
         return true
     }
 
     /** No wait: 0 as soon as a command has formed; null = not something to run before the end of speech (calls, messages, alarms). */
-    private fun commandWait(said: String): Long? {
-        val hit = runCatching { InstantControls.find(app, said, app.repo.appsNow(), actions = app.repo.actionsNow()) }.getOrNull() ?: return null
+    private fun commandWait(said: String, hit: InstantControls.Hit?): Long? {
+        if (hit == null) return null
         if (hit.waitMs != 0L && !InstantControls.noWait(app)) return null
         return when (hit) {
             is InstantControls.Hit.Open -> 0L

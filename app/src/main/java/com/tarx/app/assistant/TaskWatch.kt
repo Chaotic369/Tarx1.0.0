@@ -41,7 +41,7 @@ class TaskWatch {
         const val MAX_TEMP_C = 45.0
         const val MIN_BATTERY = 10
         const val IDLE_TICKS = 3      // 90 s with no action
-        const val STUCK_TICKS = 20    // 10 min with no step ticked
-        const val MAX_NUDGES = 2
+        const val STUCK_TICKS = 60    // 30 min with no step ticked
+        const val MAX_NUDGES = 10
     }
 }

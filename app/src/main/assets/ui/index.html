@@ -755,6 +755,38 @@ html[data-theme=light] body #acts #apps .acard.card,html[data-theme=light] body 
 /* live (stop) button: soft tint of the accent, same family as the selected nav pill */
 html body #nvfab#nvfab.live{background:color-mix(in srgb,var(--ac) 22%,#1f1f1e)!important;color:color-mix(in srgb,var(--ac) 68%,#fff)!important;border:0!important;box-shadow:none!important;animation:none!important}
 html[data-theme=light] body #nvfab#nvfab.live{background:color-mix(in srgb,var(--ac) 16%,#fff)!important;color:var(--ac)!important}
+
+/* compact home: to-do, status bar, music card */
+#todoBox .todo-card{padding:8px 10px 6px;gap:2px}
+#todoBox .todo-top{min-height:28px}
+#todoBox .todo-titlebtn h2,#todoBox .todo-title-in{font-size:14px;line-height:18px}
+#todoBox .todo-titlebtn::before{height:13px}
+#todoBox .todo-meta{min-height:24px}
+#todoBox .todo-date{font-size:11px}
+#todoBox :is(.todo-menu,.todo-flt,.todo-add){width:28px;height:28px;background:none!important;box-shadow:none!important}
+#todoBox .todo-list{max-height:200px}
+#todoBox .todo-row{min-height:38px}
+#todoBox .todo-txt{padding:4px 2px}
+#todoBox .todo-txt b{font-size:13px}
+#todoBox .todo-chk{width:20px;height:20px}
+#todoBox .todo-empty{padding:8px}
+#sysBox .sys-card{grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+#sysBox .sys-tile{padding:7px 8px;gap:3px;border-radius:12px}
+#sysBox .sys-lbl{font-size:10px;gap:3px}
+#sysBox .sys-lbl svg{width:11px;height:11px}
+#sysBox .sys-sub{display:none}
+#sysBox .sys-v{font-size:13px;line-height:17px}
+#sysBox .sys-v small{font-size:9px;margin:0}
+#sysBox .sys-bar{height:3px}
+#home .np .nph{padding:7px 9px;gap:8px}
+#home .np .npa{width:34px;height:34px;border-radius:9px}
+#home .np .npn{font-size:12.5px}
+#home .np .nps{font-size:11px}
+#home .np .npb button{width:30px;height:30px}
+#home .np .npb #npp{width:34px;height:34px}
+#home .np .npx{padding:9px 11px;gap:7px}
+#home .np .npv-artbox{width:40px;height:40px}
+#home .np .npr #npp2{width:36px;height:36px}
 </style>
 </head><body>
 <div id="ph" data-tab="home">
@@ -1608,6 +1640,7 @@ function renderSettings(){
     +(S.live?'<div class="mut ok">Live mode is active.</div>':'')
     +trow('AI first','The AI understands a command the first time, then the phone repeats it by itself. Takes effect the next time you start Live.','aiFirst',p.aiFirst!==false)
     +trow('Instant mode','Always listening, no gaps. Every command runs the moment you finish saying it (open youtube, search lofi, go home...) and Tarx keeps listening. Uses intents and accessibility nodes only: no screen reading.','noWait',!!p.noWait)
+    +trow('Vosk command mode','Local voice only, Android 13+. Your controls, saved actions and app names fire from an offline word list; other speech still uses the Android recogniser. Needs Instant mode. Downloads a speech model once.','voskFire',!!p.voskFire)
     +trow('Song words (offline)','While a song plays in local voice mode, listen only for play, stop and pause. Downloads a speech model once.','songWords',!!p.songWords)
     +trow('Speak replies aloud','Read responses using your phone’s text-to-speech.','localSpeak',p.localSpeak!==false)
     +'<div style="display:'+(p.liveEngine==='system'?'none':'contents')+'">'

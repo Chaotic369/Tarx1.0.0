@@ -99,7 +99,7 @@ internal class Kit(val c: Context) {
     fun dp(v: Int): Int = (v * c.resources.displayMetrics.density).toInt()
 
     fun round(color: Int, radius: Int): GradientDrawable = GradientDrawable().apply { setColor(color); cornerRadius = dp(cornerFor(c, radius)).toFloat() }
-    fun panel(): GradientDrawable = round(surface, 20).apply { setStroke(maxOf(1, dp(1)), line) }
+    fun panel(): GradientDrawable = round(androidx.core.graphics.ColorUtils.setAlphaComponent(surface, prefs.overlayOpacity.toInt().coerceIn(0, 100) * 255 / 100), 20)
 
     fun text(s: CharSequence, size: Float, color: Int = ink, bold: Boolean = false, lines: Int = 0): TextView = TextView(c).apply {
         text = s; textSize = size; setTextColor(color); typeface = uiFont(c, bold); includeFontPadding = false

@@ -126,6 +126,9 @@ object SpeedMode {
         "balanced" to Values(0.8f, true, true),
         "accuracy" to Values(1.5f, false, true),
     )
+    /** True only in Accuracy mode; every extra check hangs on this, so the other modes behave as before. */
+    fun accurate(c: android.content.Context): Boolean = (c.applicationContext as? com.tarx.app.TarxApp)?.let { of(it.latestPrefs) == "accuracy" } ?: false
+
     fun of(p: Prefs): String {
         val now = Values(p.silenceSec, p.turboSteps, p.autoReadScreen)
         return presets.entries.firstOrNull { it.value == now }?.key ?: "custom"
@@ -211,7 +214,12 @@ class SettingsRepo(private val ctx: Context) {
         edit { it[K.vaultPw] = SecretBox.encrypt(pw.trim()) }
     }
     suspend fun clearPassword() = edit { it.remove(K.vaultPw) }
+    private val appVault get() = ctx.getSharedPreferences("tarx_app_vault", android.content.Context.MODE_PRIVATE)
+    fun setAppPassword(pkg: String, pw: String) { appVault.edit().putString(pkg, SecretBox.encrypt(pw.trim())).apply() }
+
     suspend fun savedPassword(): String? {
+        com.tarx.app.executor.TarxAccessibilityService.instance?.driver()?.currentPackage()
+            ?.let { appVault.getString(it, null) }?.let(SecretBox::decrypt)?.let { return it }
         val v = ctx.store.data.first()[K.vaultPw]?.let(SecretBox::decrypt)
         if (GitToken.find(v) == null) return v
         clearPassword()   // saved by an older build: drop it, so the user is asked for the real PIN

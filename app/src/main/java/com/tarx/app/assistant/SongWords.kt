@@ -66,6 +66,12 @@ object SongWords {
 
     private fun load(c: Context) = synchronized(this) { model ?: Model(dir(c).absolutePath).also { model = it } }
 
+    /** The model, shared with Vosk command mode. Null while it is still being downloaded. */
+    fun model(c: Context): Model? {
+        if (!dir(c).exists()) { download(c); return null }
+        return load(c)
+    }
+
     /** Loads the model before it is needed, so listening starts without that delay. */
     fun preload(c: Context) {
         val app = c.applicationContext

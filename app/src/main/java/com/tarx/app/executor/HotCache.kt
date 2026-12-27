@@ -43,7 +43,7 @@ object HotCache {
     }
 
     private fun live(svc: TarxAccessibilityService, name: String): UiNode? = runCatching {
-        if (LabelMatch.risky(name)) return null
+        if (LabelMatch.risky(name) || com.tarx.app.data.SpeedMode.accurate(svc)) return null
         val snap = ScreenIndex.snapshot
         // Unchanged screen: the read answers alone. Changed: only the element's own name counts, and the app is asked about twins.
         val current = current(snap)

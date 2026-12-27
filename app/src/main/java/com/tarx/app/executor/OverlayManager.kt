@@ -388,8 +388,9 @@ class OverlayManager(internal val ctx: Context) {
         }
         val params: WindowManager.LayoutParams = lp(Gravity.TOP or Gravity.CENTER_HORIZONTAL, 0).apply {
             // the island starts centred under the status bar
-            x = 0
-            y = dp(44) - shTop
+            val at = c.getSharedPreferences("pill_pos", Context.MODE_PRIVATE)
+            x = at.getInt("x", 0)
+            y = at.getInt("y", dp(44) - shTop)
         }
 
         private var homeX = params.x   // where the person left it
@@ -460,9 +461,9 @@ class OverlayManager(internal val ctx: Context) {
                 text = "Listening"
                 typeface = captionFont(c)
                 ellipsize = TextUtils.TruncateAt.END; maxLines = 2
-                minLines = 2; gravity = Gravity.CENTER_VERTICAL   // always two lines tall: the pill keeps one size
+                minLines = 1; gravity = Gravity.CENTER; textAlignment = View.TEXT_ALIGNMENT_CENTER   // hugs the words
                 setLineSpacing(0f, 1.22f); letterSpacing = -0.006f; includeFontPadding = false
-                setPadding(dp(10), dp(4), dp(12), dp(4))
+                setPadding(dp(6), dp(2), dp(8), dp(2))
             }
             cap.addView(tv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
             cap.addView(songRow, LinearLayout.LayoutParams(dp(128), LinearLayout.LayoutParams.WRAP_CONTENT))
@@ -569,13 +570,13 @@ class OverlayManager(internal val ctx: Context) {
             // a hairline edge; the accent outline only when it is switched on in Settings
             bg.setStroke(if (style.outline) dp(1) else 0, liveAccent)
             lift = if (a > 24 && isLight) dp(10).toFloat() else 0f
-            val orbPx = dp(style.orb.coerceIn(44, 100)) * 8 / 15
+            val orbPx = dp(style.orb.coerceIn(44, 100)) * 2 / 5
             smallOrbPx = orbPx
             val dm = ctx.resources.displayMetrics
-            val islandW = minOf(dp(168), dm.widthPixels - pad * 2 - shH * 2)
+            val islandW = minOf(dp(150), dm.widthPixels - pad * 2 - shH * 2)
             // fixed width: the island never jumps as words arrive
-            tv.minWidth = islandW - orbPx - dp(2); tv.maxWidth = tv.minWidth
-            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, (style.text * 0.8f).coerceIn(10f, 30f))
+            tv.minWidth = dp(40); tv.maxWidth = islandW - orbPx
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, (style.text * 0.72f).coerceIn(10f, 24f))
             val capLum = ColorUtils.calculateLuminance(look.cap)
             val capColor = when {
                 isLight && capLum > 0.65 -> Color.parseColor("#111827")
@@ -681,7 +682,14 @@ class OverlayManager(internal val ctx: Context) {
         private fun endTouch(action: Int) {
             
             val wasDragging = dragging; val close = wasDragging && targetHot && action == MotionEvent.ACTION_UP
-            if (wasDragging) homeX = params.x
+            if (wasDragging && !close) {
+                // Near an edge it sticks there; a far-off value stays flush even when the pill changes width.
+                val r = xRange()
+                homeX = when { params.x - r.first < dp(40) -> -100_000; r.last - params.x < dp(40) -> 100_000; else -> params.x }
+                params.x = homeX.coerceIn(r)
+                runCatching { wm()?.updateViewLayout(this, params) }
+                ctx.getSharedPreferences("pill_pos", Context.MODE_PRIVATE).edit().putInt("x", homeX).putInt("y", params.y).apply()
+            }
             dragging = false; targetHot = false
             removeDragTarget()
             if (close) { onEnd(); return }

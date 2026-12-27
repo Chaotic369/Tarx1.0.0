@@ -429,6 +429,7 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
     internal val continuous: ContinuousMic? by lazy {
         if (Build.VERSION.SDK_INT < 33) null
         else ContinuousMic({ micBlocked() }, { app.overlay.pushLiveLevel(it) }, { musicPlaying() }) { mainHandler.post { if (!pipeProven) dropContinuous() } }
+            .also { mic -> mic.ear = { VoskFire.open(this) } }
     }
     private fun musicPlaying() = (app.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager).isMusicActive
     internal fun closeContinuous() { if (Build.VERSION.SDK_INT >= 33) continuous?.stop() }
@@ -771,6 +772,7 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
     internal suspend fun handleVoiceUtterance(rawText: String, mySeq: Int, typed: Boolean = false) {
         if (!active || mySeq != turnSeq) return
         var text = rawText.trim()
+        if (!typed && live.instant.voskDid(text)) { scheduleListen(30L); return }
         val inBlackout = com.tarx.app.executor.BlackoutOverlay.black
         if (typed) live.wake()
         else {

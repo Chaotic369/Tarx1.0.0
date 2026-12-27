@@ -10,7 +10,9 @@ object RetryBudget {
     const val LIMIT = 3
     private val fails = HashMap<String, Int>()
 
-    private var replanned = false
+    private var replans = 0
+    /** Different routes tried before a long task gives up. */
+    const val ROUTES = 6
 
     @Synchronized fun note(name: String, ok: Boolean): Int {
         if (ok) { fails.remove(name); return 0 }
@@ -19,7 +21,7 @@ object RetryBudget {
         return n
     }
 
-    @Synchronized fun reset() { fails.clear(); replanned = false }
+    @Synchronized fun reset() { fails.clear(); replans = 0 }
 
     /**
      * Text to add to a failed result once the budget is used up, else null. With a plan open ([canReplan]) the first time
@@ -27,8 +29,8 @@ object RetryBudget {
      */
     @Synchronized fun stopHint(name: String, ok: Boolean, canReplan: Boolean = false): String? {
         val n = note(name, ok)
-        if (!ok && n >= LIMIT && canReplan && !replanned) {
-            replanned = true
+        if (!ok && n >= LIMIT && canReplan && replans < ROUTES) {
+            replans++
             fails.remove(name)
             return " REPLAN: $name has failed $n times. Call look_screen now, then task_plan action=set with only the steps still left, using a different route from what is on the screen. Never repeat a send, call, payment, post or sign-up that may have happened."
         }

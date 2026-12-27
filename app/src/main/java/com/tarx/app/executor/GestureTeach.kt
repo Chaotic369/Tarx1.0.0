@@ -21,18 +21,80 @@ object GestureTeach {
     private var overlay: View? = null
     private val oneAtATime = kotlinx.coroutines.sync.Mutex()   // two gestures must never overlap
 
-    private fun prefs(c: Context) = c.getSharedPreferences("taught_gestures", Context.MODE_PRIVATE)
+    /** All gestures taught before this version are removed once; teaching starts clean. */
+    private fun prefs(c: Context) = c.getSharedPreferences("taught_gestures", Context.MODE_PRIVATE).also { p ->
+        val flags = c.getSharedPreferences("gesture_flags", Context.MODE_PRIVATE)
+        if (!flags.getBoolean("wiped_v2", false)) { p.edit().clear().apply(); flags.edit().putBoolean("wiped_v2", true).apply() }
+    }
+    private const val ONCE_MS = 4_000L
+    private val heard = HashMap<String, Long>()
+    private val voiceRan = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    @Volatile private var playing: String? = null
+    private fun now() = android.os.SystemClock.elapsedRealtime()
+    /** True only the first time [name] is heard; partial and final copies of the same words keep it shut. */
+    @Synchronized private fun first(name: String): Boolean = heard.put(name, now()).let { it == null || now() - it >= ONCE_MS }
+
+    /** "swipe up" and "scroll down" move the page the same way, so they are one gesture, never two. */
+    private val SAME = mapOf("swipe up" to "scroll down", "swipe down" to "scroll up", "swipe left" to "scroll right", "swipe right" to "scroll left",
+        "neeche scroll" to "scroll down", "scroll neeche" to "scroll down", "upar scroll" to "scroll up", "scroll upar" to "scroll up")
+    private fun key(name: String) = norm(name).let { SAME[it] ?: it }
+
+    /** Every taught gesture, app-specific ones marked with their app. */
+    fun list(c: Context): List<String> = prefs(c).all.keys.map { k ->
+        val app = k.substringBefore('|'); val about = info(c).getString(k, "").orEmpty()
+        k.substringAfter('|') + (if (about.isEmpty()) "" else " = $about") + if (app.isEmpty()) "" else " (sirf $app)"
+    }.sorted()
+    fun forgetAll(c: Context) { prefs(c).edit().clear().apply() }
+    fun forgetNamed(c: Context, name: String): Boolean {
+        val p = prefs(c); val n = key(name)
+        val keys = p.all.keys.filter { it.substringAfter('|') == n }
+        p.edit().apply { keys.forEach { remove(it) } }.apply()
+        return keys.isNotEmpty()
+    }
+    /** For the AI's instructions. */
+    fun note(c: Context): String = "\n\nTAUGHT GESTURES (the user's own recorded touches; use tarx_gesture to play, teach, list or delete them): " +
+        list(c).joinToString(", ").ifEmpty { "none yet" } + ". Play one when the user says its name or asks for what its description does, once per request. If a result says it was done, never repeat it. A gesture is NOT an action or skill: never use save_skill, rename_skill or screen recording for it. To teach: op=teach, the user draws, then op=save with name and about (ask what it does if not told). op=describe changes the explanation."
+
+    /** Why [name] cannot be used, or null. Scroll, swipe and zoom names replace the built-in move on purpose. */
+    private fun clash(c: Context, name: String): String? {
+        if (Regex("^(scroll|swipe|zoom) (up|down|left|right|in|out)$").matches(name)) return null
+        val repo = com.tarx.app.TarxApp.get(c).repo
+        return when {
+            com.tarx.app.assistant.LocalControls.match(name) != null -> "built-in command"
+            repo.appsNow().any { norm(it.label) == name || "open " + norm(it.label) == name } -> "app ka naam"
+            repo.actionsNow().any { a -> (a.phrases + a.name).any { norm(it) == name } } -> "saved action"
+            else -> null
+        }
+    }
+
+    /** The name of an already saved gesture that draws the same path, so one movement is not stored twice. */
+    private fun twin(c: Context, data: String, key: String): String? {
+        fun shape(json: String): List<List<Pair<Double, Double>>> {
+            val o = JSONObject(json); val w = o.getDouble("w"); val h = o.getDouble("h"); val s = o.getJSONArray("s")
+            return (0 until s.length()).map { i ->
+                val a = s.getJSONArray(i)
+                (0..8).map { k -> a.getJSONArray((a.length() - 1) * k / 8).let { it.getDouble(0) / w to it.getDouble(1) / h } }
+            }
+        }
+        val mine = shape(data); val scope = key.substringBefore('|')
+        return prefs(c).all.entries.firstOrNull { (k, v) ->
+            k != key && k.substringBefore('|') == scope && runCatching {
+                val other = shape(v as String)
+                other.size == mine.size && mine.indices.all { i -> (0..8).all { j -> kotlin.math.hypot(mine[i][j].first - other[i][j].first, mine[i][j].second - other[i][j].second) < 0.03 } }
+            }.getOrDefault(false)
+        }?.key?.substringAfter('|')
+    }
     fun norm(s: String) = s.lowercase().replace(Regex("[^\\p{L}\\p{M}\\p{N} ]"), " ").trim().replace(Regex("\\s+"), " ")
     private fun pkg() = TarxAccessibilityService.instance?.rootInActiveWindow?.packageName?.toString().orEmpty()
 
     /** App-specific (special case) wins over global, so the two never conflict. */
     fun find(name: String): String? {
         val s = TarxAccessibilityService.instance ?: return null
-        val n = norm(name)
+        val n = key(name)
         return prefs(s).getString("${pkg()}|$n", null) ?: prefs(s).getString("|$n", null)
     }
     fun forget(c: Context, name: String) {
-        val p = prefs(c); val n = norm(name)
+        val p = prefs(c); val n = key(name)
         val special = "${pkg()}|$n"
         p.edit().remove(if (p.contains(special)) special else "|$n").apply()
     }
@@ -44,11 +106,17 @@ object GestureTeach {
         val app = pkg()
         // App drawer, recents and notifications keep their own swipes unless taught for that screen.
         if (app == home || app == "com.android.systemui")
-            return prefs(s).getString("$app|swipe $dir", null) ?: prefs(s).getString("$app|scroll $content", null)
+            return prefs(s).getString("$app|" + key("swipe $dir"), null) ?: prefs(s).getString("$app|scroll $content", null)
         return find("swipe $dir") ?: find("scroll $content")
     }
 
     suspend fun play(json: String): Boolean {
+        // The voice command already ran it (the AI's tool call for the same words comes a moment later).
+        if (voiceRan[json]?.let { now() - it < ONCE_MS } == true || playing == json) return true
+        return playNow(json)
+    }
+
+    private suspend fun playNow(json: String): Boolean {
         val s = TarxAccessibilityService.instance ?: return false
         val o = JSONObject(json); val m = s.resources.displayMetrics
         val size = Point().also { s.getSystemService(WindowManager::class.java).defaultDisplay.getRealSize(it) }
@@ -60,7 +128,8 @@ object GestureTeach {
             Stroke(MutableList(a.length()) { j -> a.getJSONArray(j).let { floatArrayOf(it.getDouble(0).toFloat() * sx, it.getDouble(1).toFloat() * sy, it.getDouble(2).toFloat()) } })
         }
         oneAtATime.lock()
-        return try { s.withPassThrough { replay(s, strokes) } } finally { oneAtATime.unlock() }
+        playing = json
+        return try { s.withPassThrough { replay(s, strokes) } } finally { playing = null; oneAtATime.unlock() }
     }
 
     /** Timeline replay: cut at every speed change, pause, finger down and finger up, then chain the pieces. */
@@ -126,7 +195,11 @@ object GestureTeach {
         return true
     }
 
-    fun fire(json: String) { scope.launch { play(json) } }
+    fun fire(json: String) {
+        if (playing == json) return
+        voiceRan[json] = now()
+        scope.launch { playNow(json) }
+    }
 
     /** Voice / text entry. Works fully offline. Returns (spoken reply, action). */
     fun voice(text: String): Pair<String, () -> Unit>? {
@@ -136,6 +209,13 @@ object GestureTeach {
             return "Touches chhupa diye." to { TouchViz.set(s, false) }
         if (Regex("(show|dikha\\w*).*touch|touch.*(on|show|dikha)\\b").containsMatchIn(t))
             return "Touches dikhenge." to { TouchViz.set(s, true) }
+        if (Regex("^(?:(?:delete|remove|forget|clear|hata\\w*) (?:all|saare|sare|sab) (?:the |past )?gestures?|(?:saare|sare|sab) gestures? (?:delete|hata|mita|remove)\\w*(?: karo| do| kar do)?)$").matches(t))
+            return "Saare gestures hata diye." to { forgetAll(s) }
+        if (Regex("^(?:(?:list|show) (?:my )?gestures|gestures? (?:list|dikhao|batao))$").matches(t))
+            return (list(s).joinToString(", ").ifEmpty { "Abhi koi gesture nahi hai." }) to { }
+        if (Regex("\\bgesture\\b.*\\b(wapas|panel|dikhao|open|kholo)\\b|\\b(wapas|open|kholo)\\b.*\\bgesture\\b").containsMatchIn(t) ||
+            Regex("\\b(record|banao|banana|banani|naya|new|add)\\b.*\\bgesture\\b|\\bgesture\\b.*\\b(record|banao|banana|sikhna)\\b").containsMatchIn(t))
+            return (if (draft != null) "Aapka gesture wapas khol raha hoon." else "Theek hai, gesture karke dikhaiye.") to { if (first("#open")) open() }
         val topic = "(gesture|swipe|drag|zoom|scroll|tap|control)"
         val verb = "(teach|sikha\\w*|seekh\\w*)"
         if (Regex("\\b$verb\\b.*$topic|$topic.*\\b$verb\\b").containsMatchIn(t))
@@ -146,63 +226,114 @@ object GestureTeach {
         }
         val name = t.removeSuffix(" karo").removeSuffix(" kar do").removePrefix("do ")
         val g = find(name) ?: return null
-        return name to { fire(g) }
+        val fresh = first(key(name))
+        return name to { if (fresh) fire(g) }
     }
+
+    /** A drawn but unsaved gesture. Closing the panel keeps it, so it can be brought back. */
+    private class Draft(val data: String, val app: String)
+    @Volatile private var draft: Draft? = null
+    private fun info(c: Context) = c.getSharedPreferences("gesture_info", Context.MODE_PRIVATE)
+    fun pending() = draft != null || overlay != null
+    fun describe(c: Context, name: String, about: String): Boolean {
+        val keys = prefs(c).all.keys.filter { it.substringAfter('|') == key(name) }
+        info(c).edit().apply { keys.forEach { putString(it, about.trim()) } }.apply()
+        return keys.isNotEmpty()
+    }
+
+    /** Saves the drawn gesture (from the panel or by voice). Returns why it was refused, or null. */
+    fun saveDraft(c: Context, name: String, about: String, onlyApp: Boolean = false, replace: Boolean = false): String? {
+        val d = draft ?: return "Pehle gesture draw kijiye."
+        val n = key(name)
+        if (n.isEmpty()) return "Pehle naam dijiye."
+        clash(c, n)?.let { return "'$n' $it se takrata hai. Doosra naam dijiye." }
+        val k = (if (onlyApp) d.app else "") + "|" + n
+        if (prefs(c).contains(k) && !replace) return "'$n' pehle se hai. Replace ke liye dobara Save."
+        twin(c, d.data, k)?.let { return "Yahi gesture '$it' naam se saved hai." }
+        prefs(c).edit().putString(k, d.data).apply()
+        info(c).edit().putString(k, about.trim()).apply()
+        draft = null
+        main.post { closePanel?.invoke() }
+        return null
+    }
+    private var closePanel: (() -> Unit)? = null
 
     fun open(): Boolean = main.post {
         val s = TarxAccessibilityService.instance ?: return@post
         if (overlay != null) return@post
         val wm = s.getSystemService(WindowManager::class.java)
+        val k = com.tarx.app.browser.Kit(s)
         val app = pkg()
         val strokes = mutableListOf<Stroke>()
         val live = HashMap<Int, Stroke>()
         var t0 = 0L
         var multi = false
-        val label = TextView(s).apply { text = "🔴 Learning… gesture karein"; setTextColor(Color.WHITE); textSize = 16f }
-        val bar = LinearLayout(s).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(0xEE202020.toInt()); setPadding(32, 90, 32, 24); isClickable = true }
-        lateinit var root: FrameLayout
-        fun close() { main.removeCallbacksAndMessages(strokes); runCatching { wm.removeView(root) }; overlay = null }
-        fun button(t: String, f: (Button) -> Unit) = Button(s).apply { text = t; setOnClickListener { f(this) } }
         var naming = false
+        lateinit var root: FrameLayout
+        val bar = k.column().apply { background = k.panel(); setPadding(k.dp(14), k.dp(12), k.dp(14), k.dp(12)); isClickable = true }
+        val title = k.text("Gesture draw kijiye", 15f, bold = true).apply { gravity = Gravity.CENTER }
+        fun close() { main.removeCallbacksAndMessages(strokes); runCatching { wm.removeView(root) }; overlay = null; closePanel = null }
+        fun button(t: String, main: Boolean = false, f: (TextView) -> Unit) = k.text(t, 13.5f, if (main) Color.WHITE else k.ink, true, 1).apply {
+            gravity = Gravity.CENTER; background = k.round(if (main) k.accent else k.soft, 12); minHeight = k.dp(40)
+            setOnClickListener { f(this) }
+        }
+        fun row(vararg items: View) = k.row().also { r ->
+            items.forEach { r.addView(it, LinearLayout.LayoutParams(0, k.dp(40), 1f).apply { setMargins(k.dp(3), k.dp(3), k.dp(3), k.dp(3)) }) }
+            bar.addView(r, LinearLayout.LayoutParams(-1, -2))
+        }
         val lp = WindowManager.LayoutParams(-1, -1, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS, PixelFormat.TRANSLUCENT)
-        fun askName() {
+        fun showNaming() {
             main.removeCallbacksAndMessages(strokes)
-            if (strokes.isEmpty()) return
+            val d = draft ?: return
             naming = true
-            val size = Point(root.width, root.height)
+            // Only the panel stays on screen: a full-screen accessibility overlay would cover the keyboard.
+            lp.height = WindowManager.LayoutParams.WRAP_CONTENT
+            lp.flags = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+            lp.gravity = Gravity.TOP
+            root.setBackgroundColor(Color.TRANSPARENT)
             bar.removeAllViews()
-            val input = EditText(s).apply { hint = "Naam? (e.g. scroll down)"; setTextColor(Color.WHITE); setHintTextColor(Color.GRAY) }
-            val only = CheckBox(s).apply { text = "Special case: sirf is app mein"; setTextColor(Color.WHITE) }
+            fun field(h: String) = EditText(s).apply {
+                hint = h; textSize = 14f; setTextColor(k.ink); setHintTextColor(k.mute); background = k.round(k.soft, 12)
+                setPadding(k.dp(12), k.dp(8), k.dp(12), k.dp(8))
+                bar.addView(this, LinearLayout.LayoutParams(-1, -2).apply { setMargins(k.dp(3), k.dp(4), k.dp(3), k.dp(2)) })
+            }
+            title.text = "Gesture save karein"
+            bar.addView(title)
+            val name = field("Naam (e.g. next reel)")
+            val about = field("Yeh kya karta hai, kab chalana hai")
+            val only = CheckBox(s).apply { text = "Sirf is app mein"; setTextColor(k.ink) }
+            bar.addView(only)
             var confirmed = ""
-            label.text = "Is gesture ko kya bulaun?"
-            bar.addView(label); bar.addView(input); bar.addView(only)
-            fun json() = JSONObject().put("w", size.x).put("h", size.y)
-                .put("s", JSONArray(strokes.map { st -> JSONArray(st.pts.map { JSONArray(listOf(it[0], it[1], it[2])) }) })).toString()
             var testing = false
-            bar.addView(button("Test") {
+            row(button("Test") {
                 if (testing) return@button
                 testing = true
-                val data = json()
-                runCatching { wm.removeView(root) }   // the app underneath must receive the gesture
+                runCatching { wm.removeView(root) }
                 scope.launch {
-                    delay(300); play(data); delay(1200)
+                    delay(600); playNow(d.data); delay(800)
                     testing = false
                     if (overlay === root) runCatching { wm.addView(root, lp) }
                 }
+            }, button("Dobara") { draft = null; close(); open() })
+            row(button("Baad mein") { close() }, button("Save", true) {
+                val n = name.text.toString()
+                val why = saveDraft(s, n, about.text.toString(), only.isChecked, confirmed == key(n))
+                if (why == null) Toast.makeText(s, "Gesture save ho gaya", Toast.LENGTH_SHORT).show()
+                else { title.text = why; if ("Replace" in why) confirmed = key(n) }
             })
-            bar.addView(button("Dobara") { close(); open() })
-            bar.addView(button("Save") {
-                val n = norm(input.text.toString()); if (n.isEmpty()) return@button
-                val key = (if (only.isChecked) app else "") + "|" + n
-                if (prefs(s).contains(key) && confirmed != key) { confirmed = key; label.text = "'$n' pehle se hai. Replace ke liye dobara Save."; return@button }
-                prefs(s).edit().putString(key, json()).apply()
-                Toast.makeText(s, "Seekh liya: $n", Toast.LENGTH_SHORT).show(); close()
-            })
-            bar.addView(button("Cancel") { close() })
+            runCatching { wm.updateViewLayout(root, lp) }
+        }
+        fun finish() {
+            if (strokes.isEmpty()) return
+            val json = JSONObject().put("w", root.width).put("h", root.height)
+                .put("s", JSONArray(strokes.map { st -> JSONArray(st.pts.map { JSONArray(listOf(it[0], it[1], it[2])) }) })).toString()
+            draft = Draft(json, app)
+            strokes.clear(); root.invalidate()
+            showNaming()
         }
         root = object : FrameLayout(s) {
-            val paint = Paint().apply { color = 0xFF4FC3F7.toInt(); strokeWidth = 12f; strokeCap = Paint.Cap.ROUND }
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = k.accent; strokeWidth = 12f; strokeCap = Paint.Cap.ROUND }
             override fun dispatchDraw(c: Canvas) {
                 val o = IntArray(2); getLocationOnScreen(o)
                 strokes.forEach { st -> st.pts.forEachIndexed { i, p -> val q = st.pts[maxOf(0, i - 1)]; c.drawLine(q[0] - o[0], q[1] - o[1], p[0] - o[0], p[1] - o[1], paint) } }
@@ -225,7 +356,7 @@ object GestureTeach {
                     }
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
                         add(idx); live.remove(e.getPointerId(idx))
-                        if (a == MotionEvent.ACTION_UP && !multi) main.postAtTime({ askName() }, strokes, android.os.SystemClock.uptimeMillis() + 1500)
+                        if (a == MotionEvent.ACTION_UP && !multi) main.postAtTime({ finish() }, strokes, android.os.SystemClock.uptimeMillis() + 1500)
                     }
                     MotionEvent.ACTION_CANCEL -> { strokes.clear(); live.clear() }
                 }
@@ -234,21 +365,12 @@ object GestureTeach {
         }
         root.isMotionEventSplittingEnabled = false
         root.setBackgroundColor(0x44000000)
-        bar.addView(label)
-        bar.addView(button("Multi-tap / multi-step: OFF") { multi = !multi; main.removeCallbacksAndMessages(strokes); it.text = "Multi-tap / multi-step: " + if (multi) "ON" else "OFF" })
-        bar.addView(button("Done") { askName() })
-        bar.addView(button("Cancel") { close() })
-        var startX = 0f; var startY = 0f
-        label.text = "🔴 Learning…  ✥ yahan pakad kar panel khiskayein"
-        label.setPadding(8, 16, 8, 16)
-        label.setOnTouchListener { _, e ->
-            if (e.actionMasked == MotionEvent.ACTION_DOWN) { startX = e.rawX - bar.translationX; startY = e.rawY - bar.translationY }
-            else { bar.translationX = e.rawX - startX; bar.translationY = e.rawY - startY }
-            true
+        root.addView(bar, FrameLayout.LayoutParams(minOf(k.dp(320), s.resources.displayMetrics.widthPixels - k.dp(24)), -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = k.dp(40) })
+        if (draft == null) {
+            bar.addView(title)
+            row(button("Multi: OFF") { multi = !multi; main.removeCallbacksAndMessages(strokes); it.text = "Multi: " + if (multi) "ON" else "OFF" },
+                button("Done", true) { finish() }, button("Close") { close() })
         }
-        bar.setPadding(24, 16, 24, 16)
-        val width = (s.resources.displayMetrics.widthPixels * 0.7f).toInt()
-        root.addView(bar, FrameLayout.LayoutParams(width, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = 100 })
-        runCatching { wm.addView(root, lp); overlay = root }
+        runCatching { wm.addView(root, lp); overlay = root; closePanel = ::close; if (draft != null) showNaming() }
     }
 }

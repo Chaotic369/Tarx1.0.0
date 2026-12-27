@@ -89,6 +89,7 @@ return d&&d.video_id===id&&P.getPlayerState()===1&&P.getCurrentTime()>0.05?'play
     private var filling = false
     private var filledAt = 0L
     private var stalledSince = 0L
+    private var wantNext = false
 
     /** Called whenever the player reports its video: keeps the next one lined up. Main thread. */
     fun onSong(id: String) {
@@ -96,7 +97,7 @@ return d&&d.video_id===id&&P.getPlayerState()===1&&P.getCurrentTime()>0.05?'play
         // just after a switch the old video may still be reported
         if (id == history.lastOrNull() && android.os.SystemClock.elapsedRealtime() - switchedAt < 5_000L) return
         if (songNow.isNotEmpty()) history.add(songNow)
-        songNow = id; current = id
+        songNow = id; current = id; wantNext = false
         upcoming.removeAll { it == id || it in history }
         cueNext()
         if (upcoming.size < 3) fill(id)
@@ -122,15 +123,17 @@ return d&&d.video_id===id&&P.getPlayerState()===1&&P.getCurrentTime()>0.05?'play
                 Regex("\"(?:playlistPanelVideoRenderer|compactVideoRenderer)\":\\{.{0,3000}?\"videoId\":\"([\\w-]{11})\"|\"contentId\":\"([\\w-]{11})\"", RegexOption.DOT_MATCHES_ALL)
                     .findAll(text).map { it.groupValues[1].ifEmpty { it.groupValues[2] } }.distinct().take(20).toList()
             }.getOrDefault(emptyList())
-                .ifEmpty { com.tarx.app.browser.MoreSongs.like(PlayerService.current()?.artist.orEmpty()) }
+            val list = found.ifEmpty { com.tarx.app.browser.MoreSongs.like(PlayerService.current()?.artist.orEmpty()) }
             main.post {
                 filling = false
-                if (!active || songNow != id) return@post
-                var fresh = found.filter { it != id && it !in history && it !in upcoming }
+                if (!active) return@post
+                if (songNow != id) { if (upcoming.isEmpty()) fill(songNow); return@post }
+                var fresh = list.filter { it != id && it !in history && it !in upcoming }
                 // everything in the mix was already heard: repeat older ones rather than stop
-                if (fresh.isEmpty() && upcoming.isEmpty()) fresh = found.filter { it != id && it !in history.takeLast(5) }
+                if (fresh.isEmpty() && upcoming.isEmpty()) fresh = list.filter { it != id && it !in history.takeLast(5) }
                 upcoming.addAll(fresh)
                 cueNext()
+                if (wantNext && upcoming.isNotEmpty()) { wantNext = false; step(true) }
             }
         }.start()
     }
@@ -140,7 +143,12 @@ return d&&d.video_id===id&&P.getPlayerState()===1&&P.getCurrentTime()>0.05?'play
         val native = appContext?.let { exo(it) } == true
         val g = ghost
         if (g == null && !native) return false
-        val id = (if (forward) upcoming.removeFirstOrNull() else history.removeLastOrNull()) ?: return false
+        val id = (if (forward) upcoming.removeFirstOrNull() else history.removeLastOrNull())
+        if (id == null) {
+            // Nothing lined up yet (the native player has no other retry): fetch, then move on.
+            if (forward && native && songNow.isNotEmpty()) { wantNext = true; fill(songNow) }
+            return false
+        }
         if (songNow.isNotEmpty()) { if (forward) history.add(songNow) else upcoming.add(0, songNow) }
         songNow = id; current = id; switchedAt = android.os.SystemClock.elapsedRealtime()
         if (!native && embedded) g?.evaluateJavascript("tarxCross('$id',1200)||tarxLoad('$id')", null) else appContext?.let { playAsync(it, id, "Music") }
@@ -425,7 +433,7 @@ return d&&d.video_id===id&&P.getPlayerState()===1&&P.getCurrentTime()>0.05?'play
         if (!active) return
         turn++
         active = false
-        history.clear(); upcoming.clear(); songNow = ""
+        history.clear(); upcoming.clear(); songNow = ""; wantNext = false
         FastPlayer.stop()
         main.post {
             ghost?.let { if (embedded) it.evaluateJavascript("window.tarxStop&&tarxStop()", null) else loadShell(it) }

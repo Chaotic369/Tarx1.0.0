@@ -10,7 +10,10 @@ import org.json.JSONArray
 
 /** The user's own recorded touches. Points are [x, y, ms, pressure, radius], x and y as 0..1 of the screen. */
 object TouchGestures {
-    private fun store(c: Context) = c.getSharedPreferences("touch_gestures", Context.MODE_PRIVATE)
+    private fun store(c: Context) = c.getSharedPreferences("touch_gestures", Context.MODE_PRIVATE).also {
+        // Old recorded touches are removed once.
+        if (!it.getBoolean("wiped_v2", false)) it.edit().remove("data").putBoolean("wiped_v2", true).apply()
+    }
     fun load(c: Context): String = store(c).getString("data", null)
         ?: runCatching { c.assets.open("touch_default.json").bufferedReader().use { it.readText() } }.getOrDefault("[]")
 

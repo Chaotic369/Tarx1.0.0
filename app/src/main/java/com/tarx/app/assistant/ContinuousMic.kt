@@ -23,6 +23,9 @@ class ContinuousMic(private val muted: () -> Boolean, private val level: (Float)
     @Volatile private var running = false
     @Volatile private var voiced = 0
 
+    /** Also gets every frame the recogniser gets (Vosk command mode). */
+    internal var ear: (() -> VoskFire.Ear?)? = null
+
     /** The recogniser returned words: it is hearing us. */
     fun heard() { voiced = 0 }
 
@@ -46,6 +49,7 @@ class ContinuousMic(private val muted: () -> Boolean, private val level: (Float)
         Thread({
             var fx: MicFx.Fx? = null
             val frame = ByteArray(640)   // 20 ms
+            val second = runCatching { ear?.invoke() }.getOrNull()
             try {
                 ParcelFileDescriptor.AutoCloseOutputStream(pipe[1]).use { out ->
                     fx = MicFx.attach(rec.audioSessionId)   // the phone's echo / noise cancelling, so music is less in the way
@@ -62,11 +66,12 @@ class ContinuousMic(private val muted: () -> Boolean, private val level: (Float)
                         level((rms / 4000.0).toFloat().coerceIn(0f, 1f))
                         if (frames++ % 25 == 0) musicOn = music()
                         if (rms > 1500 && !musicOn && ++voiced == DEAF_FRAMES) deaf()   // music is not speech
+                        second?.feed(frame, n)
                         out.write(frame, 0, n)
                     }
                 }
             } catch (_: Exception) {   // the recogniser closed its end
-            } finally { runCatching { rec.stop() }; fx?.release(); rec.release() }
+            } finally { second?.close(); runCatching { rec.stop() }; fx?.release(); rec.release() }
         }, "tarx-continuous-mic").start()
         return true
     }
