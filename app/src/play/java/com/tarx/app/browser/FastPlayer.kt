@@ -17,4 +17,10 @@ object FastPlayer {
     var onEnded: (() -> Unit)? = null
     fun status(done: (String, Long, Long, Boolean) -> Unit) {}
     fun seek(ms: Long) {}
+    fun quality(value: Int) {}
+    fun youtubeQuality(ctx: Context) {}
+    fun saavnId(query: String) = query
+    suspend fun findSaavn(ctx: Context, query: String): String? = null
+    fun saavnInfo(id: String): Triple<String, String, String>? = null
+    fun saavnMore(id: String): List<String> = emptyList()
 }

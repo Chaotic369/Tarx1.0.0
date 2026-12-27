@@ -102,7 +102,7 @@ object AppVoice {
         val app = TarxApp.get(ctx)
         val job = Runnable { scope.launch { runCatching { c.exec(app) }; push("sync") } }
         if (pendKey == c.key) { pend?.let { main.removeCallbacks(it) }; pend = null; pendKey = "" }
-        if (c.delayMs <= 0L || noWait(ctx)) job.run() else { pend = job; pendKey = c.key; main.postDelayed(job, c.delayMs) }
+        if (c.delayMs <= 0L || InstantControls.noWait(ctx)) job.run() else { pend = job; pendKey = c.key; main.postDelayed(job, c.delayMs) }
         return c
     }
 

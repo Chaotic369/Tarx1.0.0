@@ -100,6 +100,7 @@ object SongPlay {
         if (q.length < 3) return
         latest = q
         keepWarm()
+        if (com.tarx.app.browser.TarxPlayer.saavn(ctx)) { com.tarx.app.browser.TarxPlayer.prepare(ctx, com.tarx.app.browser.FastPlayer.saavnId(q)); return }
         val hit = cached(ctx, q)
         if (hit != null) { com.tarx.app.browser.TarxPlayer.prepare(ctx, hit); return }
         val search = lookup(ctx, q)
@@ -118,9 +119,13 @@ object SongPlay {
         val t0 = android.os.SystemClock.elapsedRealtime()
         val stopped = stops
         prefs(ctx).edit().putString("last song query", q).apply()
-        val hit = cached(ctx, q)
         loading++
-        val id = try { hit ?: lookup(ctx, q).await() } finally { loading-- }
+        var hit: String? = null
+        val id = try {
+            val saavn = if (com.tarx.app.browser.TarxPlayer.saavn(ctx)) com.tarx.app.browser.FastPlayer.findSaavn(ctx, q) else null
+            hit = saavn ?: cached(ctx, q)
+            hit ?: lookup(ctx, q).await()
+        } finally { loading-- }
         if (stopped != stops) return true   // "stop" was said while searching
         Perf.log("song.id", android.os.SystemClock.elapsedRealtime() - t0, if (hit != null) "cached" else "searched")
         val ok = com.tarx.app.browser.TarxPlayer.play(ctx, id, q)

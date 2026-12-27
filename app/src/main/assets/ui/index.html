@@ -1643,7 +1643,10 @@ function renderSettings(){
     +ovSl('Orb size','ovsz',p.overlayOrb||60,44,100,2,' dp')
     +'<div class="row"><button class="chip sp" data-a="ovreset">Reset overlay</button></div>',(p.overlayOpacity==null?96:p.overlayOpacity)+'%');}
   ov+=wdgPanel();
-  let songs='';songs+='<div class="card"><span class="albl">Play songs in</span><div class="chips">'+[['ask','Ask me'],['youtube','YouTube app'],['spotify','Spotify'],['ytmusic','YT Music'],['brave','Brave'],['internal','Tarx direct'],['exo','Exo Instant']].map(x=>'<button class="chip'+((p.songPlayer||'ask')===x[0]?' p':'')+'" data-a="songPlayer" data-id="'+x[0]+'">'+x[1]+'</button>').join('')+'</div></div>';
+  let songs='';songs+='<div class="card"><span class="albl">Play songs in</span><div class="chips">'+[['ask','Ask me'],['youtube','YouTube app'],['spotify','Spotify'],['ytmusic','YT Music'],['brave','Brave'],['internal','Tarx direct'],['exo','Exo Instant']].map(x=>'<button class="chip'+((p.songPlayer||'ask')===x[0]?' p':'')+'" data-a="songPlayer" data-id="'+x[0]+'">'+x[1]+'</button>').join('')+'</div>'
+    +(p.songPlayer==='exo'?'<span class="albl">Exo Instant source</span><div class="chips">'+[['yt','YouTube'],['sv','JioSaavn']].map(x=>'<button class="chip'+(!!p.exoSaavn===(x[0]==='sv')?' p':'')+'" data-a="exoSrc" data-id="'+x[0]+'">'+x[1]+'</button>').join('')+'</div>':'')
+    +(p.songPlayer==='exo'&&p.exoSaavn?'<span class="albl">JioSaavn quality</span><div class="chips">'+[48,96,160,320].map(k=>'<button class="chip'+((p.saavnKbps||48)===k?' p':'')+'" data-a="saavnKbps" data-id="'+k+'">'+k+' kbps</button>').join('')+'</div>':'')
+    +(p.songPlayer==='exo'&&!p.exoSaavn?'<span class="albl">YouTube quality (up to)</span><div class="chips">'+[64,128,160,256].map(k=>'<button class="chip'+((p.ytKbps||160)===k?' p':'')+'" data-a="ytKbps" data-id="'+k+'">'+k+' kbps</button>').join('')+'</div><div class="mut">256 plays only if YouTube offers it (normally Premium only); otherwise you get the best available.</div>':'')+'</div>';
   g3+='<button class="btn g" data-a="ovPage">'+ic('layers')+'<span>Overlays, widgets &amp; pop-ups</span></button>';
   const hc=h=>{if(!h)return '';const warn=h.show?'<div class="hl"><b>'+esc(h.headline)+'</b><ol>'+h.steps.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ol></div>':'';
     const st=h.connected?'Running':(h.enabledInSettings?'On in Android, not running':'Off');
@@ -1778,6 +1781,9 @@ function saveInsSoon(){clearTimeout(INS_T);INS_T=setTimeout(()=>saveIns(false),2
 /* ---------- actions (click delegation) ---------- */
 const ACT={
   songPlayer(d){S.prefs.songPlayer=d.id;sp('songPlayer',d.id);renderSettings()},
+  saavnKbps(d){S.prefs.saavnKbps=+d.id;sp('saavnKbps',+d.id);renderSettings()},
+  ytKbps(d){S.prefs.ytKbps=+d.id;sp('ytKbps',+d.id);renderSettings()},
+  exoSrc(d){S.prefs.exoSaavn=d.id==='sv';sp('exoSaavn',S.prefs.exoSaavn);renderSettings()},
   ovPage(){S.ovPage=true;renderSettings()},
   ovBack(){S.ovPage=false;renderSettings()},
   actTab(d){actPg(d.id)},

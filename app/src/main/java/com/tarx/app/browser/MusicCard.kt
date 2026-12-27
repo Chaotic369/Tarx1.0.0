@@ -100,7 +100,7 @@ internal object MusicCard {
                 words.text = "Finding lyrics\u2026"
                 scroll.scrollTo(0, 0)
                 val mine = ++request
-                val video = if (t.controller == null) PlayerService.videoId else ""
+                val video = if (t.controller == null) PlayerService.videoId.takeUnless { it.startsWith("sv:") }.orEmpty() else ""
                 Thread {
                     val found = runCatching { Lyrics.find(t.title, t.artist, t.length / 1000L, video) }
                     main.post {

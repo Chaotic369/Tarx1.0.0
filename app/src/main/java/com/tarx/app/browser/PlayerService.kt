@@ -100,11 +100,13 @@ class PlayerService : Service() {
         videoId = id
         Thread {
             fun open(url: String) = URL(url).openConnection().apply { connectTimeout = 4000; readTimeout = 4000 }.getInputStream()
-            val info = runCatching {
+            val saavn = if (id.startsWith("sv:")) FastPlayer.saavnInfo(id) else null
+            val info = if (saavn != null) org.json.JSONObject().put("title", saavn.first).put("author_name", saavn.second) else runCatching {
                 org.json.JSONObject(open("https://www.youtube.com/oembed?format=json&url=https://www.youtube.com/watch?v=$id").use { it.readBytes().decodeToString() })
             }.getOrNull()
-            val picture = listOf("maxresdefault", "mqdefault").firstNotNullOfOrNull { size ->
-                runCatching { open("https://i.ytimg.com/vi/$id/$size.jpg").use { BitmapFactory.decodeStream(it) } }.getOrNull()
+            val pictures = if (saavn != null) listOf(saavn.third) else listOf("maxresdefault", "mqdefault").map { "https://i.ytimg.com/vi/$id/$it.jpg" }
+            val picture = pictures.firstNotNullOfOrNull { address ->
+                runCatching { open(address).use { BitmapFactory.decodeStream(it) } }.getOrNull()
             }?.let { if (it.width > 640) Bitmap.createScaledBitmap(it, 640, it.height * 640 / it.width, true) else it }
             main.post {
                 if (session == null || shownId != id) return@post

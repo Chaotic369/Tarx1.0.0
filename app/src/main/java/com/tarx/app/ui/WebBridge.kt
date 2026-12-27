@@ -191,7 +191,7 @@ class WebBridge(private val a: MainActivity) {
         put("volumeDoubleDown", p.volumeDoubleDown); put("volumeUpDown", p.volumeUpDown); put("floatingButton", p.floatingButton); put("coachEnabled", com.tarx.app.executor.CoachMode.enabled(app))
         put("confirmRisky", p.confirmRisky); put("tarxFirst", p.tarxFirst); put("turboSteps", p.turboSteps); put("speedMode", com.tarx.app.data.SpeedMode.of(p)); put("hasGeminiKey", p.hasGeminiKey)
         put("externalTriggers", p.externalTriggers); put("liveModel", p.liveModel); put("instantModel", p.instantModel); put("liveVoice", p.liveVoice); put("voices", buildJsonArray { com.tarx.app.assistant.Voices.STANDARD.forEach { add(JsonPrimitive(it)) } }); put("humour", p.humour)
-        put("songPlayer", com.tarx.app.assistant.SongPlay.player(app)); put("overlayOpacity", p.overlayOpacity); put("overlayBg", p.overlayBg); put("overlayText", p.overlayText); put("overlayRadius", p.overlayRadius); put("overlayOrb", p.overlayOrb); put("overlayOutline", p.overlayOutline); put("voiceOutput", p.voiceOutput); put("autoSaveTasks", p.autoSaveTasks); put("accent", p.accent); put("widgets", p.widgets); put("theme", com.tarx.app.data.ThemeMode.get(app))
+        put("songPlayer", com.tarx.app.assistant.SongPlay.player(app)); put("exoSaavn", com.tarx.app.assistant.Defaults.exoSaavn(app)); put("saavnKbps", com.tarx.app.assistant.Defaults.saavnKbps(app)); put("ytKbps", com.tarx.app.assistant.Defaults.ytKbps(app)); put("overlayOpacity", p.overlayOpacity); put("overlayBg", p.overlayBg); put("overlayText", p.overlayText); put("overlayRadius", p.overlayRadius); put("overlayOrb", p.overlayOrb); put("overlayOutline", p.overlayOutline); put("voiceOutput", p.voiceOutput); put("autoSaveTasks", p.autoSaveTasks); put("accent", p.accent); put("widgets", p.widgets); put("theme", com.tarx.app.data.ThemeMode.get(app))
         put("liveEngine", p.liveEngine); put("songWords", com.tarx.app.assistant.SongWords.on(app)); put("noWait", com.tarx.app.assistant.InstantControls.noWait(app)); put("aiFirst", com.tarx.app.assistant.Shortcuts.aiFirst(app)); put("localSpeak", p.localSpeak); put("localOffline", p.localOffline); put("askBeforeSend", p.askBeforeSend); put("autoReadScreen", p.autoReadScreen); put("searchBrowser", p.searchBrowser)
         put("autoPinPay", p.autoPinPay); put("hasSavedPin", p.hasSavedPin); put("userRules", buildJsonArray { p.userRules.forEach { add(it) } })
         put("liveModels", buildJsonArray { LIVE_MODELS.forEach { (id, d) -> addJsonObject { put("id", id); put("desc", d) } } })
@@ -785,6 +785,15 @@ class WebBridge(private val a: MainActivity) {
             "overlayText" -> { s.setOverlayText(v.float); app.overlay.applyPrefs(s.prefs.first()) }
             "overlayRadius" -> { s.setOverlayRadius(v.float.toInt()); app.overlay.applyPrefs(s.prefs.first()) }
             "songPlayer" -> com.tarx.app.assistant.SongPlay.setPlayer(app, v.content)
+            "saavnKbps" -> v.content.toInt().let { kbps ->
+                com.tarx.app.assistant.Defaults.setSaavnKbps(app, kbps)
+                android.os.Handler(android.os.Looper.getMainLooper()).post { com.tarx.app.browser.FastPlayer.quality(kbps) }
+            }
+            "ytKbps" -> {
+                com.tarx.app.assistant.Defaults.setYtKbps(app, v.content.toInt())
+                android.os.Handler(android.os.Looper.getMainLooper()).post { com.tarx.app.browser.FastPlayer.youtubeQuality(app) }
+            }
+            "exoSaavn" -> com.tarx.app.assistant.Defaults.setExoSaavn(app, v.boolean)
             "overlayOrb" -> { s.setOverlayOrb(v.float.toInt()); app.overlay.applyPrefs(s.prefs.first()) }
             "overlayOutline" -> { s.setOverlayOutline(v.boolean); app.overlay.applyPrefs(s.prefs.first()) }
             "voiceOutput" -> s.setVoiceOutput(v.content)

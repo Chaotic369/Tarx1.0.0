@@ -108,12 +108,16 @@ object FastPlayer {
     }
     private val started: Unit by lazy { NewPipe.init(Net) }
 
-    private fun open(c: Context) { if (disk == null) disk = c.applicationContext.getSharedPreferences("fast_streams", Context.MODE_PRIVATE) }
+    private fun open(c: Context) {
+        kbps = com.tarx.app.assistant.Defaults.saavnKbps(c)
+        ytKbps = com.tarx.app.assistant.Defaults.ytKbps(c)
+        if (disk == null) disk = c.applicationContext.getSharedPreferences("fast_streams", Context.MODE_PRIVATE)
+    }
 
     /** The address last found for a song, live or expired. Its format also names the audio saved on the phone. */
-    private fun known(id: String): Stream? = addresses[id] ?: disk?.getString(id, null)?.let { v ->
+    private fun known(id: String): Stream? = (addresses[id] ?: disk?.getString(id, null)?.let { v ->
         v.substringBefore('|').toLongOrNull()?.let { Stream(v.substringAfter('|'), it) }
-    }?.also { addresses[id] = it }
+    }?.also { addresses[id] = it })?.let { if (id.startsWith(SV)) Stream(toSaavnBitrate(it.url, kbps), it.until) else it }
 
     private fun cached(id: String): Stream? = known(id)?.takeIf { it.until > System.currentTimeMillis() }
 
@@ -127,7 +131,8 @@ object FastPlayer {
 
     private fun forget(id: String) { addresses.remove(id); running.remove(id); disk?.edit()?.remove(id)?.apply() }
 
-    private fun audioKey(id: String, url: String) = "$id." + (Uri.parse(url).getQueryParameter("itag") ?: "0")
+    private fun audioKey(id: String, url: String) = "$id." +
+        if (id.startsWith(SV)) SAAVN_QUALITY.find(url)?.groupValues?.get(1) ?: "0" else Uri.parse(url).getQueryParameter("itag") ?: "0"
 
     /** Streamed audio, on the phone. Null when it cannot be opened: songs then only stream. */
     @Synchronized
@@ -147,11 +152,12 @@ object FastPlayer {
         running[id]?.takeIf { !it.isCompleted }?.let { return it }
         return io.async {
             val found = runCatching {
+                if (id.startsWith(SV)) return@runCatching saavnSearch(id.removePrefix(SV), 3).firstOrNull()?.let { saavnStream(id, it) }
                 started
                 val ex = ServiceList.YouTube.getStreamExtractor("https://www.youtube.com/watch?v=$id")
                 ex.fetchPage()
                 val all = ex.audioStreams.filter { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
-                val pick = all.filter { it.averageBitrate <= 160 }.maxByOrNull { it.averageBitrate } ?: all.firstOrNull()
+                val pick = all.filter { it.averageBitrate <= ytKbps }.maxByOrNull { it.averageBitrate } ?: all.minByOrNull { it.averageBitrate }
                 pick?.content?.let { url ->
                     val expire = Uri.parse(url).getQueryParameter("expire")?.toLongOrNull()
                     Stream(url, if (expire != null) expire * 1000 - 60_000 else System.currentTimeMillis() + 1_800_000)
@@ -161,6 +167,104 @@ object FastPlayer {
             found
         }.also { running[id] = it }
     }
+
+    // ---- JioSaavn: ids are "sv:<song asked for>", so buffering, caching and recent songs work the same ----
+    private const val SV = "sv:"
+    private const val SAAVN_DES_KEY = "38346591"
+    private const val SAAVN_UA =
+        "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+    private val SAAVN_QUALITY = Regex("_(12|48|96|160|320)\\.mp4$", RegexOption.IGNORE_CASE)
+
+    /** JioSaavn quality for songs loaded from now on: 48, 96, 160 or 320. */
+    @Volatile private var kbps = 48
+
+    /** Main thread. Songs buffered at the old quality are dropped; the playing one finishes as it is. */
+    fun quality(value: Int) {
+        kbps = value
+        kept.keys.filter { it.startsWith(SV) }.forEach { id -> kept.remove(id)?.let { retire(it) } }
+        if (spareId?.startsWith(SV) == true) { spare?.let { retire(it) }; spare = null; spareId = null }
+    }
+
+    /** Highest YouTube audio bitrate to pick. */
+    @Volatile private var ytKbps = 160
+
+    /** Main thread. Forgets YouTube addresses and buffered songs of the old quality; the playing one finishes as it is. */
+    fun youtubeQuality(ctx: Context) {
+        open(ctx)
+        val old = (addresses.keys + disk?.all?.keys.orEmpty()).filter { !it.startsWith(SV) && !it.startsWith("info:") && it != nowId }
+        old.forEach { forget(it) }
+        kept.keys.filter { !it.startsWith(SV) }.forEach { id -> kept.remove(id)?.let { retire(it) } }
+        if (spareId?.startsWith(SV) == false) { spare?.let { retire(it) }; spare = null; spareId = null }
+    }
+
+    private class Saavn(val title: String, val artist: String, val image: String, val url: String)
+
+    fun saavnId(query: String) = SV + query.lowercase().replace(Regex("[,|\\s]+"), " ").trim()
+
+    /** The id to play when JioSaavn has the song; null = use YouTube. */
+    suspend fun findSaavn(ctx: Context, query: String): String? {
+        open(ctx)
+        val id = saavnId(query)
+        return id.takeIf { local(ctx.applicationContext, id) != null || fetch(id, countFailure = false).await() != null }
+    }
+
+    /** Title, artist and picture address. */
+    fun saavnInfo(id: String): Triple<String, String, String>? =
+        disk?.getString("info:$id", null)?.split('\u0001')?.takeIf { it.size == 3 }?.let { Triple(it[0], it[1], it[2]) }
+
+    /** More songs by the same artist, for "next". Blocking. */
+    fun saavnMore(id: String): List<String> {
+        val now = saavnInfo(id) ?: return emptyList()
+        return saavnSearch(now.second.ifBlank { now.first }, 15).filter { !it.title.equals(now.first, true) }.map {
+            val next = saavnId("${it.title} ${it.artist}")
+            keep(next, saavnStream(next, it))
+            next
+        }.distinct()
+    }
+
+    private fun saavnStream(id: String, t: Saavn): Stream {
+        disk?.edit()?.putString("info:$id", listOf(t.title, t.artist, t.image).joinToString("\u0001"))?.apply()
+        return Stream(t.url, System.currentTimeMillis() + 1_800_000)
+    }
+
+    private fun saavnSearch(query: String, count: Int): List<Saavn> {
+        val url = "https://www.jiosaavn.com/api.php" +
+            "?__call=search.getResults&_format=json&_marker=0&api_version=4&ctx=web6dot0&n=$count&p=1&q=${Uri.encode(query)}"
+        val req = okhttp3.Request.Builder().url(url).header("User-Agent", SAAVN_UA).header("Accept", "application/json").build()
+        return http.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return@use emptyList<Saavn>()
+            val raw = resp.body?.string().orEmpty().trim()
+            val start = raw.indexOf('{')
+            if (start < 0) return@use emptyList<Saavn>()
+            val results = org.json.JSONObject(raw.substring(start)).optJSONArray("results") ?: return@use emptyList<Saavn>()
+            (0 until results.length()).mapNotNull { i ->
+                val item = results.optJSONObject(i) ?: return@mapNotNull null
+                val more = item.optJSONObject("more_info")
+                val enc = more?.optString("encrypted_media_url", "").orEmpty().ifBlank { item.optString("encrypted_media_url", "") }
+                val link = if (enc.isBlank()) null else decryptSaavnUrl(enc)
+                link?.let {
+                    Saavn(
+                        clean(item.optString("title", "").ifBlank { item.optString("song", query) }),
+                        clean(more?.optJSONObject("artistMap")?.optJSONArray("primary_artists")?.optJSONObject(0)?.optString("name").orEmpty()),
+                        item.optString("image", "").replace("150x150", "500x500"),
+                        toSaavnBitrate(it, kbps)
+                    )
+                }
+            }
+        }
+    }
+
+    private fun decryptSaavnUrl(encrypted: String): String? = runCatching {
+        val cipher = javax.crypto.Cipher.getInstance("DES/ECB/PKCS5Padding")
+        cipher.init(javax.crypto.Cipher.DECRYPT_MODE, javax.crypto.spec.SecretKeySpec(SAAVN_DES_KEY.toByteArray(Charsets.UTF_8), "DES"))
+        val plain = String(cipher.doFinal(android.util.Base64.decode(encrypted.trim(), android.util.Base64.DEFAULT)), Charsets.UTF_8).trim()
+        if (plain.startsWith("http://")) "https://${plain.removePrefix("http://")}" else plain
+    }.getOrNull()?.takeIf { it.startsWith("https://") }
+
+    private fun toSaavnBitrate(url: String, kbps: Int): String =
+        if (SAAVN_QUALITY.containsMatchIn(url)) SAAVN_QUALITY.replace(url, "_$kbps.mp4") else url
+
+    private fun clean(s: String): String = s.replace("&quot;", "").replace("&amp;", "&").replace("&#039;", "'").replace("&apos;", "'").trim()
 
     /** Opened only for audio that is not on the phone: finds a live address for the song and reads from it. */
     private class SongSource(private val net: DataSource) : DataSource {
@@ -189,8 +293,20 @@ object FastPlayer {
 
         private fun openAt(spec: DataSpec, id: String, s: Stream): Long {
             // bytes of two formats must never be mixed in one saved file
-            if (spec.key != null && spec.key != audioKey(id, s.url)) throw IOException("the song is offered in another format now")
-            return net.open(spec.withUri(Uri.parse(s.url)))
+            if (!id.startsWith(SV) && spec.key != null && spec.key != audioKey(id, s.url)) throw IOException("the song is offered in another format now")
+            if (!id.startsWith(SV)) return net.open(spec.withUri(Uri.parse(s.url)))
+            // the quality this player was loaded with, then lower ones if the song has no file at it
+            val asked = spec.key?.substringAfterLast('.')?.toIntOrNull()?.takeIf { it > 0 } ?: kbps
+            val order = listOf(asked, 160, 96, 48).filter { it <= asked }.distinct()
+            var failure: HttpDataSource.InvalidResponseCodeException? = null
+            for (rate in order) try {
+                return net.open(spec.withUri(Uri.parse(toSaavnBitrate(s.url, rate))).withAdditionalHeaders(mapOf("User-Agent" to SAAVN_UA)))
+            } catch (e: HttpDataSource.InvalidResponseCodeException) {
+                if (e.responseCode != 403 && e.responseCode != 404) throw e
+                runCatching { net.close() }
+                failure = e
+            }
+            throw failure ?: IOException("no stream for the song")
         }
 
         override fun read(buffer: ByteArray, offset: Int, length: Int) = net.read(buffer, offset, length)
@@ -232,7 +348,7 @@ object FastPlayer {
 
     private fun ExoPlayer.load(id: String, s: Stream) {
         playWhenReady = false
-        setMediaItem(MediaItem.Builder().setUri("tarx://song/$id").setCustomCacheKey(audioKey(id, s.url)).build())
+        setMediaItem(MediaItem.Builder().setUri("tarx://song/${Uri.encode(id)}").setCustomCacheKey(audioKey(id, s.url)).build())
         prepare()
     }
 

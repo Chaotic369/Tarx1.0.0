@@ -112,7 +112,7 @@ return d&&d.video_id===id&&P.getPlayerState()===1&&P.getCurrentTime()>0.05?'play
         if (filling) return
         filling = true; filledAt = android.os.SystemClock.elapsedRealtime()
         Thread {
-            val found = runCatching {
+            val found = if (id.startsWith("sv:")) runCatching { FastPlayer.saavnMore(id) }.getOrDefault(emptyList()) else runCatching {
                 val c = java.net.URL("https://www.youtube.com/youtubei/v1/next?prettyPrint=false").openConnection() as java.net.HttpURLConnection
                 c.connectTimeout = 4000; c.readTimeout = 4000; c.doOutput = true
                 c.setRequestProperty("Content-Type", "application/json")
@@ -180,6 +180,8 @@ return d&&d.video_id===id&&P.getPlayerState()===1&&P.getCurrentTime()>0.05?'play
     /** "Exo Instant" chosen in Settings: only the native player is used. */
     private fun exo(ctx: Context) = (FastPlayer.available && com.tarx.app.assistant.Defaults.music(ctx) == "exo")
         .also { FastPlayer.exclusive = it }
+
+    fun saavn(ctx: Context) = exo(ctx) && com.tarx.app.assistant.Defaults.exoSaavn(ctx)
 
     private fun dropGhost() {
         ghost?.let { g -> runCatching { g.context.getSystemService(android.view.WindowManager::class.java).removeView(g); g.destroy() } }

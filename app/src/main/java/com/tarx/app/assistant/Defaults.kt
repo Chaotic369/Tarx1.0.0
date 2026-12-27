@@ -17,6 +17,16 @@ object Defaults {
         return p.getString("p", null)?.takeIf { it in DefaultsTalk.NAMES } ?: "internal"
     }
 
+    /** Where Exo Instant takes its audio from: JioSaavn, or YouTube. */
+    fun exoSaavn(c: Context) = prefs(c).getBoolean("exo_saavn", false)
+    fun setExoSaavn(c: Context, on: Boolean) { prefs(c).edit().putBoolean("exo_saavn", on).apply() }
+
+    fun saavnKbps(c: Context) = prefs(c).getInt("saavn_kbps", 48)
+    fun setSaavnKbps(c: Context, kbps: Int) { prefs(c).edit().putInt("saavn_kbps", kbps).apply() }
+
+    fun ytKbps(c: Context) = prefs(c).getInt("yt_kbps", 160)
+    fun setYtKbps(c: Context, kbps: Int) { prefs(c).edit().putInt("yt_kbps", kbps).apply() }
+
     fun setMusic(c: Context, app: String) {
         if (app in DefaultsTalk.NAMES) prefs(c).edit().putString("p", app).apply()
         else prefs(c).edit().remove("p").apply()
