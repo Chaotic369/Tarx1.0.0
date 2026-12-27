@@ -20,6 +20,7 @@ internal class CardUi(private val k: Kit, private val open: (String) -> Unit, pr
     /** The card for [data]: weather, a special answer, or search results. */
     fun build(heading: String, data: JSONObject, limit: Int): View {
         CardCommands.clear()
+        data.optJSONObject("report")?.let { r -> return frame(Solid.SEARCH, heading, limit, null) { body -> ReportCard.fill(k, body, r, open) } }
         data.optJSONObject("weather")?.let { return frame(null, it.getString("place"), limit, link = WebData.searchUrl("weather " + it.getString("place"))) { body -> WeatherView.fill(k, body, it, heading, host) } }
         data.optJSONObject("places")?.let { p ->
             return frame(Solid.PIN, "Places near " + p.optString("area", "you"), limit, null) { body -> PlacesCard.fill(k, body, p) }

@@ -585,6 +585,32 @@ class LiveSession(internal val app: TarxApp) {
         return true
     }
 
+    private var researchJob: kotlinx.coroutines.Job? = null
+
+    private fun startResearch(topic: String, town: String, count: Int): String {
+        if (liveKey.isEmpty()) return "FAILED: research needs a Live session with a Gemini key."
+        if (researchJob?.isActive == true) return "Research is already running. Say nothing."
+        researchJob = scope.launch {
+            val note = try {
+                val engine = com.tarx.app.research.ResearchEngine(java.io.File(app.filesDir, "research"), liveKey)
+                val html = engine
+                    .run(topic, town, count.coerceIn(1, 30)) { android.util.Log.i("Tarx", "research $it") }
+                val name = "tarx-research-${System.currentTimeMillis()}.html"
+                if (android.os.Build.VERSION.SDK_INT >= 29) {
+                    val v = android.content.ContentValues().apply { put("_display_name", name); put("mime_type", "text/html") }
+                    val uri = app.contentResolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, v)!!
+                    app.contentResolver.openOutputStream(uri)!!.use { it.write(html.toByteArray()) }
+                } else java.io.File(app.getExternalFilesDir(null), name).writeText(html)
+                val shown = com.tarx.app.browser.FloatingBrowser.open(app, "$topic near $town")
+                if (shown) { com.tarx.app.browser.FloatingBrowser.show(org.json.JSONObject().put("report", engine.card)); com.tarx.app.browser.FloatingBrowser.hold(3600) }
+                "Research finished. The report $name is in Downloads" + (if (shown) " and on the card." else ".") + " Tell the user now."
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e
+            } catch (e: Exception) { "Research failed: ${e.javaClass.simpleName}. Tell the user." }
+            ws?.send(buildJsonObject { putJsonObject("realtimeInput") { put("text", "(App note: $note)") } }.toString())
+        }
+        return "Research started in the background. Do not reply until the app note says it is finished."
+    }
+
     private fun connect(key: String, token: Int) {
         liveKey = key
         val clean = { s: String? -> (s ?: "").replace(key, "…") }
@@ -694,7 +720,7 @@ class LiveSession(internal val app: TarxApp) {
 
     private fun setupMessage(): String = buildJsonObject {
         sessionVoice = app.latestPrefs.liveVoice
-        val diet = ToolDiet.split(app, declarations())
+        val diet = ToolDiet.split(app, JsonArray(declarations() + com.tarx.app.research.ResearchEngine.DECLARATION))
         putJsonObject("setup") {
             put("model", "models/$liveModel")
             putJsonObject("generationConfig") { putJsonArray("responseModalities") { add("AUDIO") }; putJsonObject("speechConfig") { putJsonObject("voiceConfig") { putJsonObject("prebuiltVoiceConfig") { put("voiceName", Voices.forModel(sessionVoice, liveModel)) } } } }
@@ -1548,6 +1574,7 @@ class LiveSession(internal val app: TarxApp) {
                                     else pendingVideoShot = b64
                                     "Annotated Set-of-Mark screenshot sent (#1, #2... match tap_node/drag_node; edge rulers 0.0-1.0 match tap_coordinates/drag). Text read from it:\n" + lines.take(60).joinToString("\n") { "\"${it.text}\" @" + (if (com.tarx.app.data.SpeedMode.accurate(app)) "%.3f,%.3f" else "%.2f,%.2f").format(it.cx.toFloat() / w, it.cy.toFloat() / h) }
                                 }
+                                "research_places" -> { desc = "Research"; startResearch(s("topic"), s("town"), s("count").toIntOrNull() ?: 20) }
                                 "task_plan" -> { desc = "Plan"; (planUnproven(s("action"), s("value")) ?: TaskPlan.apply(app, s("action"), s("value"))).also { if (!it.startsWith("FAILED")) { TaskGuard.onPlan(s("action")); if (s("action").trim().equals("set", true)) watchTask() } } }
                                 "task_start" -> { desc = "Task: ${s("goal")}"; autoSaveTask(); trace.begin(s("goal"), drv.currentPackage(), s("contact")); "Task started. Every step that works is remembered on the phone." }
                                 "tap_element" -> { val q = s("query"); val dbl = b("doubleTap"); desc = (if (dbl) "Double-tap " else "Tap ") + "\"$q\""; // an icon with no label, known by name from the hot cache: tapped through the same checks as tap_node
@@ -2610,7 +2637,7 @@ class LiveSession(internal val app: TarxApp) {
             val ran = mutableListOf<Pair<String, JsonObject>>()
             var screenMoved = false   // a tap/type/scroll/launch already succeeded in this batch: every "#N" read before it is stale
             val wrapped = mutableSetOf<String>()   // calls that came in as use_tool: answered under that name
-            val allTools by lazy { declarations() }
+            val allTools by lazy { JsonArray(declarations() + com.tarx.app.research.ResearchEngine.DECLARATION) }
             for (c in calls) {
                 val co = c as? JsonObject ?: continue
                 val id = (co["id"] as? JsonPrimitive)?.contentOrNull ?: ""
