@@ -32,7 +32,7 @@ object TaskPlan {
             "clear" -> { clear(c); return "Plan cleared." }
             else -> return "FAILED: action must be set, done or clear."
         }
-        return runCatching { file(c).writeText(steps.joinToString("\n")); note(c).ifEmpty { "All ${steps.size} steps are done." } }
+        return runCatching { file(c).writeText(steps.joinToString("\n")); note(c).ifEmpty { "All ${steps.size} steps are done. In your reply claim only what a tool result or the screen showed, and name anything you did another way than asked (such as a web search instead of the app the user named)." } }
             .getOrElse { "FAILED: could not save the plan." }
     }
 

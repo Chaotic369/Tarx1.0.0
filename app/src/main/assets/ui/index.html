@@ -1380,7 +1380,7 @@ function sndSlider(key,title,low,high,v){
 function soundCard(){
   const d=SND;if(!d)return '';
   const list=d.sounds||[],state=!d.on?'Off':d.running?'Listening':'Paused';
-  const info=!d.on?'Clap, tongue click or any short sharp sound.':d.running?(d.last||'Waiting for a sound.'):'Tarx is using the mic, or permission is missing.';
+  const info=!d.on?'Clap, tongue click or any short sharp sound.':d.running?(d.last||'Waiting for a sound.'):'The mic is blocked or permission is missing.';
   let h='<div class="card"><div class="row"><span class="snddot'+(d.on&&d.running?' on':'')+'"></span><div class="sp"><h3>'+state+'</h3><div class="mut">'+esc(info)+'</div></div><button class="sw'+(d.on?' on':'')+'" role="switch" aria-label="Sound triggers" aria-checked="'+!!d.on+'" data-a="sndOn"></button></div></div>';
   if(d.teaching)h+='<div class="card sndrec"><h3>Recording “'+esc(d.teaching)+'”</h3><div class="mut">Make the sound the same way each time.</div>'
     +'<div class="sndsteps">'+Array.from({length:d.need},(_,i)=>'<i'+(i<d.count?' class="on"':'')+'></i>').join('')+'</div>'

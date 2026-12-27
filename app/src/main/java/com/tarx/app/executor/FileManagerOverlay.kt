@@ -367,7 +367,7 @@ object FileManagerOverlay {
                     val arr = JSONArray()
                     if (groups.isNotEmpty()) groups.forEachIndexed { gi, g -> g.forEach { x -> arr.put(item(f, x).put("g", gi)) } }
                     else list.forEach { arr.put(item(f, it)) }
-                    ok("${list.size}", "items" to arr, "trunc" to f.truncated, "wasted" to groups.sumOf { g -> g.drop(1).sumOf { x -> x.length() } })
+                    ok("${list.size}", "items" to arr, "trunc" to (f.truncated || (b == "duplicates" && f.dupPartial)), "wasted" to groups.sumOf { g -> g.drop(1).sumOf { x -> x.length() } })
                 }
                 "size" -> { val x = f.at(a); ok("size", "size" to f.deepSize(x), "trunc" to f.truncated) }
                 "read" -> { val x = f.at(a); val t = f.readEditable(x); ok("read", "text" to t, "size" to x.length(), "mod" to x.lastModified()) }

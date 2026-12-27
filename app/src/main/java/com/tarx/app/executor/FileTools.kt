@@ -24,7 +24,8 @@ object FileTools {
     /** One FileOps for the whole app, so "undo" can undo what the last call did, and the file overlay hears every change. */
     private fun sharedOps(c: Context): FileOps {
         val root = Environment.getExternalStorageDirectory()
-        return shared?.takeIf { it.root == root } ?: FileOps(root, File(root, ".TarxTrash"), File(c.filesDir, "tarx_file_index.bin")).also { it.onChange = FileManagerOverlay::onFileEvent; it.warm(); shared = it }
+        val app = c.applicationContext
+        return shared?.takeIf { it.root == root } ?: FileOps(root, File(root, ".TarxTrash"), File(c.filesDir, "tarx_file_index.bin")).also { it.onChange = FileManagerOverlay::onFileEvent; it.onProgress = { line -> runCatching { com.tarx.app.TarxApp.get(app).overlay.updateLive(line) } }; it.warm(); shared = it }
     }
 
     /** Starts the background file index at app start so the first search is already instant. Does nothing without All files access. */
@@ -177,8 +178,14 @@ object FileTools {
             "undo" -> fo.undoLast()
             "zip", "compress" -> { val t = targets(); fo.zip(t, File(t[0].parentFile, name.ifBlank { (if (t.size == 1) t[0].nameWithoutExtension else "archive") + ".zip" })) }
             "unzip", "extract" -> target().let { z -> fo.unzip(z, if (to.isBlank()) z.parentFile!! else fo.dirFor(to, true, base)) }
-            "duplicates" -> fo.duplicates(dir()).also { g -> if (g.isNotEmpty()) FileManagerOverlay.results(fo, "${g.size} duplicate groups", g.flatten()) }.let { g -> if (g.isEmpty()) "No duplicate files in ${fo.displayPath(dir())}." else "${g.size} groups of identical files, wasting " + FileOps.human(g.sumOf { it.drop(1).sumOf { f -> f.length() } }) + ": " + g.take(6).joinToString("; ") { it.joinToString(" = ") { f -> fo.displayPath(f) } } }
-            "delete_duplicates" -> { val extra = fo.duplicates(dir()).flatMap { it.drop(1) }; gate("delete the extra copies of", extra) ?: extra.joinToString("\n") { fo.delete(it) } }
+            "duplicates" -> fo.duplicates(dir()).let { g ->
+                if (g.isNotEmpty()) FileManagerOverlay.results(fo, "${g.size} duplicate groups", g.flatten())
+                val part = if (fo.dupPartial) " PARTIAL: time ran out, the biggest possible savings were checked first. Say the list is not complete; run duplicates again to go further." else ""
+                (if (g.isEmpty()) "No duplicate files ${if (fo.dupPartial) "found yet " else ""}in ${fo.displayPath(dir())}." else "${g.size} groups of identical files, wasting " + FileOps.human(g.sumOf { it.drop(1).sumOf { f -> f.length() } }) + ": " + g.take(6).joinToString("; ") { it.joinToString(" = ") { f -> fo.displayPath(f) } }) + part
+            }
+            "delete_duplicates" -> { val extra = fo.duplicates(dir()).flatMap { it.drop(1) }
+                if (fo.dupPartial) return "NOT DONE YET. The duplicate scan ran out of time, so nothing was deleted. Run delete_duplicates again: it carries on from what it already read."
+                gate("delete the extra copies of", extra) ?: extra.joinToString("\n") { fo.delete(it) } }
             "open" -> { val f = target()
                 if (f.isDirectory) return FileManagerOverlay.open(c, "/" + fo.displayPath(f).trimStart('/'))
                 FileManagerOverlay.close()

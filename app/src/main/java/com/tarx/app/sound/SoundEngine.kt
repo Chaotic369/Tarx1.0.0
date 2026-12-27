@@ -33,6 +33,9 @@ object SoundEngine {
     @Volatile private var teaching: String? = null
     private val taught = ArrayList<FloatArray>()
     @Volatile private var note = ""
+    /** Why the mic is not being heard right now. Empty while it works. */
+    @Volatile var micNote = ""
+    private var openedAt = 0L
     @Volatile private var last = ""
 
     private val timer: Handler by lazy { Handler(HandlerThread("tarx-sound").apply { start() }.looper) }
@@ -97,12 +100,21 @@ object SoundEngine {
     /** Opens or closes the mic to match what is wanted right now. Called by the service every 200 ms. */
     @Synchronized fun sync() {
         val a = app ?: return
-        val wanted = serviceUp && (enabled || teaching != null) && !a.live.active.value && !a.controller.state.value.listening
+        val wanted = serviceUp && (enabled || teaching != null)   // stays open even while Tarx itself is listening
         mediaPlaying = a.getSystemService(AudioManager::class.java).isMusicActive
+        if (running && !SoundNative.alive()) {   // dead or silenced: close now, reopen on the next tick
+            release()
+            micNote = "The microphone stopped. Trying again. Another app may be using it."
+            return
+        }
         if (wanted && !running) {
             running = SoundNative.loaded && SoundNative.start(ratio())
-            if (!running) note = "Could not open the microphone."
-        } else if (!wanted && running) release()
+            openedAt = System.currentTimeMillis()
+            if (!running) micNote = "Could not open the microphone."
+        } else if (!wanted) {
+            release()
+            micNote = ""
+        } else if (running && System.currentTimeMillis() - openedAt > 6_000L) micNote = ""   // held long enough to trust
     }
 
     @Synchronized fun release() {
@@ -187,7 +199,7 @@ object SoundEngine {
         return JSONObject().put("on", enabled).put("running", running).put("ignoreMedia", ignoreMedia)
             .put("sensitivity", sensitivity.toDouble()).put("loose", loose.toDouble())
             .put("teaching", teaching ?: "").put("count", taught.size).put("need", SAMPLES)
-            .put("note", note).put("last", last).put("sounds", list)
+            .put("note", micNote.ifEmpty { note }).put("last", last).put("sounds", list)
             .put("controls", JSONArray().also { l -> app?.let { a -> Controls.mine(a).map { it.second }.distinct().forEach { l.put(it) } } })
     }
 }

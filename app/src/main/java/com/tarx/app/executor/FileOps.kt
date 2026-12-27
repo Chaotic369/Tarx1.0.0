@@ -406,15 +406,71 @@ class FileOps(val root: File, val trash: File, private val indexCache: File? = n
         return if (l.isEmpty()) "No files in ${rel(dir)}." else "Newest in ${rel(dir)}: " + l.joinToString("; ") { "${rel(it)} (${human(it.length())})" } + truncNote()
     }
 
-    private fun hash(f: File): String { val md = MessageDigest.getInstance("SHA-1"); f.inputStream().use { i -> val b = ByteArray(65536); while (true) { val r = i.read(b); if (r < 0) break; md.update(b, 0, r) } }; return md.digest().joinToString("") { "%02x".format(it) } }
+    /** A duplicate scan stops after this long, safely inside the 45 s limit of one step: a blocked file read cannot be cancelled. */
+    @Volatile var dupBudgetMs = 30_000L
+    /** Short progress lines from a long scan. */
+    @Volatile var onProgress: ((String) -> Unit)? = null
+    /** True when the last duplicate scan ran out of time, so its groups are only part of the answer. */
+    @Volatile var dupPartial = false
+    /** Full hashes by path, size and date: a second scan skips what the first one read and gets further. */
+    private val hashes = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    private class OutOfTime : RuntimeException()
+
+    /** SHA-1 of the whole file, or of its first [limit] bytes. Gives up at [end], also in the middle of a large file. */
+    private fun hash(f: File, end: Long, limit: Long = Long.MAX_VALUE): String {
+        val full = limit >= f.length()
+        val key = "${f.path}|${f.length()}|${f.lastModified()}"
+        if (full) hashes[key]?.let { return it }
+        val md = MessageDigest.getInstance("SHA-1")
+        try {
+            f.inputStream().use { i ->
+                val b = ByteArray(65536); var left = limit
+                while (left > 0) {
+                    if (System.nanoTime() > end) throw OutOfTime()
+                    val r = i.read(b, 0, minOf(left, b.size.toLong()).toInt()); if (r < 0) break
+                    md.update(b, 0, r); left -= r
+                }
+            }
+        } catch (e: java.io.IOException) { return "unreadable:${f.path}" }   // never equal to another file
+        return md.digest().joinToString("") { "%02x".format(it) }.also { if (full) hashes[key] = it }
+    }
+
+    /** True for a file inside a hidden folder below [base]: app trashes (.VaniTrash, .TarxTrash...) and caches are not duplicates to report. */
+    private fun hiddenBelow(f: File, base: File): Boolean {
+        val p = f.parentFile?.path ?: return false
+        if (!p.startsWith(base.path)) return false
+        return p.substring(base.path.length).split('/', File.separatorChar).any { it.startsWith(".") }
+    }
 
     /** Groups of identical files (same size, then same content hash). */
-    fun duplicates(dir: File): List<List<File>> = duplicatesOf(idx(dir)?.filter { !it.dir }?.map { it.f }?.toList() ?: walk(dir).filter { it.isFile }.toList())
+    fun duplicates(dir: File): List<List<File>> = duplicatesOf(idx(dir)?.filter { !it.dir }?.map { it.f }?.toList() ?: walk(dir).filter { it.isFile }.toList(), dir)
 
-    /** Same as [duplicates] but over a list you already picked (for example only photos). Oldest copy first in each group. */
-    fun duplicatesOf(files: List<File>): List<List<File>> =
-        files.filter { it.isFile && it.length() > 0 }.distinctBy { it.canonicalPath }.groupBy { it.length() }.values.filter { it.size > 1 }
-            .flatMap { g -> g.groupBy { hash(it) }.values.filter { it.size > 1 } }.map { it.sortedBy { f -> f.lastModified() } }
+    /**
+     * Same as [duplicates] but over a list you already picked (for example only photos). Oldest copy first in each group.
+     * The sizes that could free the most are read first, the first 64 KB before the whole file, and the scan stops after
+     * [dupBudgetMs] with [dupPartial] set. A size is either checked completely or left out, so no group is ever half right.
+     */
+    @Synchronized fun duplicatesOf(files: List<File>, base: File = rootC): List<List<File>> {
+        dupPartial = false
+        val end = System.nanoTime() + dupBudgetMs * 1_000_000
+        val bases = listOf(base.path, base.canonicalPath, rootC.path).map { File(it) }
+        val sizes = files.filter { f -> val b = bases.firstOrNull { f.path.startsWith(it.path) }; (b == null || !hiddenBelow(f, b)) && f.isFile && f.length() > 0 }
+            .distinctBy { it.canonicalPath }.groupBy { it.length() }.entries.filter { it.value.size > 1 }
+            .sortedByDescending { it.key * (it.value.size - 1) }
+        val out = ArrayList<List<File>>()
+        var said = System.nanoTime()
+        for ((n, entry) in sizes.withIndex()) {
+            val (size, same) = entry
+            if (System.nanoTime() - said > 1_000_000_000L) { said = System.nanoTime(); onProgress?.invoke("Comparing files: $n of ${sizes.size} sizes checked") }
+            try {
+                val alike = if (size <= 65536L) listOf(same) else same.groupBy { hash(it, end, 65536L) }.values.filter { it.size > 1 }
+                val found = alike.flatMap { g -> g.groupBy { hash(it, end) }.values.filter { it.size > 1 } }
+                out.addAll(found.map { g -> g.sortedBy { it.lastModified() } })
+            } catch (e: OutOfTime) { dupPartial = true; break }
+        }
+        return out
+    }
 
     /** Folders that hold nothing, or only other empty folders. Never the storage root, the top-level folders, Android or hidden folders. Deepest first. */
     fun emptyFolders(dir: File): List<File> {

@@ -887,7 +887,7 @@ class LiveSession(internal val app: TarxApp) {
             if (!active.value || !ready || token != epoch || stopSeq != stopAt || speechSeq != speechAt || toolsRunning > 0 || turnAudioOpen) return@launch
             if (!TaskGuard.shouldContinue(TaskPlan.open(app), reply)) return@launch
             addEntry("info", "Steps still open: carrying on", false)
-            ws?.send(buildJsonObject { putJsonObject("realtimeInput") { put("text", "(App note: the task is not finished. ${TaskPlan.note(app)}. Do the next open step NOW with a tool. If it is already done on screen, call task_plan done for it and go on. If it truly cannot be done, say which step and why in one sentence, then do the others.)") } }.toString())
+            ws?.send(buildJsonObject { putJsonObject("realtimeInput") { put("text", "(App note: the task is not finished. ${TaskPlan.note(app)}. Do the next open step NOW with a tool. If it is already done on screen, call task_plan done for it and go on. If it truly cannot be done, say which step and why in one sentence, then do the others. Never say the whole task is done while a step is open.)") } }.toString())
         }
     }
 
@@ -921,7 +921,7 @@ class LiveSession(internal val app: TarxApp) {
         }
         if (ReplyGuard.unauditedDone(reply) && ReplyGuard.mayCorrect()) {
             addEntry("info", "Checking the result before calling it done", false)
-            ws?.send(buildJsonObject { putJsonObject("realtimeInput") { put("text", "(App note: you did ${ReplyGuard.actionCount()} steps and said it is done, but nobody has looked at the screen since the last step. Call read_screen once now. If the screen clearly shows the goal is met, say so in one short sentence naming what you see. If it does not, keep going or say exactly what is missing. Do not claim success without seeing it.)") } }.toString())
+            ws?.send(buildJsonObject { putJsonObject("realtimeInput") { put("text", "(App note: you did ${ReplyGuard.actionCount()} steps and said it is done, but nobody has looked at the screen since the last step. Call read_screen once now. If the screen clearly shows the goal is met, say so in one short sentence naming what you see. If it does not, keep going or say exactly what is missing. Do not claim success without seeing it. If the result is something the screen does not show, such as a file you wrote, check it with files op=read or info instead, and never say you checked the screen when it does not show the result.)") } }.toString())
             return
         }
         val asked = recentUserText.ifBlank { lastUserText }
@@ -2711,7 +2711,7 @@ class LiveSession(internal val app: TarxApp) {
     private suspend fun planUnproven(action: String, value: String): String? {
         if (!action.trim().equals("done", true)) return null
         val n = value.trim().toIntOrNull() ?: return null
-        val want = TaskPlan.expected(app, n) ?: return null
+        val want = TaskPlan.expected(app, n) ?: return TaskGuard.tickRefusal(n)
         val drv = TarxAccessibilityService.instance?.driver() ?: return "FAILED: step $n was not ticked because the screen cannot be read."
         repeat(8) {
             if (com.tarx.app.executor.Expect.holds(drv.root(), want, drv.screenSize())) return null
@@ -2750,6 +2750,7 @@ class LiveSession(internal val app: TarxApp) {
         toolLock.withLock {
             val results = mutableListOf<Triple<String, String, Res>>()
             val ran = mutableListOf<Pair<String, JsonObject>>()
+            val mustPlan = if (blocked) null else TaskGuard.planGate(typedRequest.ifBlank { userNow().ifBlank { recentUserText } }.take(6000))
             var screenMoved = false   // a tap/type/scroll/launch already succeeded in this batch: every "#N" read before it is stale
             val wrapped = mutableSetOf<String>()   // calls that came in as use_tool: answered under that name
             val allTools by lazy { JsonArray(declarations() + com.tarx.app.research.ResearchEngine.DECLARATION) }
@@ -2780,6 +2781,11 @@ class LiveSession(internal val app: TarxApp) {
                 }
                 if (stopSeq != stopAt || !active.value || token != epoch || InstantSteps.isStop(userNow())) {
                     results += Triple(id, name, Res(false, "Stopped by the user. Do nothing more.", name)); ran += name to args
+                    continue
+                }
+                if (mustPlan != null && !TaskGuard.allowedBeforePlan(name)) {
+                    addEntry("info", "Several parts: a checklist first, then $name", false)
+                    results += Triple(id, name, Res(false, mustPlan, name)); ran += name to args
                     continue
                 }
                 // Instant: after a failed screen step the rest of the batch would act on the wrong screen, so the model takes over first.
@@ -2816,6 +2822,7 @@ class LiveSession(internal val app: TarxApp) {
                 if ((name == "read_screen" || name == "look_screen") && r.ok) unproven = false
                 else if (name in BATCH_SCREEN_MOVERS && !waits && (!r.ok || com.tarx.app.executor.Outcome.bad(r.note) || com.tarx.app.executor.Outcome.noEffect(r.note))) unproven = true
                 if (name != "read_screen" && name != "ai_step") actionCount++
+                TaskGuard.onResult(name, r.ok && !com.tarx.app.executor.Outcome.bad(r.note))
                 noteStep(name, args, r)
                 if (r.ok && name in BATCH_SCREEN_MOVERS) screenMoved = true
                 addEntry("action", "${r.desc} · ${r.note.take(600)}", r.ok)
@@ -2851,7 +2858,7 @@ class LiveSession(internal val app: TarxApp) {
                 putJsonObject("toolResponse") {
                     putJsonArray("functionResponses") {
                         results.forEachIndexed { i, (id, name, r) ->
-                            if (!r.ok && needsScreen(name, ran[i].second)) trace.verdict("last step failed")
+                            if (!r.ok && !r.note.startsWith("BLOCKED") && needsScreen(name, ran[i].second)) trace.verdict("last step failed")
                             val hint = if (name != "use_tool" && name != "find_tool" && !r.ok && !blocked && stopSeq == stopAt && InstantControls.instantOn(app) && needsScreen(name, ran[i].second) && !r.note.startsWith("BLOCKED") && !r.note.startsWith("Skipped") && !r.note.contains(" STOP: ") && !r.note.contains(" REPLAN: ")) InstantSteps.AI_HINT else ""
                             addJsonObject {
                                 put("id", id); put("name", if (id in wrapped) "use_tool" else name)

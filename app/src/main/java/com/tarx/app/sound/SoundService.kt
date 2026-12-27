@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -14,11 +15,13 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import android.service.voice.VoiceInteractionService
 import androidx.core.app.NotificationCompat
 import com.tarx.app.TarxApp
+import com.tarx.app.assistant.TarxVoiceInteractionService
 import com.tarx.app.ui.MainActivity
 
-/** Keeps the mic allowed while sound triggers are on, and pauses it whenever Tarx itself needs the mic. */
+/** Keeps the mic open while sound triggers are on, screen on or off. */
 class SoundService : Service() {
     private val main = Handler(Looper.getMainLooper())
     private var wake: PowerManager.WakeLock? = null
@@ -42,11 +45,11 @@ class SoundService : Service() {
         val started = runCatching {
             if (Build.VERSION.SDK_INT >= 30) startForeground(41, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE) else startForeground(41, n)
         }.isSuccess
-        if (!started) { stopSelf(); return START_NOT_STICKY }
+        if (!started) { SoundEngine.micNote = "Android blocked the microphone. Open Tarx and try again."; stopSelf(); return START_NOT_STICKY }
         SoundEngine.serviceUp = true
         if (wake == null) wake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "tarx:sound").apply { acquire() }
         main.removeCallbacks(tick); tick.run()
-        return START_NOT_STICKY   // Android 14 will not let a mic service restart itself from the background
+        return START_STICKY   // restart after a kill; if Android refuses the mic then, startForeground fails above and it stops
     }
 
     override fun onDestroy() {
@@ -58,6 +61,9 @@ class SoundService : Service() {
     }
 
     companion object {
+        /** The default digital assistant may open the mic from the background. */
+        fun isAssistant(c: Context) = runCatching { VoiceInteractionService.isActiveService(c, ComponentName(c, TarxVoiceInteractionService::class.java)) }.getOrDefault(false)
+
         /** Call while the app is on screen. */
         fun ensure(c: Context) {
             SoundEngine.init(TarxApp.get(c))   // loads the saved switches: after a restart nothing else has read them yet

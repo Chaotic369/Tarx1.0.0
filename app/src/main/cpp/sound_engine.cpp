@@ -30,13 +30,14 @@ public:
     std::shared_ptr<oboe::AudioStream> stream;
     std::atomic<bool> wanted{false};
     std::mutex lock;
+    std::atomic<int64_t> lastData{0}, lastSignal{0};
 
     bool open() {
         std::lock_guard<std::mutex> g(lock);
         oboe::AudioStreamBuilder b;
         b.setDirection(oboe::Direction::Input)
          ->setPerformanceMode(oboe::PerformanceMode::LowLatency)
-         ->setSharingMode(oboe::SharingMode::Exclusive)
+         ->setSharingMode(oboe::SharingMode::Shared)
          ->setFormat(oboe::AudioFormat::Float)
          ->setFormatConversionAllowed(true)
          ->setChannelCount(oboe::ChannelCount::Mono)
@@ -46,6 +47,7 @@ public:
          ->setErrorCallback(shared_from_this());                 // native rate: no resampler in the way
         if (b.openStream(stream) != oboe::Result::OK) return false;
         det.reset(stream->getSampleRate());
+        lastData = nowNs(); lastSignal = nowNs();
         if (stream->requestStart() != oboe::Result::OK) { stream->close(); stream.reset(); return false; }
         wanted = true;
         return true;
@@ -55,9 +57,18 @@ public:
         wanted = false;
         if (stream) { stream->stop(); stream->close(); stream.reset(); }
     }
+    // False when the stream died, stalled, or Android is feeding it pure silence (another app took the mic).
+    bool alive() {
+        std::lock_guard<std::mutex> g(lock);
+        const int64_t now = nowNs();
+        return stream && now - lastData < 2000000000LL && now - lastSignal < 5000000000LL;
+    }
     oboe::DataCallbackResult onAudioReady(oboe::AudioStream *src, void *data, int32_t frames) override {
         const float *in = static_cast<const float *>(data);
         det.setRatio(ratio.load(std::memory_order_relaxed));
+        const int64_t now = nowNs();
+        lastData = now;
+        for (int i = 0; i < frames; ++i) if (in[i] != 0.0f) { lastSignal = now; break; }
         for (int i = 0; i < frames; ++i) {
             Sound s;
             if (!det.push(in[i], s)) continue;
@@ -71,8 +82,16 @@ public:
         return oboe::DataCallbackResult::Continue;
     }
     // Headset plugged in or out: open again on the new device.
-    void onErrorAfterClose(oboe::AudioStream *, oboe::Result r) override {
-        if (r == oboe::Result::ErrorDisconnected && wanted) { { std::lock_guard<std::mutex> g(lock); stream.reset(); } open(); }
+    void onErrorAfterClose(oboe::AudioStream *dead, oboe::Result r) override {
+        bool again = false;
+        {
+            std::lock_guard<std::mutex> g(lock);
+            if (stream.get() != dead) return;   // already replaced or closed
+            stream.reset();
+            again = wanted && r == oboe::Result::ErrorDisconnected;
+            wanted = false;                     // a failed reopen must not look like an open mic
+        }
+        if (again) open();
     }
 private:
     Detector det;
@@ -115,4 +134,5 @@ extern "C" JNIEXPORT jboolean JNICALL Java_com_tarx_app_sound_SoundNative_start(
     if (engine->wanted) return JNI_TRUE;
     return engine->open() ? JNI_TRUE : JNI_FALSE;
 }
+extern "C" JNIEXPORT jboolean JNICALL Java_com_tarx_app_sound_SoundNative_alive(JNIEnv *, jclass) { return engine->alive() ? JNI_TRUE : JNI_FALSE; }
 extern "C" JNIEXPORT void JNICALL Java_com_tarx_app_sound_SoundNative_stop(JNIEnv *, jclass) { engine->close(); }

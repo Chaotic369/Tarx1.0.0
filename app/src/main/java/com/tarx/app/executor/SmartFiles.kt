@@ -54,10 +54,12 @@ class SmartFiles(private val fo: FileOps, private val root: File) {
     }
 
     fun describe(p: CleanupPlan, bigMB: Double = 100.0): String {
-        if (p.isEmpty) return "Nothing to clean: no old APKs, no duplicate photos, no empty folders and no WhatsApp media over ${bigMB.toInt()} MB."
+        if (p.isEmpty) return "Nothing to clean: no old APKs, no duplicate photos, no empty folders and no WhatsApp media over ${bigMB.toInt()} MB." +
+            if (fo.dupPartial) " The duplicate photo check ran out of time, so there may be more: scan again to go further." else ""
         fun part(name: String, l: List<File>) = if (l.isEmpty()) null else "$name ${l.size} (${FileOps.human(l.sumOf { it.length() })})"
         return listOfNotNull(part("old APKs", p.apks), part("duplicate photos", p.dupePhotos), part("WhatsApp media over ${bigMB.toInt()} MB", p.bigWhatsApp),
-            if (p.emptyFolders.isEmpty()) null else "empty folders ${p.emptyFolders.size}").joinToString(", ") + ". Total ${FileOps.human(p.bytes)} in ${p.files.size} files."
+            if (p.emptyFolders.isEmpty()) null else "empty folders ${p.emptyFolders.size}").joinToString(", ") + ". Total ${FileOps.human(p.bytes)} in ${p.files.size} files." +
+            if (fo.dupPartial) " The duplicate photo check ran out of time, so there may be more: scan again to go further." else ""
     }
 
     /** Moves every planned file to the trash, then removes folders that are empty by now. Reports what was verified. */
