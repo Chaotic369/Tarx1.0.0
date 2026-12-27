@@ -105,6 +105,10 @@ object TapPlan {
         // Something small that is part of the target (an icon or a badge inside it) is the target.
         val tb = target.bounds
         if (top.bounds.l >= tb.l && top.bounds.t >= tb.t && top.bounds.r <= tb.r && top.bounds.b <= tb.b && top.bounds.area * 10 < tb.area * 9) return null
+        // The row's own touch layer: a clickable box with no text anywhere in it, about the target's height, holding all of it.
+        val o = top.bounds
+        if (top.clickable && o.l <= tb.l && o.t <= tb.t && o.r >= tb.r && o.b >= tb.b && o.b - o.t <= (tb.b - tb.t) * 3 &&
+            top.walk().all { norm(it.text).isEmpty() && norm(it.contentDesc).isEmpty() }) return null
         if (!inside(target, x, y)) {
             return "FAILED: \"${names.firstOrNull() ?: id}\" is no longer where it was found, and ${Guards.labelOf(top)} is at that point. Nothing was tapped. Read the screen again."
         }

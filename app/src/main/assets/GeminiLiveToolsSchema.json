@@ -9,13 +9,18 @@
             "type": "INTEGER",
             "description": "The # number from the screen list or screenshot badge"
           },
+          "label": {
+            "type": "STRING",
+            "description": "The quoted text shown next to that number for the element you mean to tap, or \"\" if it has none. A mismatch is refused."
+          },
           "doubleTap": {
             "type": "BOOLEAN",
             "description": "true to double-tap (optional)"
           }
         },
         "required": [
-          "index"
+          "index",
+          "label"
         ]
       }
     },

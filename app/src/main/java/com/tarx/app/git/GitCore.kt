@@ -252,12 +252,18 @@ class GitCore(private val root: File, private val exportDir: File, private val t
         return ok("Pushed $repo to $branch.")
     }
 
+    /** A repo with no commit and no remote: what an import used to create when the real one was not on the phone. */
+    fun isBlank(repo: String): Boolean = File(dir(repo), ".git").isDirectory &&
+        Git.open(dir(repo)).use { it.repository.remoteNames.isEmpty() && it.repository.resolve("HEAD") == null }
+
     private fun importZip(zip: File, d: File, confirmed: Boolean): GitResult {
         if (!zip.isFile) return no("I can't find that zip file: ${zip.path}. I looked in Download, Zip files, Documents and the storage root.")
         ZipFile(zip).use { z ->
             fun clean(n: String) = n.replace('\\', '/').trimStart('/')
             val all = z.entries().toList().filter { !it.isDirectory }.map { it to clean(it.name) }
                 .filter { (_, n) -> n.isNotEmpty() && !n.startsWith("__MACOSX/") && !n.endsWith(".DS_Store") && n.split('/').none { p -> p.equals(".git", true) || p == ".." } }
+                // Tarx's own repo keeps its workflow and signing files.
+                .filterNot { (_, n) -> d.name.equals("tarx1.0.0", true) && n.lowercase().let { p -> ".github/" in p || "signing" in p || p.endsWith(".jks") || p.endsWith(".keystore") || p.endsWith("local.properties") || p.substringAfterLast('/') == "gradlew" } }
             if (all.isEmpty()) return no("The zip has no files I can use.")
             if (all.size > 5000 || all.sumOf { it.first.size.coerceAtLeast(0) } > 500L * 1024 * 1024) return no("That zip is too large.")
             val top = all.map { it.second.substringBefore('/', "") }.distinct()

@@ -826,11 +826,12 @@ class OverlayManager(internal val ctx: Context) {
     internal val savedVis = HashMap<View, Int>()
     private val passFailsafe = Runnable { passCount.set(0); applyPassThrough(false) }
 
-    internal fun runOnMainSync(block: () -> Unit) {
-        if (Looper.myLooper() == Looper.getMainLooper()) { runCatching(block); return }
+    /** False when the main thread had not run [block] within [waitMs]. */
+    internal fun runOnMainSync(waitMs: Long = 80, block: () -> Unit): Boolean {
+        if (Looper.myLooper() == Looper.getMainLooper()) { runCatching(block); return true }
         val latch = java.util.concurrent.CountDownLatch(1)
         main.post { try { runCatching(block) } finally { latch.countDown() } }
-        runCatching { latch.await(80, java.util.concurrent.TimeUnit.MILLISECONDS) }
+        return runCatching { latch.await(waitMs, java.util.concurrent.TimeUnit.MILLISECONDS) }.getOrDefault(false)
     }
 
     /**
@@ -840,13 +841,14 @@ class OverlayManager(internal val ctx: Context) {
     fun setGesturePassThrough(pass: Boolean): Boolean {
         val active = if (pass) passCount.incrementAndGet() > 0 else passCount.updateAndGet { maxOf(0, it - 1) } > 0
         var changed = false
-        runOnMainSync {
+        // A tap sent before the overlay has let go lands on Tarx itself, so wait longer for a busy main thread.
+        val ran = runOnMainSync(600) {
             main.removeCallbacks(passFailsafe)
             if (active) main.postDelayed(passFailsafe, 15_000L)
             if (active && card?.timerFaceShowing() == false) card?.collapseTray()
             changed = applyPassThrough(active)
         }
-        return changed
+        return changed || !ran
     }
 
     /** Temporarily hides Tarx's own overlays during takeScreenshot() so the vision model sees an unobstructed app screen. */

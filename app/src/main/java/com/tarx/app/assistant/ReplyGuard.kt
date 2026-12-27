@@ -96,8 +96,15 @@ object ReplyGuard {
 
     fun falseSuccess(reply: String): Boolean = (lastBad || unverifiedBad) && (CLAIM.containsMatchIn(reply) || CLAIM2.containsMatchIn(reply)) && !HEDGE.containsMatchIn(reply)
 
+    @Volatile private var ranAt = 0L
+    /** The app did something that leaves no tool result, such as starting a song. */
+    fun touched() { ranAt = System.currentTimeMillis() }
+    /** A "done" reply with nothing run for this request, or in the last minute. */
+    fun claimWithoutTool(reply: String): Boolean = evidence.isEmpty() && System.currentTimeMillis() - ranAt > 60_000L && ClaimCheck.claims(reply)
+
     @Synchronized fun record(text: String) {
         if (text.isBlank()) return
+        touched()
         if ("SCREENSHOT UNAVAILABLE" in text) blind = true
         lastBad = Outcome.bad(text) || text.trimStart().startsWith("Skipped")
         if (lastBad) unverifiedBad = true

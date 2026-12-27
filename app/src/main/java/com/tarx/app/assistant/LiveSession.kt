@@ -924,6 +924,13 @@ class LiveSession(internal val app: TarxApp) {
             ws?.send(buildJsonObject { putJsonObject("realtimeInput") { put("text", "(App note: you did ${ReplyGuard.actionCount()} steps and said it is done, but nobody has looked at the screen since the last step. Call read_screen once now. If the screen clearly shows the goal is met, say so in one short sentence naming what you see. If it does not, keep going or say exactly what is missing. Do not claim success without seeing it.)") } }.toString())
             return
         }
+        val asked = recentUserText.ifBlank { lastUserText }
+        // Settings and the torch are switched by the app itself, without a tool result.
+        if (DefaultsTalk.newDefault(Roman.of(asked)) == null && !TorchReflex.only(asked) && ReplyGuard.claimWithoutTool(Roman.of(reply)) && ReplyGuard.mayCorrect()) {
+            addEntry("info", "Said it was done, but no step ran", false)
+            ws?.send(buildJsonObject { putJsonObject("realtimeInput") { put("text", "(App note: your last reply said you did something, but no tool ran for it. Do not call any tool. If an earlier result in this conversation does not show it was done, say in one short sentence that it has not been done.)") } }.toString())
+            return
+        }
         val bad = ReplyGuard.unbacked(reply, recentUserText.ifBlank { lastUserText }, ReplyGuard.evidence())
         if (bad.isEmpty() || !ReplyGuard.mayCorrect()) return
         addEntry("info", "Not backed by any result: " + bad.joinToString(", "), false)
@@ -1694,6 +1701,10 @@ class LiveSession(internal val app: TarxApp) {
                                         if (ScreenIndex.get(i)?.label.orEmpty() != tapLabel) throw StepFailure("The screen changed, so #$i is now a different element. Read the screen again before tapping.")
                                     }
                                     ScreenIndex.get(i)?.let { now ->
+                                        val meant = s("label")
+                                        if (!com.tarx.app.executor.LabelCheck.matches(meant, listOfNotNull(now.label, now.target.text, now.target.contentDesc), now.aliases + listOfNotNull(now.target.viewId?.substringAfter(":id/")))) {
+                                            throw StepFailure("#$i is \"${now.label.take(60)}\", not \"${meant.take(60)}\". Nothing was tapped. Use the number shown next to the one you want, or scroll to find it.")
+                                        }
                                         var changed = shownNodes[i]?.let { it != nodeKey(now) } == true
                                         val seen = shownIcons[i]
                                         if (!changed && seen != null) {
@@ -2508,7 +2519,10 @@ class LiveSession(internal val app: TarxApp) {
                 }
                 lastScreenAt = System.currentTimeMillis(); lastScreenPkg = pkg
                 lastScreen = if (pinScreen) "" else runCatching { LocalBrain.compactScreen(screen) }.getOrDefault("")
-                return "screen_changed=$changed\n$screen"
+                // A form: say so where the model is deciding, so it fills every field in one call instead of one turn each.
+                val fields = if (localMode || pinScreen) 0 else ScreenIndex.last.count { it.editable }
+                val form = if (fields < 2) "" else "(FORM: $fields text fields here. Fill the empty ones with ONE run_steps call: a type|Field label|Text line for each, then tap|the Next or Save label if the task needs it. Use single calls only for pickers.)\n"
+                return "screen_changed=$changed\n$form$screen"
             }
 
         /** The screen text that goes back with a batch of tool results: nothing for pure controls, one read when already settled, a short extra wait after search/navigation. */
@@ -2602,6 +2616,7 @@ class LiveSession(internal val app: TarxApp) {
         if (!Shortcuts.aiFirst(app) || toolsRunning > 0) return
         val steps = synchronized(turnSteps) { turnSteps.toList().also { turnSteps.clear() } }
         if (turnSpoiled || said.isBlank() || steps.isEmpty()) return
+        if (SongPlay.query(said) != null) return   // "play <song>" must search each time, not replay what ran once
         scope.launch(Dispatchers.IO) {
             if (Shortcuts.save(app, said, steps)) addEntry("info", "Saved how to do this. Next time the phone does it directly.")
         }
@@ -2929,7 +2944,7 @@ class LiveSession(internal val app: TarxApp) {
         if (!song && kind == "you" && !localMode && aiFirst) {
             val heard = buf.toString()
             shortcutJob?.cancel()
-            shortcutJob = scope.launch { delay(if (InstantControls.noWait(app)) 0L else 700L); fireShortcut(heard) }
+            shortcutJob = scope.launch { delay(if (InstantControls.noWait(app)) 0L else 700L); if (SongPlay.query(heard) == null) fireShortcut(heard) }
         }
         if (!song && kind == "you" && instantStream && !trace.teaching) feedInstant(t)
         else if (!song && kind == "you" && chain && !trace.teaching) chainFeed(t)
@@ -3054,7 +3069,7 @@ class LiveSession(internal val app: TarxApp) {
                 addEntry("tarx", ask)
                 ws?.send(buildJsonObject { putJsonObject("realtimeInput") { put("text", "(Automatic note, not from the user: nothing is playing yet. Ask the user exactly this and call no tool: $ask)") } }.toString())
             }
-            else if (locked == null && run { playedKey = key; playedAt = System.currentTimeMillis(); SongPlay.play(app, q) }) ack()
+            else if (locked == null && run { playedKey = key; playedAt = System.currentTimeMillis(); ReplyGuard.touched(); SongPlay.play(app, q) }) ack()
             else {
                 songUntil = 0L; suppressUntil = 0L; muteTurn = false
                 val why = locked ?: "the player could not be opened"
@@ -3270,7 +3285,8 @@ class LiveSession(internal val app: TarxApp) {
         val said = if ((app.latestPrefs.tarxFirst || strictName) && !BlackoutOverlay.black) (TarxGate.strip(text) ?: return false) else text
         MediaFast.parse(said)?.let { m ->
             // Local media command: wait a moment so "stop the timer" is not taken for "stop"; more words cancel this job.
-            if (!InstantControls.noWait(app)) delay(260)
+            // A bare "play" is often the start of a song request: more words cancel this job before it resumes anything.
+            if (m == "play") delay(900) else if (!InstantControls.noWait(app)) delay(260)
             if (!active.value || fastDone) return false
             fastDone = true
             instantKey = InstantControls.core(said); instantAt = System.currentTimeMillis()

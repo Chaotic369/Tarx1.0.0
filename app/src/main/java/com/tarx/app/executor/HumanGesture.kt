@@ -220,7 +220,7 @@ object HumanTap {
     }
 
     /** How long a normal tap touches the glass: 55..115 ms, most around 80. */
-    fun tapMs(seed: Long): Long = ((userTapMs ?: 40L) + bell(rnd(seed xor 0x51)) * 5).toLong()
+    fun tapMs(seed: Long): Long = ((userTapMs ?: 70L) + bell(rnd(seed xor 0x51)) * 5).toLong().coerceAtLeast(60L)   // very short presses get missed
 
     /** A long press lasts as long as asked and a little longer (0..90 ms), like a thumb that does not count milliseconds. */
     fun longMs(requested: Long, seed: Long): Long = maxOf(requested, userHoldMs ?: 0L) + (rnd(seed xor 0x77).nextDouble() * 90).toLong()

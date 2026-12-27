@@ -228,7 +228,7 @@ class InstantGrammar(private val lexicon: () -> Lexicon) : Grammar<InstantStep> 
             // "stop", "play", "gana roko", "gana change karo": the whole sentence, and only while media is there
             MediaFast.parse(said.joinToString(" "))?.let { v ->
                 // No wait: run on the word. More words make a song request, which replaces what was resumed. "start" may be "start <app>".
-                if (!flushed && (!lex.noWait || said.joinToString(" ") == "start" || !lex.mediaActive())) return Look.Wait
+                if (!flushed && (!lex.noWait || v == "play" || said.joinToString(" ") == "start" || !lex.mediaActive())) return Look.Wait
                 if (!lex.mediaActive()) return Look.Halt
                 val c = LocalIntent.Control("system_action", mapOf("key" to "media", "value" to v), "")
                 return Look.Found(InstantStep.Ctl(c), s, n)

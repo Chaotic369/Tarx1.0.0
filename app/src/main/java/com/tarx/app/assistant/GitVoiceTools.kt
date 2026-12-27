@@ -120,7 +120,19 @@ object GitVoiceTools {
             }
         } else {
             var path = arg("path")
-            if (action == "zip_import") path = findZip(path)
+            if (action == "zip_import") {
+                path = findZip(path)
+                // Import into the real repo: clone it first. A blank folder left by an earlier try is kept under another name.
+                if (core.isBlank(local)) core.dir(local).renameTo(java.io.File(core.dir(local).path + ".old-" + System.currentTimeMillis()))
+                if (local !in core.locals()) {
+                    val source = if ('/' in full) full else RepoNames.match(local, remote).singleOrNull()
+                        ?: return GitResult(false, "I can't find $local on GitHub.")
+                    val c = core.run("clone", local, url = "https://github.com/$source.git")
+                    if (!c.ok) return c.copy(say = "I could not clone $local first. ${c.say}")
+                }
+                if (local.equals("tarx1.0.0", true) && !yes)
+                    return GitResult(false, "CONFIRM: this puts ${java.io.File(path).name} into Tarx's own code. Say yes to go ahead.")
+            }
             val url = if (action == "clone" || action == "set_remote") "https://github.com/$full.git" else ""
             core.run(action, local, arg("branch"), arg("message"), path, url, yes, arg("ref"), arg("limit").toIntOrNull() ?: 0)
         }
