@@ -11,6 +11,7 @@ import java.io.File
 /** Sound triggers: settings, teaching, and the hot table that a heard sound fires from. */
 object SoundEngine {
     private const val SAMPLES = 5
+    private const val WINDOW = 512   // samples described per sound; recordings made with another size match badly
     private const val DOUBLE_MS = 450L
     private const val REFIRE_MS = 140L
 
@@ -67,6 +68,7 @@ object SoundEngine {
             val samples = (0 until rows.length()).map { r -> val row = rows.getJSONArray(r); FloatArray(row.length()) { row.getDouble(it).toFloat() } }
             sounds.add(Saved(s.getString("name"), s.optString("single"), s.optString("double"), samples))
         }
+        if (sounds.isNotEmpty() && o.optInt("window") != WINDOW) note = "Detection got faster. Tap “Record again” on each sound."
     }
 
     private fun save() {
@@ -78,7 +80,7 @@ object SoundEngine {
             s.samples.forEach { row -> rows.put(JSONArray().also { j -> row.forEach { j.put(it.toDouble()) } }) }
             list.put(JSONObject().put("name", s.name).put("single", s.single).put("double", s.double).put("samples", rows))
         }
-        o.put("sounds", list)
+        o.put("sounds", list).put("window", WINDOW)
         val tmp = File(a.filesDir, "sound_triggers.tmp")
         tmp.writeText(o.toString()); tmp.renameTo(file(a))
     }

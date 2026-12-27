@@ -1,4 +1,4 @@
-// Finds a sharp sound in live audio and describes its first ~21 ms. No allocation, safe in the audio callback.
+// Finds a sharp sound in live audio and describes its first ~11 ms. No allocation, safe in the audio callback.
 #pragma once
 #include <algorithm>
 #include <cmath>
@@ -13,7 +13,7 @@ class Detector {
 public:
     void reset(int rate) {
         sr = rate > 0 ? rate : 48000;
-        N = sr >= 32000 ? 1024 : 512;
+        N = sr >= 32000 ? 512 : 256;   // ~11 ms at 48 kHz
         fill = hopN = 0; capturing = false; hopE = 0; prev = 0; floorRms = 0.003f;
         cool = sr / 10;   // ignore the start-up pop
         hpX = hpY = 0;

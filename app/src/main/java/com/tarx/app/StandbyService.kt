@@ -24,7 +24,8 @@ class StandbyService : Service() {
     private val screenOn = object : android.content.BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) { run {
             // bring sound triggers back if the system stopped them
-            if (com.tarx.app.sound.SoundService.isAssistant(applicationContext)) Thread { runCatching { com.tarx.app.sound.SoundService.ensure(applicationContext) } }.start() com.tarx.app.assistant.SongPlay.warm(applicationContext); warmLive() } }
+            if (com.tarx.app.sound.SoundService.isAssistant(applicationContext)) Thread { runCatching { com.tarx.app.sound.SoundService.ensure(applicationContext) } }.start()
+            com.tarx.app.assistant.SongPlay.warm(applicationContext); warmLive() } }
     }
 
     /** Keeps a connection to Gemini open, so a trigger skips the network handshake. */
