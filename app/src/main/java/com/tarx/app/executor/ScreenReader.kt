@@ -52,6 +52,9 @@ object ScreenIndex {
     }
 
     /** The accessibility tree first; the screenshot text only when the tree has nothing by that name. */
+    /** Accuracy mode: no near-miss guesses, only what is really written. */
+    @Volatile var strict = false
+
     fun findLocal(rawQuery: String): IndexedNode? {
         val snap = snapshot
         val key = normalizeKey(rawQuery)
@@ -72,8 +75,8 @@ object ScreenIndex {
         if (line == null) line = LabelMatch.pick(lines.map { it.text }, rawQuery)
         if (line == null) {
             // the word was said a little differently from what is written
-            if (!stamp.moved(snap.mark)) snap.names.loose(rawQuery).let { if (it >= 0) return snap.nodes[it] }
-            line = looseLine(lines, rawQuery) ?: return null
+            if (!strict && !stamp.moved(snap.mark)) snap.names.loose(rawQuery).let { if (it >= 0) return snap.nodes[it] }
+            line = (if (strict) null else looseLine(lines, rawQuery)) ?: return null
         }
         val hit = lines[line]
         return IndexedNode(-1, Target(text = hit.text), hit.cx, hit.cy, hit.text, false, clickable = true)

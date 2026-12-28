@@ -406,6 +406,17 @@ internal suspend fun LocalLive.tryTarxModeOrSetting(norm: String): Boolean {
         return true
     }
 
+    // English and Hinglish: "online mode", "gemini pe jao", "online gemini mode on karo".
+    val toCloud = Regex("^(?:(?:tarx|ab) )*(?:(?:local|offline)(?: mode)? se )?(?:(?:switch|change|go|shift|use|enable|turn on|start|set)(?: to)? )?" +
+        "(?:online|gemini|cloud|intelligence)(?: (?:online|gemini|live|mode))*(?: (?:pe|par|me|mein|main))?" +
+        "(?: (?:switch|on|chalu|start))?(?: (?:karo|karlo|kar lo|kar do|kardo|jao|ja|chalo|lagao))?$").matches(norm.trim())
+    if (toCloud) {
+        say("Switching to Gemini intelligence mode.")
+        delay(120L)
+        live.switchEngine("cloud")
+        return true
+    }
+
     val wantsSwitch = Regex("\\b(switch|change|go|use|enable|turn on|start|set)\\b").containsMatchIn(norm) ||
         norm in setOf("gemini", "gemini mode", "gemini live", "intelligence mode", "intelligence", "fastest mode", "fastest local", "fast mode", "local mode", "fast local")
 

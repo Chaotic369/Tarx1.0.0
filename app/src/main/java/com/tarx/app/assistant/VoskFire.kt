@@ -54,8 +54,8 @@ object VoskFire {
                     val text = JSONObject(if (done) rec.result else rec.partialResult).optString(if (done) "text" else "partial").trim()
                     streak = if (text == last) streak + 1 else 1
                     last = text
-                    // a phrase that could still grow ("volume" before "volume up") is given 300 ms; others 2 frames
-                    val need = if (text in prefixes) 15 else 2
+                    // a phrase that could still grow ("volume" before "volume up") is given 120 ms; others 2 frames
+                    val need = if (text in prefixes) 6 else 2
                     if (text in phrases && (done || streak == need)) {
                         local.mainHandler.post { fire(text) }
                         rec.reset()

@@ -286,13 +286,16 @@ object GestureTeach {
             return "Saare gestures hata diye." to { forgetAll(s) }
         if (Regex("^(?:(?:list|show) (?:my )?gestures|gestures? (?:list|dikhao|batao))$").matches(t))
             return (list(s).joinToString(", ").ifEmpty { "Abhi koi gesture nahi hai." }) to { }
+        if (Regex("^(?:(?:close|band karo) gesture(?: mode| panel)?|gesture(?: mode| panel)? (?:off|band|close)(?: karo| kar do| kardo)?)$").matches(t))
+            return "Panel band." to { closePanel?.let { f -> main.post { f() } } }
         if (Regex("\\bgesture\\b.*\\b(wapas|panel|dikhao|open|kholo)\\b|\\b(wapas|open|kholo)\\b.*\\bgesture\\b").containsMatchIn(t) ||
             Regex("\\b(record|banao|banana|banani|naya|new|add)\\b.*\\bgesture\\b|\\bgesture\\b.*\\b(record|banao|banana|sikhna)\\b").containsMatchIn(t))
             if (Regex("\\b(naya|new)\\b").containsMatchIn(t)) return "Theek hai, naya gesture karke dikhaiye." to { if (first("#new")) { draft = null; closePanel?.let { f -> main.post { f() } }; open() } }
-            return (if (draft != null) "Aapka gesture wapas khol raha hoon." else "Theek hai, gesture karke dikhaiye.") to { if (first("#open")) open() }
+            return (if (draft != null) "Panel phir se khol raha hoon." else "Theek hai, gesture karke dikhaiye.") to { if (first("#open")) open() }
         val topic = "(gesture|swipe|drag|zoom|scroll|tap|control)"
         val verb = "(teach|sikha\\w*|seekh\\w*)"
-        if (Regex("\\b$verb\\b.*$topic|$topic.*\\b$verb\\b").containsMatchIn(t))
+        // Only when "gesture" is actually said: "sikhao ... scroll/tap/control" in normal talk kept opening the panel.
+        if ("gesture" in t && Regex("\\b$verb\\b.*$topic|$topic.*\\b$verb\\b").containsMatchIn(t))
             return "Theek hai, gesture karke dikhaiye." to { open() }
         Regex("^(?:forget|delete gesture) (.+)$").find(t)?.let { m ->
             val n = m.groupValues[1]

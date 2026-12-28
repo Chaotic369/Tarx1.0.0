@@ -238,9 +238,9 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
     /** A tap heard before its button was cached fires the moment the button is mapped. */
     private fun cacheChanged() {
         val heardAt = if (live.localMode) partialAt else captionAt
-        if (System.currentTimeMillis() - heardAt > 2_000L) return
+        if (System.currentTimeMillis() - heardAt > 4_000L) return
         live.scope.launch(Dispatchers.Default) {
-            if (System.currentTimeMillis() - (if (live.localMode) partialAt else captionAt) <= 2_000L) (if (live.localMode) engine else early).again()
+            if (System.currentTimeMillis() - (if (live.localMode) partialAt else captionAt) <= 4_000L) (if (live.localMode) engine else early).again()
         }
     }
     /** The model is doing something itself: words still waiting must not also fire. */
@@ -438,12 +438,15 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
                             // The step may have waited in the queue: look the element up again, never reuse old coordinates or numbers.
                             // Cache first, then a one-element lookup, then the slower full read and screenshot.
                             val t0 = System.currentTimeMillis()
-                            var hit = ScreenIndex.findLocal(s.query) ?: ScreenMapper.find(s.query)
+                            // Accuracy mode: read the screen again first, and never tap a remembered position.
+                            val exact = com.tarx.app.data.SpeedMode.accurate(app)
+                            if (exact) svc.refreshNow()
+                            var hit = ScreenIndex.findLocal(s.query) ?: if (exact) null else ScreenMapper.find(s.query)
                             val cached = hit != null
                             var ok = com.tarx.app.executor.HotCache.tap(svc, s.query)   // a node click lands at once; a gesture has to press and lift
                             if (!ok && hit == null) ok = awaitTap(svc, s.query)
                             if (!ok) {
-                                if (hit == null) { svc.refreshNow(); hit = ScreenIndex.findLocal(s.query) ?: ScreenMapper.find(s.query) }
+                                if (hit == null) { svc.refreshNow(); hit = ScreenIndex.findLocal(s.query) ?: if (exact) null else ScreenMapper.find(s.query) }
                                 if (hit == null) { runCatching { HotFrame.capture(svc) }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }; hit = ScreenIndex.findLocal(s.query) }
                                 ok = hit != null && svc.tapHotPoint(hit!!.cx, hit!!.cy)
                             }
