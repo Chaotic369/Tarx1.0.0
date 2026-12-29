@@ -382,22 +382,6 @@ return d&&d.video_id===id&&P.getPlayerState()===1&&P.getCurrentTime()>0.05?'play
         false
     }
 
-    /** A slow network can start a song after [play] gave up: look again before calling it failed. */
-    suspend fun startedLate(ctx: Context, id: String?, query: String): Boolean = withContext(Dispatchers.Main) {
-        val mine = turn
-        repeat(12) {
-            if (mine != turn || !active) return@withContext false
-            val moving = withTimeoutOrNull(600L) {
-                suspendCancellableCoroutine<Boolean> { c ->
-                    status { now, position, _, paused -> if (c.isActive) c.resume((id == null || now == id) && !paused && position > 300L) }
-                }
-            } == true
-            if (moving) { PlayerService.send(ctx, PlayerService.PLAYING, query); return@withContext true }
-            delay(500)
-        }
-        false
-    }
-
     private fun onPage(code: String, done: (String) -> Unit) {
         val g = ghost
         if (g != null) g.evaluateJavascript(code) { done(it.orEmpty()) } else BrowserVoice.space?.player?.js(code) { done(it) }

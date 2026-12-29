@@ -13,7 +13,7 @@ object ToolDiet {
     const val ON = true
     private const val SIZE = 22
     private val ALWAYS = listOf("research_places", "run_steps", "launch_app", "read_screen", "look_screen", "tap_element", "tap_node", "tap_coordinates",
-        "type_text", "press_key", "scroll", "wait_until", "global_action", "system_action", "end_session", "chess_play", "web_fetch", "tarx_gesture", "task_plan", "play_song")
+        "type_text", "press_key", "scroll", "wait_until", "global_action", "system_action", "end_session", "chess_play", "web_fetch", "tarx_gesture", "task_plan")
     /** Fill the remaining places until real use says otherwise. */
     private val DEFAULTS = listOf("tarx_timer", "web_search", "open_url", "whatsapp_message", "call", "run_skill")
     private val HELPERS = setOf("find_tool", "use_tool")

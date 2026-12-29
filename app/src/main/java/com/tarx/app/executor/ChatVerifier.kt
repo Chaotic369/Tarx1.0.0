@@ -98,7 +98,7 @@ class ChatSender(private val drv: ScreenDriver) {
                 val header = ChatVerifier.headerTexts(root, h)
                 val comp = ChatVerifier.composer(root)
                 lastHeader = ChatVerifier.describeHeader(header)
-                if (comp != null) sawComposer = true
+                if (comp != null && comp.bounds.cy > h * 0.4) sawComposer = true   // not the search bar of the chat list
                 if (comp != null && ChatVerifier.headerMatches(header, name, wantDigits))
                     return Proof(true, "chat with $name is open (title: $lastHeader)")
             }

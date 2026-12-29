@@ -80,13 +80,13 @@ object LiveTouch {
         val path = Path().apply { moveTo(x, y); lineTo(tx, ny) }
         val next = held?.continueStroke(path, 0, ms, more) ?: StrokeDescription(path, 0, ms, more)
         if (held == null) { overlay(true); delay(20) }
-        val sent = suspendCancellableCoroutine<Boolean> { c ->
+        val sent = kotlinx.coroutines.withTimeoutOrNull(ms + 2_500L) { suspendCancellableCoroutine<Boolean> { c ->
             val accepted = svc.dispatchGesture(GestureDescription.Builder().addStroke(next).build(), object : AccessibilityService.GestureResultCallback() {
                 override fun onCompleted(d: GestureDescription?) { if (c.isActive) c.resume(true) }
                 override fun onCancelled(d: GestureDescription?) { if (c.isActive) c.resume(false) }
             }, null)
             if (!accepted && c.isActive) c.resume(false)
-        }
+        } } ?: false
         if (!sent) { reset(); return false }
         held = if (more) next else null
         x = tx; y = ny

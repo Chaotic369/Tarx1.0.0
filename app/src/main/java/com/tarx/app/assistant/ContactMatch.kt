@@ -64,6 +64,13 @@ object ContactMatch {
         return single(near)?.let { Hit(it.name, it.number, false) }
     }
 
+    /** Saved people (different numbers) whose first or full name is [q] give or take one letter. */
+    fun alike(q: String, people: List<DeviceContact>): List<String> {
+        val key = norm(q)
+        return rows(people).filter { lev(it.key, key) <= 1 || lev(it.key.substringBefore(' '), key) <= 1 }
+            .distinctBy { it.number.filter(Char::isDigit).takeLast(10) }.distinctBy { it.key }.map { it.name }.take(3)
+    }
+
     /** True when some saved name contains the spoken name: then a sound-alike guess must not override [find]'s "ambiguous". */
     fun anyPartial(q: String, people: List<DeviceContact>): Boolean {
         val key = norm(q)

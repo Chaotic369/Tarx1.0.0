@@ -542,14 +542,12 @@ object FastPlayer {
         val ids = (listOf(id) + recentIds(c)).distinct().take(RECENT)
         recent(c).edit().putString("ids", ids.joinToString(",")).apply()
         val t0 = SystemClock.elapsedRealtime()
-        // Still buffering is not a failure: a slow network gets longer.
-        while (SystemClock.elapsedRealtime() - t0 < 4_000L || (SystemClock.elapsedRealtime() - t0 < 12_000L && p.playbackState == Player.STATE_BUFFERING)) {
+        while (SystemClock.elapsedRealtime() - t0 < 4_000L) {
             if (!wanted() || intro != null || p.isPlaying) return@withContext true
             if (p.playerError != null) break
             delay(2)
         }
-        // Ready and told to play, only held back for a moment (audio focus while Tarx speaks): it will sound.
-        p.playerError == null && p.playWhenReady && p.playbackState == Player.STATE_READY
+        false
     }
 
     private fun remember(c: Context, id: String, s: Stream) {

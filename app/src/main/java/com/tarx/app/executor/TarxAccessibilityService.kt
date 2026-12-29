@@ -867,23 +867,34 @@ class TarxAccessibilityService : AccessibilityService() {
         }
     }
 
-    internal suspend fun dispatchStrokesRaw(strokes: List<GestureDescription.StrokeDescription>): Boolean = suspendCancellableCoroutine { c ->
-        val b = GestureDescription.Builder(); strokes.forEach { b.addStroke(it) }
-        TouchViz.show(strokes)
-        val ok = dispatchGesture(b.build(), object : GestureResultCallback() {
-            override fun onCompleted(d: GestureDescription?) {
-                ScreenIndex.invalidate()
-                if (c.isActive) c.resume(true)
+    /** 1 = finished, 0 = started but cut off or never reported back (it may have partly run), -1 = the system refused it (nothing ran). */
+    private suspend fun dispatchOnce(strokes: List<GestureDescription.StrokeDescription>): Int {
+        val longest = strokes.maxOfOrNull { it.startTime + it.duration } ?: 0L
+        // A callback that never comes must not freeze the task: give up a little after the gesture should have ended.
+        return kotlinx.coroutines.withTimeoutOrNull(longest + 2_500L) {
+            suspendCancellableCoroutine<Int> { c ->
+                val b = GestureDescription.Builder(); strokes.forEach { b.addStroke(it) }
+                TouchViz.show(strokes)
+                val ok = dispatchGesture(b.build(), object : GestureResultCallback() {
+                    override fun onCompleted(d: GestureDescription?) {
+                        ScreenIndex.invalidate()
+                        if (c.isActive) c.resume(1)
+                    }
+                    override fun onCancelled(d: GestureDescription?) { if (c.isActive) c.resume(0) }
+                }, null)
+                if (!ok && c.isActive) c.resume(-1)
             }
-            override fun onCancelled(d: GestureDescription?) { if (c.isActive) c.resume(false) }
-        }, null)
-        if (!ok && c.isActive) c.resume(false)
+        } ?: 0
     }
 
+    internal suspend fun dispatchStrokesRaw(strokes: List<GestureDescription.StrokeDescription>): Boolean = dispatchOnce(strokes) == 1
+
+    /** Sends the gesture once. It is sent again only when the system refused it outright: a gesture that was cut off may already have tapped, and a second one would tap twice. */
     internal suspend fun dispatchFresh(strokes: List<GestureDescription.StrokeDescription>): Boolean {
-        if (dispatchStrokesRaw(strokes)) return true
+        val first = dispatchOnce(strokes)
+        if (first != -1) return first == 1
         delay(160)
-        return dispatchStrokesRaw(strokes.map { st -> GestureDescription.StrokeDescription(st.path, 0, st.duration, st.willContinue()) })
+        return dispatchOnce(strokes.map { st -> GestureDescription.StrokeDescription(st.path, 0, st.duration, st.willContinue()) }) == 1
     }
 
     internal suspend fun withPassThrough(block: suspend () -> Boolean): Boolean {

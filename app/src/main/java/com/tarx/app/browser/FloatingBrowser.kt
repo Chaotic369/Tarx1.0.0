@@ -92,7 +92,7 @@ object FloatingBrowser {
         TarxApp.get(ctx).overlay.standAside(true)
         music = true; ready = true; keepUntil = 0L
         val k = kit ?: return
-        put(MusicCard.view(k, minOf(limit, k.dp(220)), { arm() }, { hide() }))
+        put(MusicCard.view(k) { hide() })
         arm()
     }
 

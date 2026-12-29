@@ -25,8 +25,11 @@ object Lyrics {
         return plain.ifBlank { timed.replace(STAMP, "") }.lines().joinToString("\n") { it.trim() }.trim()
     }
 
-    /** The lyrics in Latin letters, or null when no source has this song. [video] is its YouTube id, if known. Blocking. */
-    fun find(title: String, artist: String, seconds: Long, video: String = ""): String? {
+    /** [latin] is what English mode shows. [hindi] is set only for Hindi or Bhojpuri songs whose source already had Devanagari. */
+    class Found(val latin: String, val isHindi: Boolean, val hindi: String?)
+
+    /** The lyrics, or null when no source has this song. [video] is its YouTube id, if known. Blocking. */
+    fun find(title: String, artist: String, seconds: Long, video: String = ""): Found? {
         val singer = artist.removeSuffix(" - Topic").takeIf { it != "YouTube" }.orEmpty()
         val names = LyricsMatch.names(title).take(3)
         val queries = names.flatMap { name ->
@@ -38,6 +41,8 @@ object Lyrics {
         var top = -1e9
         var otherTop = -1e9
         var looseTop = -1e9
+        var devanagari: String? = null   // a trusted entry written in Devanagari
+        var devaTop = -1e9
         var failed: Throwable? = null
         var answered = false
         for (q in queries) {
@@ -52,21 +57,57 @@ object Lyrics {
                 if (score == null) {
                     val l = LyricsMatch.loose(title, seconds, c) ?: continue
                     if (l > looseTop) { looser = text; looseTop = l }
-                } else if (LyricsMatch.latin(text)) {
+                    continue
+                }
+                if (score > devaTop && LyricsScript.hindiScript(text)) { devanagari = text; devaTop = score }
+                if (LyricsMatch.latin(text)) {
                     if (score > top) { best = text; top = score }
                 } else if (score > otherTop) { other = text; otherTop = score }
             }
             // an artist matched and the length is close: no need to ask again
             if (top >= 95) break
         }
-        best?.let { return it }
-        other?.let { roman(it) }?.let { return it }
+        best?.let { return found(it, it, devanagari) }
+        other?.let { text -> roman(text)?.let { return found(it, text, devanagari) } }
         val fromMusic = runCatching { youtubeMusic(video, names, singer) }.onFailure { failed = it }
         if (fromMusic.isSuccess) answered = true
-        fromMusic.getOrNull()?.let { text -> roman(text)?.let { return it } }
-        looser?.let { roman(it) }?.let { return it }
+        fromMusic.getOrNull()?.let { text -> roman(text)?.let { return found(it, text, devanagari) } }
+        looser?.let { text -> roman(text)?.let { return found(it, text, devanagari) } }
         if (!answered) failed?.let { throw it }
         return null
+    }
+
+    private fun found(latin: String, source: String, devanagari: String?): Found {
+        val shown = LyricsClean.strip(latin).replace(Regex("\n{3,}"), "\n\n")
+        // another script (Gurmukhi, Tamil, Urdu...) is never offered in Hindi
+        val isHindi = devanagari != null || LyricsScript.hindiScript(source) ||
+            (LyricsMatch.latin(source) && LyricsScript.hindiLatin(shown))
+        val own = devanagari ?: source.takeIf { LyricsScript.hindiScript(it) }
+        return Found(shown, isHindi, own?.let { LyricsClean.strip(it) })
+    }
+
+    // ---------- Latin letters to Devanagari ----------
+
+    private fun devaLine(line: String): String {
+        if (line.isBlank()) return ""
+        val link = URL("https://inputtools.google.com/request?itc=hi-t-i0-und&num=1&ie=utf-8&oe=utf-8&text=" + enc(line))
+            .openConnection() as HttpURLConnection
+        link.connectTimeout = 4000; link.readTimeout = 6000
+        return try {
+            val reply = link.inputStream.bufferedReader().use { it.readText() }
+            LyricsScript.firstAnswer(reply) ?: error("no transliteration")
+        } finally { link.disconnect() }
+    }
+
+    /** Hinglish to Hindi script, line by line. Null when the service cannot be reached. Blocking. */
+    fun toHindi(latin: String): String? {
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(6)
+        return try {
+            val lines = latin.lines()
+            val done = HashMap<String, java.util.concurrent.Future<String>>()   // a chorus is asked for once
+            lines.forEach { l -> done.getOrPut(l) { pool.submit(java.util.concurrent.Callable { devaLine(l) }) } }
+            lines.joinToString("\n") { done.getValue(it).get(20, java.util.concurrent.TimeUnit.SECONDS) }
+        } catch (e: Exception) { null } finally { pool.shutdownNow() }
     }
 
     // ---------- YouTube Music: exact for the playing video, else for the matching song ----------

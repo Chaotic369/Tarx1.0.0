@@ -1,6 +1,7 @@
 package com.tarx.app.assistant
 
 import com.tarx.app.executor.showFloatingButton
+import com.tarx.app.executor.refreshAccent
 import android.content.Context
 import android.content.Intent
 import com.tarx.app.TarxApp
@@ -301,18 +302,13 @@ object AppVoice {
     }
 
     private fun col(sp: Col, r: List<String>): Cmd? {
-        // The orb colour also takes "dark red", "more blue" or a hex code, and black / white bring their theme.
-        if (sp.key == "accent") {
-            val said = r.joinToString(" ")
-            if (ColorWords.resolve(said, "#EA580C") == null) return null
-            return Cmd(sp.key, "Colour $said.", 0L) { a -> a.live.handleTarxSetting("set", "accent", said) }
-        }
         val hex = r.firstNotNullOfOrNull { x -> COLORS[x] ?: (if (x == "default" || x == "reset") sp.def else if (HEX.matches(x)) x else null) } ?: return null
         val nm = r.firstOrNull { it in COLORS || it == "default" || it == "reset" || HEX.matches(it) } ?: hex
         return Cmd(sp.key, "${sp.label} $nm.", 0L) { a ->
             val s = a.settings
             when {
                 sp.w -> s.setWidgets(setWidget(s.prefs.first().widgets, sp.key, JsonPrimitive(hex)))
+                sp.key == "accent" -> { s.setAccent(hex); a.overlay.refreshAccent(s.prefs.first().accent) }
                 else -> s.setOverlayBg(hex.uppercase())
             }
         }

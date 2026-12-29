@@ -46,10 +46,6 @@ object SongPlay {
     private var pendingKey = ""
     private var pending: Deferred<String?>? = null
 
-    private val DESCRIBED = Regex("\\b(?:that|the|a|one|some) (?:song|video song) (?:where|which|that|about|in which|when|with the)\\b|\\b(?:woh|wo|vo) (?:wala )?(?:gana|gaana|song)\\b|\\bwala (?:gana|gaana|song)\\b|\\bjis ?(?:me|mein)\\b|\\b(?:goes|sounds) like\\b|\\blyrics (?:are|go|goes)\\b")
-    /** The sentence explains a song rather than naming it. */
-    fun described(said: String) = DESCRIBED.containsMatchIn(Roman.of(said).lowercase())
-
     /** "play X", "X play", "play X in brave", "X bajao": returns X, in whatever order it was said. */
     fun query(said: String): String? {
         if (com.tarx.app.executor.ScreenItems.parse(Roman.of(said)) != null) return null   // "play the 2nd video" is on screen, not a search
@@ -150,7 +146,7 @@ object SongPlay {
         } finally { loading-- }
         if (stopped != stops) return true   // "stop" was said while searching
         Perf.log("song.id", android.os.SystemClock.elapsedRealtime() - t0, if (hit != null) "cached" else "searched")
-        val ok = if (other == null) com.tarx.app.browser.TarxPlayer.play(ctx, id, q) || com.tarx.app.browser.TarxPlayer.startedLate(ctx, id, q)
+        val ok = if (other == null) com.tarx.app.browser.TarxPlayer.play(ctx, id, q)
         else withContext(Dispatchers.Main) { com.tarx.app.browser.TarxPlayer.stop(); openOutside(ctx, other, q, id) }
         if (!ok) prefs(ctx).edit().remove(q).remove(songKey(q)).apply()   // never keep an id that did not play: search afresh next time
         Perf.log("song.sound", android.os.SystemClock.elapsedRealtime() - t0, if (ok) "playing" else "failed")

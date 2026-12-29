@@ -439,9 +439,6 @@ internal suspend fun LocalLive.tryTarxModeOrSetting(norm: String): Boolean {
     if (Regex("\\breset\\b.*\\boverlay\\b").containsMatchIn(norm)) return applySetting("resetOverlay", "true")
     if (Regex("\\breset\\b.*\\bwidget").containsMatchIn(norm)) return applySetting("resetWidgets", "true")
 
-    // "make it more red", "browner", "darker": a change to the orb colour
-    if (ColorWords.isAdjust(norm)) return applySetting("accent", norm)
-
     // Color & theme changes for timer text, label, transcription/caption, overlay bg/theme, app theme, or accent
     val colorWords = listOf(
         "purple", "blue", "cyan", "teal", "green", "gold", "yellow", "orange", "red", "pink",
@@ -465,7 +462,7 @@ internal suspend fun LocalLive.tryTarxModeOrSetting(norm: String): Boolean {
             Regex("\\btext\\b").containsMatchIn(norm) -> "captionColor"
             else -> "accent"
         }
-        return applySetting(targetKey, if (targetKey == "accent") norm else colorHit)
+        return applySetting(targetKey, colorHit)
     }
 
     // Corners / radius (round / pixel / square / sharp / number)

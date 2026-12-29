@@ -106,7 +106,6 @@ internal fun LocalLive.cleanForSpeech(t: String) = t
     .replace(Regex("[*_`#>~|]+"), " ").replace(Regex("\\s+"), " ").trim()
 
 internal fun LocalLive.speak(text: String) {
-    if (live.held) return
     val clean = cleanForSpeech(text)
     speakOn = app.latestPrefs.localSpeak
     if (!speakOn || !ttsReady || clean.isEmpty()) {

@@ -13,6 +13,8 @@ import android.os.SystemClock
 object NowPlaying {
     class Track(val title: String, val artist: String, val length: Long, val position: Long, val playing: Boolean, val art: Bitmap?, val controller: MediaController?)
 
+    @Volatile private var last: String? = null   // the other app that was playing most recently
+
     private fun sessions(c: Context): List<MediaController> = runCatching {
         c.getSystemService(MediaSessionManager::class.java)
             .getActiveSessions(ComponentName(c, com.tarx.app.executor.NotificationCleaner::class.java))
@@ -32,7 +34,13 @@ object NowPlaying {
     /** The playing song, else a paused one, else null. */
     fun read(c: Context): Track? {
         val others = sessions(c)
-        others.filter { it.playbackState?.state == PlaybackState.STATE_PLAYING }.firstNotNullOfOrNull { track(it) }?.let { return it }
+        others.filter { it.playbackState?.state == PlaybackState.STATE_PLAYING }.firstNotNullOfOrNull { track(it) }?.let {
+            last = it.controller?.packageName
+            return it
+        }
+        if (PlayerService.current()?.playing == true) last = null
+        // paused from here or elsewhere: stay on that app, so Play resumes it
+        others.firstOrNull { it.packageName == last }?.let { track(it) }?.let { return it }
         val own = PlayerService.current()
         if (own != null) return own
         return others.firstNotNullOfOrNull { track(it) }
@@ -41,7 +49,8 @@ object NowPlaying {
     fun toggle(t: Track) {
         val p = t.controller
         if (p == null) TarxPlayer.control(if (t.playing) "pause" else "play")
-        else if (t.playing) p.transportControls.pause()   // another app is only ever paused, never started
+        else if (t.playing) p.transportControls.pause()
+        else p.transportControls.play()
     }
 
     fun next(t: Track) { t.controller?.transportControls?.skipToNext() ?: run { TarxPlayer.control("next") } }

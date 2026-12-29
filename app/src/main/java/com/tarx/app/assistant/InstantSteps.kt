@@ -31,7 +31,11 @@ object InstantSteps {
     private val HALT = Regex("""(?i)^\s*(?:(?:hey |ok |okay |no |nahi |arey |are )?(?:tarx|tars|tarz)?[,.! ]*)(?:(?:stop|ruko|ruk jao)[,.! ]*){0,3}(?:(?:don'?t|do not) (?:do|tap|click|press|open) (?:that|this|it)(?: step)?|stop (?:doing (?:that|this|it)|this step|that step|tapping|clicking)|(?:ye |yeh |wo |woh |aisa |isko )?mat (?:karo|kar|kijiye)|no stop|stop stop|ruko ruko)[.!।, ]*$""")
     /** Hinglish stops heard in testing: "kaam ko rok do", "arre ruk ja na". "gaana roko" stays a media command. */
     private val HINDI_STOP = Regex("""(?i)^\s*(?:(?:hey|ok|okay|arre|arey|are|suno|tarx)[,.! ]+){0,3}(?:(?:(?:ye |yeh )?(?:kaam|task)(?: ko)? )(?:rok do|roko|rok dijiye|band karo|band kar do)|rok do|ruko|ruk jao|ruk ja|रोक दो|काम रोक दो|काम को रोक दो)(?: na)?(?:[, ]+(?:beta|yaar|bhai))?[.!।, ]*$""")
-    fun isStop(said: String): Boolean = STOP.matches(said) || HALT.matches(said) || HINDI_STOP.matches(said)
+    /** A short "stop ..." sentence with a few extra words ("stop doing this, whatever you're doing"). Media and timers stay their own commands. */
+    private val LOOSE_STOP = Regex("""(?i)^\s*(?:(?:hey|ok|okay|arre|arey|are|no|nahi|tarx)[,.! ]+){0,3}(?:stop|ruko|ruk jao|ruk ja|bas karo|enough)\b[^.?!]{0,45}[.!।]*\s*$""")
+    private val LOOSE_NOT = Regex("""(?i)\b(song|music|gaana|gana|video|play|timer|alarm|scroll|recording|record|reading|listening|talking|speaking|bol|sun)\b""")
+    private fun looseStop(said: String) = said.trim().split(Regex("\\s+")).size <= 9 && LOOSE_STOP.matches(said) && !LOOSE_NOT.containsMatchIn(said)
+    fun isStop(said: String): Boolean = STOP.matches(said) || HALT.matches(said) || HINDI_STOP.matches(said) || looseStop(said)
 
     /** Tools that must not run twice when the model never saw the first result. */
     val ONCE = setOf("whatsapp_message", "telegram_message", "send_sms", "send_media", "call", "type_text", "tap_node", "tap_element", "tap_coordinates", "double_tap", "press_key")

@@ -12,6 +12,7 @@ import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.RectF
 import android.view.View
+import androidx.core.graphics.ColorUtils
 import kotlin.math.exp
 import kotlin.math.min
 import kotlin.math.sin
@@ -22,7 +23,6 @@ import kotlin.math.sin
  */
 class OrbView(ctx: Context) : View(ctx) {
     private companion object {
-        const val MUSIC_GAIN = 1.4f   // music only; voice levels come in through push() unchanged
         const val SPILL = 1.3f   // the glow reaches past the view; parents don't clip it
         @Volatile var frames: List<Bitmap>? = null
         private var loading = false
@@ -66,10 +66,10 @@ class OrbView(ctx: Context) : View(ctx) {
             polledAt = now
             val l = com.tarx.app.assistant.OrbAudio.read(context)
             // Idle or listening (Live mode stays in "listening" while a song plays); Tarx's own speech and work keep their motion.
-            music = if (mode <= 1 && com.tarx.app.assistant.OrbAudio.audible()) (maxOf(boost(l), com.tarx.app.assistant.OrbAudio.kick) * MUSIC_GAIN).coerceAtMost(1f) else 0f
+            music = if (mode <= 1 && com.tarx.app.assistant.OrbAudio.audible()) maxOf(boost(l), com.tarx.app.assistant.OrbAudio.kick) else 0f
         }
         if (music > level) level = music
-        val fine = if (music > 0f) (com.tarx.app.assistant.OrbAudio.detail * MUSIC_GAIN).coerceAtMost(1f) else 0f
+        val fine = if (music > 0f) com.tarx.app.assistant.OrbAudio.detail else 0f
         wave += (fine - wave) * min(1f, dt * if (fine > wave) 30f else 12f)
     }
 
@@ -98,25 +98,27 @@ class OrbView(ctx: Context) : View(ctx) {
         recolor()
     }
 
-    /**
-     * The artwork is blue. A chosen accent repaints it: blue carries the body and lines, red only the highlights,
-     * so the matrix builds the exact colour (white, black, brown, dark or bright). The built-in default stays blue.
-     */
+    /** The artwork is blue. A coloured accent turns its hue; black, white and grey accents keep the blue. */
     private fun recolor() {
-        val filter = if (accent == 0xFF18181B.toInt()) null else {
-            val c = floatArrayOf(Color.red(accent) / 255f, Color.green(accent) / 255f, Color.blue(accent) / 255f)
-            val white = c.all { it > 0.92f }
-            val lift = if (white) 0.55f else 0f   // a white orb needs a pale body, not white lines on a dark one
-            val m = FloatArray(20)
-            for (row in 0..2) {
-                m[row * 5] = 0.55f * (1f - c[row])
-                m[row * 5 + 2] = c[row] * (1f - lift)
-                m[row * 5 + 4] = c[row] * lift * 255f
-            }
-            m[18] = 1f
-            ColorMatrixColorFilter(ColorMatrix(m))
+        val hsl = FloatArray(3)
+        ColorUtils.colorToHSL(accent, hsl)
+        val filter = if (hsl[1] < 0.25f || hsl[2] < 0.15f || hsl[2] > 0.9f) null else {
+            val from = FloatArray(3).also { ColorUtils.colorToHSL(Color.rgb(30, 136, 255), it) }
+            ColorMatrixColorFilter(hueTurn(hsl[0] - from[0]))
         }
         base.colorFilter = filter; next.colorFilter = filter; echo.colorFilter = filter; live.colorFilter = filter
+    }
+
+    private fun hueTurn(deg: Float): ColorMatrix {
+        val a = Math.toRadians(deg.toDouble())
+        val c = kotlin.math.cos(a).toFloat(); val s = kotlin.math.sin(a).toFloat()
+        val r = 0.213f; val g = 0.715f; val b = 0.072f
+        return ColorMatrix(floatArrayOf(
+            r + c * (1 - r) - s * r, g - c * g - s * g, b - c * b + s * (1 - b), 0f, 0f,
+            r - c * r + s * 0.143f, g + c * (1 - g) + s * 0.140f, b - c * b - s * 0.283f, 0f, 0f,
+            r - c * r - s * (1 - r), g - c * g + s * g, b + c * (1 - b) + s * b, 0f, 0f,
+            0f, 0f, 0f, 1f, 0f,
+        ))
     }
 
     /** Only the foreground picture is shown: no orb, glow or ring around it. */

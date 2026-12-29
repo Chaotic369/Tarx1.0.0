@@ -226,7 +226,6 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
     }
 
     fun startMic() {
-        if (live.held) return
         SongWords.cancel()
         wantMic = true
         if (active && ready && !isListening) {

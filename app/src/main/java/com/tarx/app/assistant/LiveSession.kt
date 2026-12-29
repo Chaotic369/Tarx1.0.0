@@ -88,16 +88,6 @@ class LiveSession(internal val app: TarxApp) {
     val active = MutableStateFlow(false)
     /** True while the microphone is streaming to Gemini (a typed chat can run with the mic off). */
     val micOn = MutableStateFlow(false)
-
-    /** Double tap on the overlay: Tarx neither hears nor speaks until the next tap. Songs keep playing. */
-    @Volatile var held = false; private set
-    fun setHold(on: Boolean) {
-        if (!active.value || held == on) return
-        held = on
-        Perf.log("toggle:hold", detail = if (on) "on" else "off")
-        if (on) { clearPlayback(); if (localMode) local.stopMic() }
-        else if (localMode && ready) local.startMic()
-    }
     /** Transcript shown in the Chat tab: you / tarx / action lines, kept across sessions, streaming while Tarx speaks. */
     val chat = MutableStateFlow<List<LiveEntry>>(emptyList())
     @Volatile private var ready = false
@@ -499,7 +489,6 @@ class LiveSession(internal val app: TarxApp) {
 
     fun start(source: String = "", mic: Boolean = true, forceLocal: Boolean = false) {
         if (active.value) return
-        held = false
         Perf.log("live.start", detail = "source=$source mic=$mic")
         val fail = { msg: String -> app.controller.setNotice(msg) }
         if (mic && app.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
@@ -1191,7 +1180,6 @@ class LiveSession(internal val app: TarxApp) {
                     val n = rec.read(chunk, 0, chunk.size)
                     if (n < 0) break
                     if (n == 0) continue
-                    if (held) { early.clear(); continue }   // held: nothing is sent or captioned
                     val tMic = System.nanoTime()
                     // Software noise gate + residual-echo gate (louder Tarx voice = higher bar), before anything measures or sends the audio.
                     cleaner.process(chunk, n, if (System.currentTimeMillis() - lastPlayAt < 500L) lastPlayRms else 0f)
@@ -1246,7 +1234,6 @@ class LiveSession(internal val app: TarxApp) {
             try {
                 var lastWrite = 0L
                 for (c in q) {
-                    if (held) continue
                     if (System.currentTimeMillis() - lastWrite > 400L) {   // start of an utterance only: wait for the action chain, then let a little audio pile up so network jitter cannot starve the player
                         while (chain && System.currentTimeMillis() - chainAt < 150L) delay(15)
                         delay(20)
@@ -1514,15 +1501,6 @@ class LiveSession(internal val app: TarxApp) {
                 }
             } ?: "error: the page did not answer"
             return Res(!result.startsWith("error"), result.take(8000), "browser " + arg("action"))
-        }
-        if (name == "play_song") {
-            val song = (a["query"] as? JsonPrimitive)?.contentOrNull.orEmpty().trim()
-            if (song.isEmpty()) return Res(false, "FAILED: no song given.", name)
-            val player = (a["app"] as? JsonPrimitive)?.contentOrNull?.trim()?.lowercase()?.takeIf { it in setOf("spotify", "ytmusic", "youtube", "brave", "chrome") }
-            Defaults.question(app, song, player)?.let { return Res(false, "NOT PLAYED YET. Ask the user: $it", name) }
-            playedKey = StreamText.squash(Roman.of(song)); playedAt = System.currentTimeMillis()
-            return if (SongPlay.play(app, song, player)) Res(true, "VERIFIED: \"$song\" is playing. Say only its name.", "Play $song")
-            else Res(false, "FAILED: \"$song\" did not start.", "Play $song")
         }
         if (name == "web_fetch") {
             val q = (a["query"] as? JsonPrimitive)?.contentOrNull.orEmpty()
@@ -2361,12 +2339,18 @@ class LiveSession(internal val app: TarxApp) {
                 "set_theme_color" -> {
                     if (s("color").isBlank()) throw StepFailure("The user did not say which colour. Ask them which colour they want, then call set_theme_color again.")
                     val tw = s("color").trim().lowercase()
-                    // "theme black" / "dark theme" switches the theme; a colour on its own recolours the orb.
-                    val wholeTheme = tw in setOf("dark", "light", "night", "day") || (tw in setOf("black", "white") && Regex("(?i)\\btheme\\b").containsMatchIn(userNow()))
-                    desc = if (wholeTheme) "Theme: $tw" else "Colour: $tw"
-                    val done = handleTarxSetting("set", if (wholeTheme) "theme" else "accent", tw)
-                    if (done.startsWith("Unknown")) throw StepFailure("I do not know the colour \"${s("color")}\". Use a colour name, a hex code, or a change like more red, darker or brighter.")
-                    done
+                    if (tw in setOf("black", "dark", "night", "white", "light", "day")) {
+                        // Black / white is the whole theme: overlay, blackout and app together, live.
+                        desc = "Theme: $tw"
+                        handleTarxSetting("set", "theme", tw)
+                    } else {
+                        val hex = themeColorHex(s("color")) ?: throw StepFailure("I do not know the colour \"${s("color")}\". Use a name like purple, blue, cyan, teal, green, gold, orange, red, pink, or a hex code like #22D3EE.")
+                        desc = "Theme colour: ${s("color")}"
+                        app.settings.setAccent(hex)
+                        app.overlay.refreshAccent(hex)
+                        AppVoice.syncUi()
+                        "Theme colour changed to $hex. The app and the overlay are updated."
+                    }
                 }
                 "contacts" -> {
                     desc = "Contacts " + s("op")
@@ -3100,7 +3084,7 @@ class LiveSession(internal val app: TarxApp) {
     /** The song in the user's latest words when they asked to play (not to search for) something. */
     private fun playRequest(): String? {
         val t = userNow().let { TarxGate.strip(it) ?: it }
-        if (NOT_A_SONG.containsMatchIn(Roman.of(t).lowercase()) || SongPlay.described(t)) return null
+        if (NOT_A_SONG.containsMatchIn(Roman.of(t).lowercase())) return null
         return SongPlay.query(t)
     }
     private val NOT_A_SONG = Regex("\\b(?:search|google|look up|play store|chess|game)\\b")
@@ -3136,7 +3120,7 @@ class LiveSession(internal val app: TarxApp) {
     private fun songFromCaption(words: String, last: Boolean) {
         if (localMode || standby || gate.tarxSpeaking(System.currentTimeMillis())) return
         val said = TarxGate.strip(words) ?: words
-        if (NOT_A_SONG.containsMatchIn(Roman.of(said).lowercase()) || SongPlay.described(said)) return
+        if (NOT_A_SONG.containsMatchIn(Roman.of(said).lowercase())) return
         val q = SongPlay.query(said) ?: return
         if (q.startsWith("next") || q.startsWith("previous")) return
         // Mid-sentence, a lone "the" or two letters is not a name yet.
@@ -3161,8 +3145,6 @@ class LiveSession(internal val app: TarxApp) {
         // More partial text of the answer that was just taken.
         if (System.currentTimeMillis() < answeredUntil && DefaultsTalk.app(Roman.of(said)) != null) return true
         if (answerChoice(said)) return true
-        // A description ("the song where he ...") is not a title: the model works out which song it is and calls play_song.
-        if (SongPlay.described(said)) { songJob?.cancel(); songUntil = 0L; suppressUntil = 0L; muteTurn = false; return false }
         if (Shortcuts.aiFirst(app) && songJob?.isActive != true && SongPlay.query(said) == null) return false   // the AI reads the sentence first; songs never wait for it
         val q = SongPlay.query(said)
         if (q == null) {
@@ -3668,7 +3650,6 @@ class LiveSession(internal val app: TarxApp) {
         if (!active.value) return
         Perf.log("live.session", detail = "ended: ${reason ?: "normal"}")
         active.value = false
-        held = false
         keepJob?.cancel(); keepJob = null
         autoScroll?.cancel(); strictName = false
         scope.launch(Dispatchers.IO) { Decide.save() }

@@ -91,16 +91,13 @@ internal fun OverlayManager.drawLive(text: String) = main.post {
     val who = if (you) 1 else if (tarx) 2 else 0
     val light = c.isLightSurface
     fun hue(dark: String, deep: String) = Color.parseColor(if (light) deep else dark)
-    // The box is a fixed size: one title line and two lines of words.
+    // The box is a fixed size: one line showing the newest words.
     val room = c.capW - tv.paddingLeft - tv.paddingRight
     tv.alpha = if (you) 0.82f else 1f
-    tv.maxLines = 3
+    tv.maxLines = 1
     val face = captionBold(tv.context)
     tv.text = when {
-        you || tarx -> {
-            val tag = if (you) hue("#45CFDB", "#08727E") else if (light) liveAccent else accentLight
-            tv.captionWith(if (you) "You" else "Tarx", tag, null, tailFit(line, tv.paint, room, 2), face)
-        }
+        you || tarx -> tailFit(line, tv.paint, room, 1)
         status != null -> {
             val tag = when (status.mark) {
                 Mark.DONE -> hue("#3DDC84", "#0F7A45")
@@ -108,7 +105,7 @@ internal fun OverlayManager.drawLive(text: String) = main.post {
                 Mark.WORKING -> hue("#6FA8FF", "#1F62D0")
                 Mark.QUICK -> hue("#F9BD5E", "#985600")
             }
-            tv.captionWith(status.title, tag, status.mark, line, face)
+            tv.captionWith(line.ifEmpty { status.title }, tag, status.mark, "", face)
         }
         else -> line
     }
