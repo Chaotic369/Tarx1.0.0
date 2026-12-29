@@ -31,12 +31,14 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewOutlineProvider
 import android.view.WindowManager
 import android.view.animation.PathInterpolator
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.graphics.ColorUtils
@@ -185,6 +187,7 @@ class OverlayManager(internal val ctx: Context) {
         internal const val SVG_MIC = "M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M9 21h6"
         private const val TAP_WINDOW_MS = 600L
         private const val TAPS_FOR_BLACKOUT = 4
+        private const val DOUBLE_TAP_MS = 320L
         internal val EASE_OUT = PathInterpolator(0.16f, 1f, 0.3f, 1f)
     }
 
@@ -328,6 +331,8 @@ class OverlayManager(internal val ctx: Context) {
         /** Fixed caption box in px; words never change it. */
         var capW = 0; private set
         private var capH = 0
+        private var wideW = 0
+        private var wideH = 0
         val cap = LinearLayout(c)
         private val talkRow = LinearLayout(c)
         private val tBtns = LinearLayout(c)
@@ -381,6 +386,12 @@ class OverlayManager(internal val ctx: Context) {
                     }
                 }
             }
+            // A song is playing and nobody is talking: its cover stands in for the orb, as a still circle of the same size.
+            val showArt = song != null && songArt != null
+            (thumb.layoutParams as? LinearLayout.LayoutParams)?.let { if (it.width != size || it.height != size) { it.width = size; it.height = size; thumb.layoutParams = it } }
+            if (showArt) { if (thumb.tag !== songArt) { thumb.setImageBitmap(songArt); thumb.tag = songArt } }
+            thumb.visibility = if (showArt) VISIBLE else GONE
+            orb.visibility = if (showArt) GONE else VISIBLE
             surface.background = if (!open) null else bg
             surface.elevation = if (open) lift else 0f
             if (open) surface.setPadding(pad, pad, pad, pad) else surface.setPadding(0, 0, 0, 0)
@@ -391,15 +402,16 @@ class OverlayManager(internal val ctx: Context) {
             // The timer keeps the fixed caption box. A song is one line that sizes to its own name, so it can never be
             // squeezed down to a letter by a weighted zero-width text.
             val wrap = LinearLayout.LayoutParams.WRAP_CONTENT
-            val boxW = if (timer) capW else wrap
-            val boxH = if (timer) capH else maxOf(size, dp(28))
+            val boxW = if (timer) wideW else wrap
+            val boxH = if (timer) wideH else maxOf(size, dp(28))
             songRow.layoutParams = songRow.layoutParams.apply { width = boxW; height = boxH }
             songName.layoutParams = (songName.layoutParams as LinearLayout.LayoutParams).also {
                 it.width = if (timer) 0 else wrap
                 it.weight = if (timer) 1f else 0f
             }
             songName.minWidth = if (timer) 0 else dp(64)
-            songName.maxWidth = if (timer) Int.MAX_VALUE else (capW - dp(30)).coerceAtLeast(dp(96))
+            songName.maxWidth = if (timer) Int.MAX_VALUE else (wideW - dp(30)).coerceAtLeast(dp(96))
+            tv.layoutParams = tv.layoutParams.apply { width = capW; height = maxOf(size, dp(28)) }
             tv.visibility = if (slotted) GONE else VISIBLE
             cap.visibility = if (want[cap] == true) VISIBLE else GONE
             if (!mini) tBtns.visibility = GONE
@@ -418,10 +430,46 @@ class OverlayManager(internal val ctx: Context) {
         private var downX = 0f; private var downY = 0f; private var startX = 0; private var startY = 0
         private var dragging = false; private var targetHot = false
         private var tapCount = 0; private var lastTapMs = 0L
+        private var tappedOrb = false
+        private var greyed = false
+        /** Runs once no further tap has followed: one tap acts as before, two hold Tarx. */
+        private val tapAction = Runnable {
+            val live = TarxApp.get(ctx).live
+            if (tapCount == 1) singleTap(tappedOrb)
+            else if (tapCount == 2 && live.active.value) { live.setHold(true); paintHold() }
+        }
+
+        /** Grey while Tarx is held, its own colours otherwise. */
+        private fun paintHold() {
+            val held = TarxApp.get(ctx).live.held
+            if (held == greyed) return
+            greyed = held
+            if (held) setLayerType(View.LAYER_TYPE_HARDWARE, android.graphics.Paint().apply {
+                colorFilter = android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix().apply { setSaturation(0f) })
+                alpha = 140
+            }) else { setLayerType(View.LAYER_TYPE_NONE, null); orb.push(1f); orb.invalidate() }
+        }
 
         private var plainFill = Color.BLACK
         private var plainText = Color.WHITE
         private var songTitle: String? = null
+        /** The playing song's cover, shown as a still circle in place of the orb. */
+        private var songArt: android.graphics.Bitmap? = null
+        private val thumb = ImageView(c).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP; visibility = GONE
+            outlineProvider = object : ViewOutlineProvider() { override fun getOutline(v: View, o: android.graphics.Outline) { o.setOval(0, 0, v.width, v.height) } }
+            clipToOutline = true
+        }
+        /** The card takes the colour of the playing song's cover; null = the normal Settings colour. */
+        private var songTint: Int? = null
+        private var lastStyle: OverlayStyle? = null
+        private var lastLook: WidgetLook? = null
+        private fun setSongTint(c: Int?) {
+            if (c == songTint) return
+            songTint = c
+            val st = lastStyle; val lk = lastLook
+            if (st != null && lk != null) { applyLook(st, lk); relayout() }
+        }
         private var talking = false
         private val quietAgain: Runnable = object : Runnable {
             override fun run() {
@@ -456,8 +504,15 @@ class OverlayManager(internal val ctx: Context) {
         /** Follows the song that is playing. */
         private val wear: Runnable = object : Runnable {
             override fun run() {
-                val now = com.tarx.app.browser.NowPlaying.read(ctx)?.takeIf { it.playing }?.let { com.tarx.app.browser.LyricsMatch.display(it.title) }
-                if (now != songTitle) { songTitle = now; relayout() }
+                paintHold()
+                val track = com.tarx.app.browser.NowPlaying.read(ctx)?.takeIf { it.playing }
+                val now = track?.let { com.tarx.app.browser.LyricsMatch.display(it.title) }
+                val changed = now != songTitle
+                val art = track?.art
+                if (changed || (songArt == null && art != null)) { songTitle = now; songArt = art; relayout() }
+                // New song, or its cover arrived late: colour the card from it. Nothing playing: back to the Settings colour.
+                if (now == null) setSongTint(null)
+                else if (changed || songTint == null) setSongTint(track?.art?.let { ArtColor.of(it) })
                 postDelayed(this, 1000L)
             }
         }
@@ -467,7 +522,12 @@ class OverlayManager(internal val ctx: Context) {
 
             addOnLayoutChangeListener { _, l, _, r, _, ol, _, or, _ ->
                 if (r - l != or - ol && !dragging) post {
-                    val x = homeX.coerceIn(xRange())
+                    // One edge stays where it is and the card grows or shrinks on the other side only, so the words never make it jump about.
+                    // Parked at the right edge: the right side stays put. Anywhere else: the left side stays put.
+                    val dw = (r - l) - (or - ol)
+                    val rightSide = homeX >= 100_000
+                    val shift = if (or - ol <= 0) 0 else if (rightSide) -dw / 2 else dw / 2
+                    val x = (params.x + shift).coerceIn(xRange())
                     if (x != params.x && isAttachedToWindow) { params.x = x; runCatching { wm()?.updateViewLayout(this, params) } }
                 }
             }
@@ -479,7 +539,7 @@ class OverlayManager(internal val ctx: Context) {
             tv.apply {
                 text = "Listening"
                 typeface = captionFont(c)
-                ellipsize = TextUtils.TruncateAt.END; maxLines = 2
+                ellipsize = TextUtils.TruncateAt.END; maxLines = 1
                 gravity = Gravity.CENTER_VERTICAL or Gravity.START; textAlignment = View.TEXT_ALIGNMENT_VIEW_START   // words stay put while more arrive
                 breakStrategy = android.text.Layout.BREAK_STRATEGY_SIMPLE; hyphenationFrequency = android.text.Layout.HYPHENATION_FREQUENCY_NONE
                 setLineSpacing(0f, 1.16f); letterSpacing = -0.006f; includeFontPadding = false
@@ -493,6 +553,7 @@ class OverlayManager(internal val ctx: Context) {
             talkRow.clipChildren = false; talkRow.clipToPadding = false   // lets the orb's glow spread past its box
             surface.clipChildren = false; surface.clipToPadding = false
             talkRow.addView(orb, LinearLayout.LayoutParams(dp(40), dp(40)))
+            talkRow.addView(thumb, LinearLayout.LayoutParams(dp(40), dp(40)))
             talkRow.addView(cap, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(2) })
 
             tPauseIcon = SvgIconView(c, SVG_PAUSE, filled = true)
@@ -570,10 +631,11 @@ class OverlayManager(internal val ctx: Context) {
         }
 
         override fun onAttachedToWindow() { super.onAttachedToWindow(); post(wear) }
-        override fun onDetachedFromWindow() { removeCallbacks(wear); removeCallbacks(quietAgain); super.onDetachedFromWindow() }
+        override fun onDetachedFromWindow() { removeCallbacks(tapAction); removeCallbacks(wear); removeCallbacks(quietAgain); super.onDetachedFromWindow() }
 
         fun applyLook(style: OverlayStyle, look: WidgetLook) {
-            val base = Color.parseColor(com.tarx.app.data.ThemeMode.surface(ctx, style.bg))
+            lastStyle = style; lastLook = look
+            val base = songTint ?: Color.parseColor(com.tarx.app.data.ThemeMode.surface(ctx, style.bg))
             val baseLum = ColorUtils.calculateLuminance(base)
             val isLight = baseLum > 0.35
             isLightSurface = isLight
@@ -593,13 +655,16 @@ class OverlayManager(internal val ctx: Context) {
             val orbPx = dp(style.orb.coerceIn(44, 100)) * 2 / 5
             smallOrbPx = orbPx
             val dm = ctx.resources.displayMetrics
-            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, (style.text * 0.76f).coerceIn(10f, 14f))
-            // One fixed box, whatever the words: title line + two lines.
-            capW = minOf(dp(172), dm.widthPixels - pad * 2 - shH * 2 - orbPx - dp(2))
-            capH = tv.lineHeight * 3 + dp(6)
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, (style.text * 0.76f).coerceIn(10f, 12f))
+            // The timer and long song names keep the wide box.
+            wideW = minOf(dp(172), dm.widthPixels - pad * 2 - shH * 2 - orbPx - dp(2))
+            wideH = tv.lineHeight * 3 + dp(6)
+            // Talk box: one line, as wide as the minimised song row.
+            capW = dp(94)
+            capH = maxOf(smallOrbPx, dp(28))
             tv.layoutParams = tv.layoutParams.apply { width = capW; height = capH }
             val capLum = ColorUtils.calculateLuminance(look.cap)
-            val capColor = when {
+            val capColor = if (songTint != null) { if (isLight) Color.parseColor("#111827") else Color.parseColor("#F2F4F8") } else when {
                 isLight && capLum > 0.65 -> Color.parseColor("#111827")
                 !isLight && capLum < 0.20 -> Color.parseColor("#F2F4F8")
                 else -> look.cap
@@ -716,18 +781,22 @@ class OverlayManager(internal val ctx: Context) {
             if (close) { onEnd(); return }
             if (scaleX != 1f || scaleY != 1f || alpha != 1f) shrinkToTarget(false)
             if (wasDragging || action != MotionEvent.ACTION_UP) return
+            removeCallbacks(tapAction)
+            val live = TarxApp.get(ctx).live
+            if (live.held) { tapCount = 0; live.setHold(false); paintHold(); return }   // one tap: Tarx is back
             val now = SystemClock.uptimeMillis()
             tapCount = if (now - lastTapMs <= TAP_WINDOW_MS) tapCount + 1 else 1
             lastTapMs = now
             when {
                 tapCount >= TAPS_FOR_BLACKOUT -> { tapCount = 0; BlackoutOverlay.enterBlackoutFromMain() }
-                tapCount == 1 -> singleTap(onOrb())
+                else -> { tappedOrb = onOrb(); postDelayed(tapAction, DOUBLE_TAP_MS) }
             }
         }
 
         private fun onOrb(): Boolean {
-            val l = IntArray(2); orb.getLocationOnScreen(l)   // same coordinates as the raw touch
-            return downX >= l[0] && downX <= l[0] + orb.width && downY >= l[1] && downY <= l[1] + orb.height
+            val v: View = if (thumb.visibility == VISIBLE) thumb else orb   // a playing song's cover stands in for the orb
+            val l = IntArray(2); v.getLocationOnScreen(l)   // same coordinates as the raw touch
+            return downX >= l[0] && downX <= l[0] + v.width && downY >= l[1] && downY <= l[1] + v.height
         }
 
         private fun singleTap(onOrb: Boolean) {

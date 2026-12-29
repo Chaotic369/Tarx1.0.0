@@ -1,0 +1,5 @@
+- "Change colour to white / black" recolours the orb and switches to the theme where it shows. "Black theme / white theme" still switches the theme.
+- Voice colour changes: more/less <colour>, browner, darker, brighter, saturation, any hex code.
+- Tapping the song cover switches to orb-only; tapping the orb brings the pill back.
+- The orb reacts more strongly to music.
+- Small music card: words show inside it, in bold, with a हिं | EN button. Long press on the words opens the big panel.

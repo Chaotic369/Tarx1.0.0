@@ -1,0 +1,3 @@
+- Double tap the overlay (captions, song row or orb): Tarx is held (grey, does not listen or speak). Music keeps playing. One tap brings it back.
+- A song that starts late on a slow network is no longer reported as failed.
+- Songs can be described instead of named: the model identifies them and calls the new play_song tool.

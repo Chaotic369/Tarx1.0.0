@@ -181,9 +181,12 @@ internal suspend fun LiveSession.handleTarxSettingImpl(action: String, rawKey: S
         "externaltriggers" -> { s.setExternal(boolVal); return "External triggers set to $boolVal." }
         "searchbrowser", "browser" -> { val br = if (vl.contains("default")) "default" else "chrome"; s.setSearchBrowser(br); return "Search browser set to $br." }
         "accent", "themecolor", "color" -> {
-            val hex = parseColor(rawValue) ?: return "Unknown colour '$rawValue'."
-            s.setAccent(hex); app.overlay.applyPrefs(s.prefsNow())
-            return "Accent colour set to $rawValue."
+            val hex = ColorWords.resolve(rawValue, p.accent) ?: return "Unknown colour '$rawValue'."
+            s.setAccent(hex); app.overlay.refreshAccent(hex); app.overlay.applyPrefs(s.prefsNow())
+            // A white orb needs the dark theme and a black orb the light one, or it cannot be seen.
+            val theme = when (hex) { "#FFFFFF" -> "dark"; "#000000" -> "light"; else -> null }
+            if (theme != null) handleTarxSettingImpl("set", "theme", theme)
+            return "Colour set to $hex." + (theme?.let { " Theme set to $it so it shows." } ?: "")
         }
         "overlayopacity", "opacity" -> {
             val n = adjustInt(p.overlayOpacity, rawValue, 15, 0, 100, 20, 80, 100) ?: return "Invalid opacity."
@@ -209,6 +212,9 @@ internal suspend fun LiveSession.handleTarxSettingImpl(action: String, rawKey: S
             }
             s.setOverlayBg("auto")
             com.tarx.app.data.ThemeMode.set(app, mode)
+            // A white or black orb flips with the theme, so it never disappears into it.
+            val flipped = when { mode == "dark" && p.accent == "#000000" -> "#FFFFFF"; mode == "light" && p.accent == "#FFFFFF" -> "#000000"; else -> null }
+            if (flipped != null) { s.setAccent(flipped); app.overlay.refreshAccent(flipped) }
             app.overlay.applyPrefs(s.prefsNow()); app.overlay.themeChanged()
             return "Theme set to $mode."
         }

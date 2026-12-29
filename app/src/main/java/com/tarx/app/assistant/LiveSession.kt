@@ -88,6 +88,16 @@ class LiveSession(internal val app: TarxApp) {
     val active = MutableStateFlow(false)
     /** True while the microphone is streaming to Gemini (a typed chat can run with the mic off). */
     val micOn = MutableStateFlow(false)
+
+    /** Double tap on the overlay: Tarx neither hears nor speaks until the next tap. Songs keep playing. */
+    @Volatile var held = false; private set
+    fun setHold(on: Boolean) {
+        if (!active.value || held == on) return
+        held = on
+        Perf.log("toggle:hold", detail = if (on) "on" else "off")
+        if (on) { clearPlayback(); if (localMode) local.stopMic() }
+        else if (localMode && ready) local.startMic()
+    }
     /** Transcript shown in the Chat tab: you / tarx / action lines, kept across sessions, streaming while Tarx speaks. */
     val chat = MutableStateFlow<List<LiveEntry>>(emptyList())
     @Volatile private var ready = false
@@ -223,8 +233,50 @@ class LiveSession(internal val app: TarxApp) {
         val l = label.ifBlank { step.target?.text ?: step.target?.contentDesc ?: "" }.trim()
         if (l.isBlank() || !RISK_BTN.containsMatchIn(l)) return
         val said = userNow().ifBlank { trace.hint }
-        if (RISK_SAID.containsMatchIn(said) || RuleGuard.isConfirmation(said)) return
+        val task = if (TaskPlan.open(app) > 0) planAsk else ""
+        if (RISK_SAID.containsMatchIn(said) || RISK_SAID.containsMatchIn(task) || RuleGuard.isConfirmation(said)) return
         throw StepFailure("NEEDS CONFIRMATION: the button \"${l.take(40)}\" is hard to undo and the user did not ask for it. Nothing was tapped. Ask the user ONE short question out loud saying what it will remove, wait for a clear yes, then tap it again.")
+    }
+
+    /** What the user said when the open checklist was made. */
+    @Volatile private var planAsk = ""
+
+    private val HUMAN_CHECK = Regex("(?i)not a robot|captcha|verify (that )?(you are|you're) (a )?human")
+
+    /** A chat message that was asked for and is not yet proven sent. */
+    private class PendingSend(val name: String, val digits: String, val text: String, val at: Long = System.currentTimeMillis())
+    @Volatile private var pendingSend: PendingSend? = null
+    private val askedAlike = mutableSetOf<String>()
+
+    /** While a message is pending, Send is tapped only in that person's chat with exactly that text in the box. */
+    private suspend fun sendGuard(drv: ScreenDriver, step: Step, label: String) {
+        if (step.type != StepType.TAP && step.type != StepType.SUBMIT) return
+        val pkg = drv.currentPackage().orEmpty()
+        if (!pkg.contains("whatsapp") && !pkg.contains("telegram")) return
+        var l = label.ifBlank { step.target?.text ?: step.target?.contentDesc ?: "" }
+        val rx = step.target?.relX; val ry = step.target?.relY
+        if (l.isBlank() && rx != null && ry != null) {
+            val (w, h) = drv.screenSize()
+            l = ScreenIndex.snapshot.nodes.lastOrNull { (rx * w).toInt() in it.bounds.l..it.bounds.r && (ry * h).toInt() in it.bounds.t..it.bounds.b }?.label.orEmpty()
+        }
+        if (HUMAN_CHECK.containsMatchIn(l) || !l.split(" · ").first().trim().equals("send", true)) return
+        val p = pendingSend?.takeIf { System.currentTimeMillis() - it.at < 180_000L } ?: return
+        val root = drv.root()
+        val header = root?.let { com.tarx.app.executor.ChatVerifier.headerTexts(it, drv.screenSize().second) }.orEmpty()
+        val box = root?.let { com.tarx.app.executor.ChatVerifier.composerText(com.tarx.app.executor.ChatVerifier.composer(it)) }.orEmpty()
+        if (!com.tarx.app.executor.ChatVerifier.headerMatches(header, p.name, p.digits))
+            throw StepFailure("FAILED: Send was not tapped. The chat with ${p.name} is not open (title area: ${com.tarx.app.executor.ChatVerifier.describeHeader(header)}). Nothing was sent. Open that chat first, or tell the user.")
+        if (com.tarx.app.executor.ChatVerifier.norm(box) != com.tarx.app.executor.ChatVerifier.norm(p.text))
+            throw StepFailure("FAILED: Send was not tapped. The message box does not contain exactly the message for ${p.name}. Nothing was sent. Type it first.")
+    }
+
+    /** Two saved people whose names differ by a letter (Saurabh, Sourabh): asked about once before messaging. */
+    private suspend fun alikeDoubt(who: String): String? {
+        val key = com.tarx.app.assistant.ContactMatch.norm(who)
+        if (key.length < 5) return null
+        val names = ContactMatch.alike(key, app.repo.peopleNow())
+        if (names.size < 2 || !askedAlike.add(names.sorted().joinToString("|"))) return null
+        return "Nothing was sent. These saved names are close: ${names.joinToString(" and ")}. Ask the user which one, then call again with that exact name."
     }
 
     private val dupGuard by lazy { DupGuard(java.io.File(app.filesDir, "dup_guard.tsv")) }
@@ -447,6 +499,7 @@ class LiveSession(internal val app: TarxApp) {
 
     fun start(source: String = "", mic: Boolean = true, forceLocal: Boolean = false) {
         if (active.value) return
+        held = false
         Perf.log("live.start", detail = "source=$source mic=$mic")
         val fail = { msg: String -> app.controller.setNotice(msg) }
         if (mic && app.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
@@ -792,7 +845,7 @@ class LiveSession(internal val app: TarxApp) {
             val calls = (o["toolCall"] as? JsonObject)?.get("functionCalls") as? JsonArray
             if (calls != null) TurnTimeline.serverFirst(gate.lastVoiceAt())
             if (calls != null) {
-                if (calls.any { c -> ((c as? JsonObject)?.get("name") as? JsonPrimitive)?.contentOrNull.let { it != null && (it in BATCH_SCREEN_MOVERS || it == "window_manage") } }) holdReply = true
+                if (calls.any { c -> ((c as? JsonObject)?.get("name") as? JsonPrimitive)?.contentOrNull.let { it != null && (it in BATCH_SCREEN_MOVERS || it in IRREVERSIBLE_TOOLS || it == "window_manage") } }) holdReply = true
                 instant.modelActs(); instantEnd(); clearPlayback(); toolsRunning++; executing = true
                 scope.launch { try { runCalls(calls) } finally { toolsRunning--; executing = false } }
             }
@@ -818,7 +871,13 @@ class LiveSession(internal val app: TarxApp) {
             }
             if (turnDone && holdReply && toolsRunning == 0 && !executing) {
                 holdReply = false
-                if (!muteTurn) {
+                val claimed = heldText.toString().trim()
+                if (!muteTurn && ReplyGuard.falseSuccess(claimed)) {
+                    // never played: the correction below is what the user hears
+                    addEntry("info", "Held back an unproven \"done\"", false)
+                    app.overlay.updateLive("Not confirmed yet")
+                    guardReply(claimed)
+                } else if (!muteTurn) {
                     synchronized(heldAudio) { heldAudio.forEach { playQueue.trySend(it) } }
                     if (heldText.isNotEmpty()) addSpeech("tarx", heldText.toString())
                 }
@@ -1132,6 +1191,7 @@ class LiveSession(internal val app: TarxApp) {
                     val n = rec.read(chunk, 0, chunk.size)
                     if (n < 0) break
                     if (n == 0) continue
+                    if (held) { early.clear(); continue }   // held: nothing is sent or captioned
                     val tMic = System.nanoTime()
                     // Software noise gate + residual-echo gate (louder Tarx voice = higher bar), before anything measures or sends the audio.
                     cleaner.process(chunk, n, if (System.currentTimeMillis() - lastPlayAt < 500L) lastPlayRms else 0f)
@@ -1186,6 +1246,7 @@ class LiveSession(internal val app: TarxApp) {
             try {
                 var lastWrite = 0L
                 for (c in q) {
+                    if (held) continue
                     if (System.currentTimeMillis() - lastWrite > 400L) {   // start of an utterance only: wait for the action chain, then let a little audio pile up so network jitter cannot starve the player
                         while (chain && System.currentTimeMillis() - chainAt < 150L) delay(15)
                         delay(20)
@@ -1454,6 +1515,15 @@ class LiveSession(internal val app: TarxApp) {
             } ?: "error: the page did not answer"
             return Res(!result.startsWith("error"), result.take(8000), "browser " + arg("action"))
         }
+        if (name == "play_song") {
+            val song = (a["query"] as? JsonPrimitive)?.contentOrNull.orEmpty().trim()
+            if (song.isEmpty()) return Res(false, "FAILED: no song given.", name)
+            val player = (a["app"] as? JsonPrimitive)?.contentOrNull?.trim()?.lowercase()?.takeIf { it in setOf("spotify", "ytmusic", "youtube", "brave", "chrome") }
+            Defaults.question(app, song, player)?.let { return Res(false, "NOT PLAYED YET. Ask the user: $it", name) }
+            playedKey = StreamText.squash(Roman.of(song)); playedAt = System.currentTimeMillis()
+            return if (SongPlay.play(app, song, player)) Res(true, "VERIFIED: \"$song\" is playing. Say only its name.", "Play $song")
+            else Res(false, "FAILED: \"$song\" did not start.", "Play $song")
+        }
         if (name == "web_fetch") {
             val q = (a["query"] as? JsonPrimitive)?.contentOrNull.orEmpty()
             val said = userNow()
@@ -1501,7 +1571,10 @@ class LiveSession(internal val app: TarxApp) {
             exploreGate.heard(userNow().ifBlank { trace.hint })
             exploreGate.refuse(step, label)?.let { throw StepFailure(it) }
             payGuard(drv, step, label)
+            if (HUMAN_CHECK.containsMatchIn(label.ifBlank { step.target?.text ?: step.target?.contentDesc ?: "" }))
+                throw StepFailure("FAILED: a human check (CAPTCHA) is on screen and nothing was tapped. Tell the user to solve it themselves, then wait. Carry on only after they say it is done.")
             riskGuard(step, label)
+            sendGuard(drv, step, label)
             val dupKey = dupCheck(drv, step, label)
             resolved = null; facts = null; thumbAt = null; thumbBefore = null
             val checkable = step.type == StepType.TAP || step.type == StepType.LONG_PRESS
@@ -1619,7 +1692,7 @@ class LiveSession(internal val app: TarxApp) {
             if (!typed.ok) throw StepFailure("FAILED: nothing was sent to $label on $appName: ${typed.evidence}. It is safe to try again or to type it by hand with type_text.")
             val o = cs.sendAndVerify(text)
             return when (o.state) {
-                SendState.SENT -> "VERIFIED: the message to $label was sent on $appName (${o.evidence})."
+                SendState.SENT -> { pendingSend = null; "VERIFIED: the message to $label was sent on $appName (${o.evidence})." }
                 SendState.NOT_SENT -> throw StepFailure("FAILED: the message to $label was NOT sent on $appName: ${o.evidence}. Nothing left the phone, so trying again is safe.")
                 SendState.UNKNOWN -> "UNCONFIRMED: I could not prove the message to $label was sent on $appName (${o.evidence}). It MAY have been sent: do NOT send it again. Call read_screen and look at the chat, then tell the user exactly that you could not confirm it."
             }
@@ -1698,7 +1771,7 @@ class LiveSession(internal val app: TarxApp) {
                                     "Annotated Set-of-Mark screenshot sent (#1, #2... match tap_node/drag_node; edge rulers 0.0-1.0 match tap_coordinates/drag). Text read from it:\n" + lines.take(if (com.tarx.app.data.SpeedMode.accurate(app)) 150 else 60).joinToString("\n") { "\"${it.text}\" @" + (if (com.tarx.app.data.SpeedMode.accurate(app)) "%.3f,%.3f" else "%.2f,%.2f").format(it.cx.toFloat() / w, it.cy.toFloat() / h) }
                                 }
                                 "research_places" -> { desc = "Research"; startResearch(s("topic"), s("town"), s("count").toIntOrNull() ?: 20) }
-                                "task_plan" -> { desc = "Plan"; (planUnproven(s("action"), s("value")) ?: TaskPlan.apply(app, s("action"), s("value"))).also { if (!it.startsWith("FAILED")) { TaskGuard.onPlan(s("action")); if (s("action").trim().equals("set", true)) watchTask() } } }
+                                "task_plan" -> { desc = "Plan"; (planUnproven(s("action"), s("value")) ?: TaskPlan.apply(app, s("action"), s("value"))).also { if (!it.startsWith("FAILED")) { TaskGuard.onPlan(s("action")); if (s("action").trim().equals("set", true)) { planAsk = userNow().ifBlank { trace.hint }; watchTask() } } } }
                                 "task_start" -> { desc = "Task: ${s("goal")}"; autoSaveTask(); trace.begin(s("goal"), drv.currentPackage(), s("contact")); "Task started. Every step that works is remembered on the phone." }
                                 "tap_element" -> { val q = s("query"); val dbl = b("doubleTap"); desc = (if (dbl) "Double-tap " else "Tap ") + "\"$q\""; // an icon with no label, known by name from the hot cache: tapped through the same checks as tap_node
                                     val ref = com.tarx.app.executor.TapRecall.isReference(q) && com.tarx.app.executor.TapRecall.has()
@@ -1712,8 +1785,8 @@ class LiveSession(internal val app: TarxApp) {
                                     val pkgBefore = ScreenIndex.snapshot.pkg
                                     act(Step(StepType.TAP, if (chosen != null) posTarget(chosen.idx) else Target(text = q, contentDesc = q), mode = if (dbl) "double" else null, timeoutMs = 6000, retries = 0))
                                         .also { com.tarx.app.executor.TapRecall.note(pkgBefore, chosen ?: cached) } }
-                                "tap_node" -> { val i = d("index")?.toInt() ?: throw StepFailure("tap_node needs index"); val dbl = b("doubleTap"); desc = (if (dbl) "Double-tap " else "Tap ") + "#$i"
-                                    val tapLabel = ScreenIndex.get(i)?.label.orEmpty()
+                                "tap_node" -> { var i = d("index")?.toInt() ?: throw StepFailure("tap_node needs index"); val dbl = b("doubleTap"); desc = (if (dbl) "Double-tap " else "Tap ") + "#$i"
+                                    var tapLabel = ScreenIndex.get(i)?.label.orEmpty()
                                     if (com.tarx.app.data.SpeedMode.accurate(app) && (ScreenIndex.dirty || !ScreenIndex.snapshot.complete)) {
                                         runCatching { drv.snapshot() }
                                         if (ScreenIndex.get(i)?.label.orEmpty() != tapLabel) throw StepFailure("The screen changed, so #$i is now a different element. Read the screen again before tapping.")
@@ -1721,8 +1794,11 @@ class LiveSession(internal val app: TarxApp) {
                                     ScreenIndex.get(i)?.let { now ->
                                         val meant = s("label")
                                         if (!com.tarx.app.executor.LabelCheck.matches(meant, listOfNotNull(now.label, now.target.text, now.target.contentDesc), now.aliases + listOfNotNull(now.target.viewId?.substringAfter(":id/")))) {
-                                            throw StepFailure("#$i is \"${now.label.take(60)}\", not \"${meant.take(60)}\". Nothing was tapped. Use the number shown next to the one you want, or scroll to find it.")
-                                        }
+                                            // the numbers moved: take the one element with exactly that name, if there is only one
+                                            val same = ScreenIndex.snapshot.nodes.filter { meant.isNotBlank() && it.label.trim().equals(meant.trim(), true) }.singleOrNull()
+                                                ?: throw StepFailure("#$i is \"${now.label.take(60)}\", not \"${meant.take(60)}\". Nothing was tapped. Use the number shown next to the one you want, or scroll to find it.")
+                                            i = same.idx; tapLabel = same.label
+                                        } else {
                                         var changed = shownNodes[i]?.let { it != nodeKey(now) } == true
                                         val seen = shownIcons[i]
                                         if (!changed && seen != null) {
@@ -1731,6 +1807,8 @@ class LiveSession(internal val app: TarxApp) {
                                             changed = icon != null && !sameLook(seen, look(icon))
                                         }
                                         if (changed) { shownNodes = emptyMap(); shownIcons = emptyMap(); throw StepFailure("The screen changed, so #$i is not what was shown. Read the screen again before tapping.") }
+                                        }
+                                        Unit
                                     }
                                     val again = tapLabel.trim().length >= 12 && !tappedLabels.add(tapLabel.trim().lowercase())
                                     val tapNote = act(Step(StepType.TAP, posTarget(i), mode = if (dbl) "double" else null, timeoutMs = 3000, retries = 0), tapLabel)
@@ -2143,6 +2221,8 @@ class LiveSession(internal val app: TarxApp) {
                     desc = "WhatsApp $who"
                     val pkg = Messaging.whatsappPkg(app) ?: throw StepFailure("FAILED: WhatsApp is not installed.")
                     val (label, digits) = Messaging.resolve(app, who) ?: throw StepFailure("FAILED: I could not find \"$who\" on WhatsApp. Check that the contact has a phone number.")
+                    alikeDoubt(who)?.let { throw StepFailure(it) }
+                    pendingSend = PendingSend(label, digits, text)
                     Messaging.launchText(app, pkg, digits, text)
                     if (!Messaging.waitForApp(drv, pkg)) throw StepFailure("FAILED: WhatsApp did not open in time. Nothing was sent.")
                     chatSend("WhatsApp", label, digits, text)
@@ -2281,18 +2361,12 @@ class LiveSession(internal val app: TarxApp) {
                 "set_theme_color" -> {
                     if (s("color").isBlank()) throw StepFailure("The user did not say which colour. Ask them which colour they want, then call set_theme_color again.")
                     val tw = s("color").trim().lowercase()
-                    if (tw in setOf("black", "dark", "night", "white", "light", "day")) {
-                        // Black / white is the whole theme: overlay, blackout and app together, live.
-                        desc = "Theme: $tw"
-                        handleTarxSetting("set", "theme", tw)
-                    } else {
-                        val hex = themeColorHex(s("color")) ?: throw StepFailure("I do not know the colour \"${s("color")}\". Use a name like purple, blue, cyan, teal, green, gold, orange, red, pink, or a hex code like #22D3EE.")
-                        desc = "Theme colour: ${s("color")}"
-                        app.settings.setAccent(hex)
-                        app.overlay.refreshAccent(hex)
-                        AppVoice.syncUi()
-                        "Theme colour changed to $hex. The app and the overlay are updated."
-                    }
+                    // "theme black" / "dark theme" switches the theme; a colour on its own recolours the orb.
+                    val wholeTheme = tw in setOf("dark", "light", "night", "day") || (tw in setOf("black", "white") && Regex("(?i)\\btheme\\b").containsMatchIn(userNow()))
+                    desc = if (wholeTheme) "Theme: $tw" else "Colour: $tw"
+                    val done = handleTarxSetting("set", if (wholeTheme) "theme" else "accent", tw)
+                    if (done.startsWith("Unknown")) throw StepFailure("I do not know the colour \"${s("color")}\". Use a colour name, a hex code, or a change like more red, darker or brighter.")
+                    done
                 }
                 "contacts" -> {
                     desc = "Contacts " + s("op")
@@ -2354,7 +2428,7 @@ class LiveSession(internal val app: TarxApp) {
                     app.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("tg://resolve?phone=$d")).setPackage(tgPkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                     if (!Messaging.waitForApp(drv, tgPkg)) throw StepFailure("FAILED: Telegram did not open in time. Nothing was sent.")
                     val tx = s("text").trim()
-                    if (tx.isNotEmpty()) chatSend("Telegram", bc.name, d, tx)
+                    if (tx.isNotEmpty()) { pendingSend = PendingSend(bc.name, d, tx); chatSend("Telegram", bc.name, d, tx) }
                     else {
                         val chat = ChatSender(drv).awaitChat(bc.name, d)
                         if (!chat.ok) throw StepFailure("FAILED: the Telegram chat with ${bc.name} did not open: ${chat.evidence}. Tell the user what you see.")
@@ -2783,6 +2857,7 @@ class LiveSession(internal val app: TarxApp) {
             blocked = !addressed(userNow())
         }
         val stopAt = stopSeq; val speechAt = speechSeq; val token = epoch
+        val turnAt = userTurn; val queuedAt = System.currentTimeMillis()
         toolLock.withLock {
             val results = mutableListOf<Triple<String, String, Res>>()
             val ran = mutableListOf<Pair<String, JsonObject>>()
@@ -2813,6 +2888,11 @@ class LiveSession(internal val app: TarxApp) {
                 app.overlay.updateLive("▶ $name"); app.overlay.setLiveMode(OverlayManager.ORB_WORKING)
                 if (blocked) {
                     results += Triple(id, name, Res(false, "Ignored: wake-word mode is on and the user did not say \"Tarx\" first. Do nothing and say nothing.", name)); ran += name to args
+                    continue
+                }
+                // This batch waited behind a stuck step and the user has asked something newer since: running it now would repeat old actions.
+                if (userTurn != turnAt && System.currentTimeMillis() - queuedAt > 1_500L) {
+                    results += Triple(id, name, Res(false, "Skipped: the user said something newer while this waited, so this old step was not run. Do only what the newest request needs.", name)); ran += name to args
                     continue
                 }
                 if (stopSeq != stopAt || !active.value || token != epoch || InstantSteps.isStop(userNow())) {
@@ -3020,7 +3100,7 @@ class LiveSession(internal val app: TarxApp) {
     /** The song in the user's latest words when they asked to play (not to search for) something. */
     private fun playRequest(): String? {
         val t = userNow().let { TarxGate.strip(it) ?: it }
-        if (NOT_A_SONG.containsMatchIn(Roman.of(t).lowercase())) return null
+        if (NOT_A_SONG.containsMatchIn(Roman.of(t).lowercase()) || SongPlay.described(t)) return null
         return SongPlay.query(t)
     }
     private val NOT_A_SONG = Regex("\\b(?:search|google|look up|play store|chess|game)\\b")
@@ -3056,7 +3136,7 @@ class LiveSession(internal val app: TarxApp) {
     private fun songFromCaption(words: String, last: Boolean) {
         if (localMode || standby || gate.tarxSpeaking(System.currentTimeMillis())) return
         val said = TarxGate.strip(words) ?: words
-        if (NOT_A_SONG.containsMatchIn(Roman.of(said).lowercase())) return
+        if (NOT_A_SONG.containsMatchIn(Roman.of(said).lowercase()) || SongPlay.described(said)) return
         val q = SongPlay.query(said) ?: return
         if (q.startsWith("next") || q.startsWith("previous")) return
         // Mid-sentence, a lone "the" or two letters is not a name yet.
@@ -3081,6 +3161,8 @@ class LiveSession(internal val app: TarxApp) {
         // More partial text of the answer that was just taken.
         if (System.currentTimeMillis() < answeredUntil && DefaultsTalk.app(Roman.of(said)) != null) return true
         if (answerChoice(said)) return true
+        // A description ("the song where he ...") is not a title: the model works out which song it is and calls play_song.
+        if (SongPlay.described(said)) { songJob?.cancel(); songUntil = 0L; suppressUntil = 0L; muteTurn = false; return false }
         if (Shortcuts.aiFirst(app) && songJob?.isActive != true && SongPlay.query(said) == null) return false   // the AI reads the sentence first; songs never wait for it
         val q = SongPlay.query(said)
         if (q == null) {
@@ -3586,6 +3668,7 @@ class LiveSession(internal val app: TarxApp) {
         if (!active.value) return
         Perf.log("live.session", detail = "ended: ${reason ?: "normal"}")
         active.value = false
+        held = false
         keepJob?.cancel(); keepJob = null
         autoScroll?.cancel(); strictName = false
         scope.launch(Dispatchers.IO) { Decide.save() }
