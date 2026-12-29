@@ -377,6 +377,43 @@
       ' codeTags=' + qAll('code').length + ' pageEnd="' + t.replace(/\s+/g, ' ').slice(-400) + '"';
   }
 
+  // ---- human checks: detected only, so the person can be asked to do them ----
+  const CHECKS = [
+    ['recaptcha', 'iframe[src*="/recaptcha/api2/"], iframe[src*="/recaptcha/enterprise/"], .g-recaptcha:not([data-size=invisible])'],
+    ['hcaptcha', 'iframe[src*="hcaptcha.com"], .h-captcha:not([data-size=invisible])'],
+    ['turnstile', 'iframe[src*="challenges.cloudflare.com"], .cf-turnstile'],
+    ['cloudflare', '#challenge-form, #challenge-running, #challenge-stage'],
+    ['arkose', 'iframe[src*="arkoselabs.com"], iframe[src*="funcaptcha"], #FunCaptcha'],
+    ['geetest', '.geetest_holder, .geetest_panel, .geetest_captcha'],
+    ['datadome', 'iframe[src*="captcha-delivery.com"]'],
+    ['press-and-hold', '#px-captcha'],
+    ['aws-waf', '#captcha-container, awswaf-captcha'],
+    ['image-text', 'img[src*="captcha" i], img[id*="captcha" i], img[alt*="captcha" i], canvas[id*="captcha" i]'],
+    ['input', 'input[name*="captcha" i], input[id*="captcha" i], input[placeholder*="captcha" i]'],
+    ['slider', '[class*="captcha-slider" i], [class*="slider-captcha" i], [class*="slidercaptcha" i]'],
+    ['other', 'iframe[src*="captcha" i], iframe[title*="captcha" i]']
+  ];
+  // the answer box a widget fills in once the person has passed it
+  const TOKENS = { recaptcha: 'g-recaptcha-response', hcaptcha: 'h-captcha-response', turnstile: 'cf-turnstile-response' };
+  const PHRASES = /verify(ing)? (that )?you('| a)re (a )?human|are you a (ro)?bot|i('| a)m not a robot|press (&|and) hold|checking (if the site connection is secure|your browser)|unusual traffic from your computer|complete the (security check|captcha)|slide to verify|enter the (characters|letters|code) (you see|shown|in the image)|साबित करें कि आप|रोबोट नहीं/i;
+  const passed = kind => !!TOKENS[kind] && [...document.querySelectorAll(`[name="${TOKENS[kind]}"]`)].some(t => t.value);
+  function humanCheck() {
+    if (location.pathname.startsWith('/sorry')) return 'google';
+    for (const [kind, css] of CHECKS) {
+      for (const e of document.querySelectorAll(css)) {
+        // the small "protected by reCAPTCHA" badge asks nothing of the person
+        if (!visible(e) || e.closest('.grecaptcha-badge')) continue;
+        const r = e.getBoundingClientRect();
+        if (r.width < 30 || r.height < 20) continue;
+        if (!passed(kind)) return kind;
+      }
+    }
+    // words alone count only on a short page: a long article about captchas is not one
+    const text = (document.body && document.body.innerText) || '';
+    const solved = Object.keys(TOKENS).some(passed);
+    return !solved && text.length < 1200 && PHRASES.test(text) ? 'unknown' : '';
+  }
+
   // Only the data of a page: the direct answer, the search results, the readable text.
   function extract() {
     const tidy = t => (t || '').replace(/[ \t]+/g, ' ').replace(/\s*\n\s*/g, '\n').trim();
@@ -408,9 +445,10 @@
     const main = (google && document.querySelector('#rso, #search')) || document.querySelector('article, main, [role=main]');
     let text = tidy(main && main.innerText);
     if (text.length < 200) text = tidy(document.body.innerText);
-    const needsUser = location.pathname.startsWith('/sorry') || [...document.querySelectorAll('input[type=password], iframe[src*="captcha"], iframe[src*="challenges.cloudflare"]')].some(visible);
+    const check = humanCheck();
+    const needsUser = !!check || [...document.querySelectorAll('input[type=password]')].some(visible);
     const images = [...new Set([...document.images].filter(i => i.naturalWidth >= 100 && i.naturalHeight >= 80 && /^(https?:|data:image\/(jpe?g|png|webp))/.test(i.currentSrc || i.src) && visible(i)).map(i => i.currentSrc || i.src).filter(u => u.length < 120000))].slice(0, 6);
-    return JSON.stringify({ url: location.href, title: tidy(document.title), images, answer, results, text: text.slice(0, 6000), needsUser, done: document.readyState === 'complete' });
+    return JSON.stringify({ url: location.href, title: tidy(document.title), images, answer, results, text: text.slice(0, 6000), needsUser, done: document.readyState === 'complete', check });
   }
 
   const hideNumbers = () => { document.getElementById('tarx-num')?.remove(); removeEventListener('scroll', hideNumbers, true); };
@@ -454,6 +492,7 @@
   function run(cmd, a) {
     try {
       if (cmd === 'extract') return extract();
+      if (cmd === 'check') return humanCheck() || (document.readyState === 'complete' && document.body.innerText.trim() ? 'clear' : 'wait');
       if (cmd === 'numbers') return showNumbers();
       if (cmd === 'hideNumbers') { hideNumbers(); return 'ok'; }
       if (cmd === 'media') return media(a.op);

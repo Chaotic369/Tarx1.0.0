@@ -85,20 +85,32 @@ internal fun OverlayManager.drawLive(text: String) = main.post {
     c.refreshTray()
     val tv = c.tv
     val you = text.startsWith("You:"); val tarx = text.startsWith("Tarx:")
-    var line = if (you) text.substring(4).trim() else if (tarx) text.substring(5).trim() else text
-    if (line.isBlank()) return@post
-    // Two lines at most, so keep the newest words.
-    if (line.length > 56) line = "…" + line.takeLast(56).substringAfter(' ')
+    val status = if (you || tarx) null else statusOf(text)
+    val line = cleanCaption(if (you) text.substring(4) else if (tarx) text.substring(5) else status?.body ?: text)
+    if (line.isEmpty() && status == null) return@post
     val who = if (you) 1 else if (tarx) 2 else 0
-    // A small coloured name says who is speaking; your own words are slightly softer.
+    val light = c.isLightSurface
+    fun hue(dark: String, deep: String) = Color.parseColor(if (light) deep else dark)
+    // The box is a fixed size: one title line and two lines of words.
+    val room = c.capW - tv.paddingLeft - tv.paddingRight
     tv.alpha = if (you) 0.82f else 1f
-    tv.maxLines = if (who == 0) 2 else 3
-    tv.text = if (who == 0) line else SpannableString((if (you) "You" else "Tarx") + "\n" + line).apply {
-        val end = if (you) 3 else 4
-        val tag = if (you) Color.parseColor(if (c.isLightSurface) "#08727E" else "#45CFDB") else if (c.isLightSurface) liveAccent else accentLight
-        setSpan(ForegroundColorSpan(tag), 0, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        setSpan(android.text.style.RelativeSizeSpan(0.8f), 0, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        setSpan(android.text.style.StyleSpan(Typeface.BOLD), 0, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    tv.maxLines = 3
+    val face = captionBold(tv.context)
+    tv.text = when {
+        you || tarx -> {
+            val tag = if (you) hue("#45CFDB", "#08727E") else if (light) liveAccent else accentLight
+            tv.captionWith(if (you) "You" else "Tarx", tag, null, tailFit(line, tv.paint, room, 2), face)
+        }
+        status != null -> {
+            val tag = when (status.mark) {
+                Mark.DONE -> hue("#3DDC84", "#0F7A45")
+                Mark.FAILED -> hue("#FF6B6B", "#C62828")
+                Mark.WORKING -> hue("#6FA8FF", "#1F62D0")
+                Mark.QUICK -> hue("#F9BD5E", "#985600")
+            }
+            tv.captionWith(status.title, tag, status.mark, line, face)
+        }
+        else -> line
     }
     if (who != c.lastWho) {   // fade only on a change of speaker, not on every streamed word
         c.lastWho = who

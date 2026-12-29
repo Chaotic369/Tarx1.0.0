@@ -29,7 +29,9 @@ object InstantSteps {
 
     /** The whole sentence is a stop word ("stop the music" is not: that is a command). */
     private val HALT = Regex("""(?i)^\s*(?:(?:hey |ok |okay |no |nahi |arey |are )?(?:tarx|tars|tarz)?[,.! ]*)(?:(?:stop|ruko|ruk jao)[,.! ]*){0,3}(?:(?:don'?t|do not) (?:do|tap|click|press|open) (?:that|this|it)(?: step)?|stop (?:doing (?:that|this|it)|this step|that step|tapping|clicking)|(?:ye |yeh |wo |woh |aisa |isko )?mat (?:karo|kar|kijiye)|no stop|stop stop|ruko ruko)[.!।, ]*$""")
-    fun isStop(said: String): Boolean = STOP.matches(said) || HALT.matches(said)
+    /** Hinglish stops heard in testing: "kaam ko rok do", "arre ruk ja na". "gaana roko" stays a media command. */
+    private val HINDI_STOP = Regex("""(?i)^\s*(?:(?:hey|ok|okay|arre|arey|are|suno|tarx)[,.! ]+){0,3}(?:(?:(?:ye |yeh )?(?:kaam|task)(?: ko)? )(?:rok do|roko|rok dijiye|band karo|band kar do)|rok do|ruko|ruk jao|ruk ja|रोक दो|काम रोक दो|काम को रोक दो)(?: na)?(?:[, ]+(?:beta|yaar|bhai))?[.!।, ]*$""")
+    fun isStop(said: String): Boolean = STOP.matches(said) || HALT.matches(said) || HINDI_STOP.matches(said)
 
     /** Tools that must not run twice when the model never saw the first result. */
     val ONCE = setOf("whatsapp_message", "telegram_message", "send_sms", "send_media", "call", "type_text", "tap_node", "tap_element", "tap_coordinates", "double_tap", "press_key")

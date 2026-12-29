@@ -83,21 +83,38 @@ object WhenSpeak {
     }
 }
 
-data class NotifItem(val app: String, val title: String, val text: String, val whenMs: Long)
+data class NotifItem(val app: String, val title: String, val text: String, val whenMs: Long, val sender: String = "")
 
-/** Newest first, filtered by app, deduplicated, trimmed to something worth saying aloud. */
+/** Grouped by app and person or chat, newest chat first, messages in the order they arrived, long messages kept whole. */
 object NotificationDigest {
+    private const val PER_CHAT = 8
+    private const val MAX_MESSAGE = 1000
+    private const val MAX_TOTAL = 3600
+
     fun summarize(items: List<NotifItem>, count: Int, appFilter: String = ""): String {
         val f = appFilter.trim().lowercase()
-        val all = items.filter { (it.title.isNotBlank() || it.text.isNotBlank()) && (f.isEmpty() || it.app.lowercase().contains(f)) }
-            .distinctBy { Triple(it.app, it.title, it.text) }.sortedByDescending { it.whenMs }
-        if (all.isEmpty()) return "VERIFIED: no notifications" + (if (f.isEmpty()) "." else " from $appFilter.")
-        val n = count.coerceIn(1, 10)
-        val lines = all.take(n).map { i ->
-            val body = listOf(i.title, i.text).filter { it.isNotBlank() }.joinToString(": ").replace(Regex("\\s+"), " ").take(140)
-            "${i.app}: $body"
+        val chats = items.filter { (it.title.isNotBlank() || it.text.isNotBlank()) && (f.isEmpty() || it.app.lowercase().contains(f)) }
+            .distinctBy { listOf(it.app, it.title, it.sender, it.text, it.whenMs) }
+            .groupBy { it.app to it.title }.values.sortedByDescending { g -> g.maxOf { it.whenMs } }
+        if (chats.isEmpty()) return "VERIFIED: no notifications" + (if (f.isEmpty()) "." else " from $appFilter.")
+        val out = StringBuilder("VERIFIED: ")
+        var shown = 0
+        for (g in chats.take(count.coerceIn(1, 20))) {
+            val sorted = g.sortedBy { it.whenMs }
+            val block = StringBuilder(sorted[0].app)
+            if (sorted[0].title.isNotBlank()) block.append(", ").append(sorted[0].title)
+            block.append(":")
+            if (sorted.size > PER_CHAT) block.append("\n(${sorted.size - PER_CHAT} earlier messages)")
+            for (m in sorted.takeLast(PER_CHAT)) {
+                val text = m.text.replace(Regex("\\s+"), " ").trim()
+                val who = if (m.sender.isNotBlank() && m.sender != m.title) "${m.sender}: " else ""
+                block.append("\n").append(who).append(if (text.length > MAX_MESSAGE) text.take(MAX_MESSAGE) + "... (cut)" else text)
+            }
+            if (shown > 0 && out.length + block.length > MAX_TOTAL) break
+            if (shown > 0) out.append("\n\n")
+            out.append(block); shown++
         }
-        val more = all.size - lines.size
-        return "VERIFIED: " + lines.joinToString("\n") + if (more > 0) "\n(and $more more)" else ""
+        if (chats.size > shown) out.append("\n(and ${chats.size - shown} more chats)")
+        return out.toString()
     }
 }

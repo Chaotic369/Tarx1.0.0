@@ -565,7 +565,7 @@ object InstantControls {
                 AppVoice.peek(ctx, said)?.let { v -> return Hit.Ctl(LocalIntent.Control("system_action", mapOf("key" to "app_voice", "value" to said), v.say), v.delayMs) }
         if (c.isEmpty()) return null
         // "open file manager" is Tarx's own sheet. This runs before any app lookup, so an installed app called Files or File Manager can never be launched instead.
-        (LocalControls.match(c) ?: LocalControls.match(norm(said)))?.takeIf { it.tool == "files" }?.let { return Hit.Ctl(it, 0L) }
+        (LocalControls.match(c) ?: LocalControls.match(norm(said)))?.takeIf { it.tool == "files" && it.args["op"] != "search" }?.let { return Hit.Ctl(it, 0L) }
         val shortcuts = actions.filter { a -> a.steps.size == 1 && a.steps[0].value?.startsWith(AppShortcuts.PREFIX) == true }
         shortcuts.firstOrNull { a -> (a.phrases + a.name).any { core(it) == c } }?.let { hit ->
             val longer = shortcuts.any { o -> o.id != hit.id && (o.phrases + o.name).any { core(it).startsWith("$c ") } }

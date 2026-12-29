@@ -212,6 +212,7 @@ object LocalControls {
         val key = c.args["key"]
         if (c.tool == "tarx_timer" || c.tool == "window_manage" || c.tool.startsWith("save_") || c.tool == "type_password" || c.tool == "set_auto_pin_pay" || c.tool == "remember_rule" || c.tool == "forget_rule" || c.tool == "call" || c.tool == "send_sms" || c.tool == "tap_element" || c.tool == "hold_element" || c.tool == "web_search" || c.tool == "open_url") return null
         if (c.tool == "system_action" && key == "say") return null
+        if (c.tool == "files" && c.args["op"] == "search") return null   // wait for the whole name
         if (c.tool == "drag" && c.args["toQuery"] != null) return null
         val toks = spoken.lowercase().replace(rxNonWord, " ").replace(rxSpaces, " ").trim().split(" ").filter { it.isNotEmpty() && it !in FILLER }
         if (toks.isEmpty()) return null
@@ -305,6 +306,16 @@ object LocalControls {
         // ---- file manager sheet (file tasks also pop it up by themselves). "open file manager" is ALWAYS Tarx's own sheet, never an installed Files app.
         Regex("""^(?:please )?(?:open|show|launch|start|bring up|pull up)(?: the| my)? (?:file manager|files|file explorer|file overlay|file sheet|file window)(?: pop ?up| sheet| window| overlay| panel)?(?: please)?$|^(?:file manager|files|file explorer) (?:kholo|khol do|khol|open)$|^(?:file manager|file explorer) (?:pop ?up|sheet|window|overlay|panel)$""").find(c)?.let { return LocalIntent.Control("files", mapOf("op" to "open_manager"), "") }
         Regex("""^(?:please )?(?:close|hide|dismiss|exit|stop)(?: the| my)? (?:file manager|files|file explorer|file overlay|file sheet|file window)(?: pop ?up| sheet| window| overlay| panel)?(?: please)?$|^(?:file manager|files|file explorer) (?:band karo|close|band kar do)$""").find(c)?.let { return LocalIntent.Control("files", mapOf("op" to "close_manager"), "") }
+
+        // ---- find a file or folder by name, without the AI. Searches inside file contents ("... that mentions x") stay with the AI.
+        if (!Regex("""\b(?:with|containing|contains|that|which|inside|mention\w*|about)\b""").containsMatchIn(c)) {
+            val named = Regex("""^(?:please )?(?:find|search for|search|look for|locate)(?: me)?(?: the| a| my)? (?:file|folder)s?(?: called| named| for)? (.+?)(?: please)?$""").find(c)
+                ?: Regex("""^(?:please )?(?:find|locate)(?: me)?(?: the| my) (.+?) (?:file|folder)(?: please)?$""").find(c)
+            named?.let { return LocalIntent.Control("files", mapOf("op" to "search", "name" to it.groupValues[1]), "") }
+        }
+
+        if (Regex("""^(?:please )?(?:(?:read|check|tell me)(?: out)?(?: my| the)? notifications?|(?:meri |mere )?notifications? (?:padho|padh do|sunao|suna do|batao))(?: please)?$""").matches(c))
+            return LocalIntent.Control("read_notifications", emptyMap(), "")
 
         // ---- navigation / system gestures
         when {

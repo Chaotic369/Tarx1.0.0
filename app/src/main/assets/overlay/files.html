@@ -305,6 +305,27 @@ h1{font-size:18px;line-height:24px}
 .pill{height:42px;border-radius:14px}
 .field{height:50px;border-radius:16px}
 .empty{padding:56px 28px;font-size:13.5px;line-height:1.5}
+
+/* compact tree: no fills on buttons or icons, dense rows with full details */
+.rd,.chip,.chip.on,.cat,.tl,.mo,.ck,.pill,.pill.pri,.pill.dng,.btns .pill,.seg,.seg button,.seg button.on,.quick button,#qx,#fab{background:none!important;box-shadow:none}
+.rd:active,.cat:active,.mo:active,.it:active,.quick button:active,#acts button:active{background:none!important;opacity:.55}
+.chip{height:26px;padding:0 8px;font-size:11.5px;color:var(--mu)}.chip.on{color:var(--ac);font-weight:700}
+.pill{color:var(--on)}.pill.pri{color:var(--ac);font-weight:800}.pill.dng{color:var(--er)}
+.seg{padding:0}.seg button.on{color:var(--ac);font-weight:700}
+#cats{gap:0;padding:0 6px 4px}.cat{height:26px;padding:0 7px;gap:4px;font-size:11px}.cat svg{width:13px;height:13px}
+#sub{font-size:11px}.cr{font-size:11px}
+#tree:not(.grid) .r{margin:0;min-height:34px;padding:2px 2px 2px 6px;gap:5px;border-radius:0;contain-intrinsic-size:auto 34px}
+#tree:not(.grid) .r::before{display:none}
+.g{align-self:stretch;flex:none;width:calc(var(--d)*13px);margin:-2px -5px -2px 0;background:repeating-linear-gradient(90deg,transparent 0 6px,var(--line) 6px 7px,transparent 7px 13px)}
+.tw{flex:none;width:14px;align-self:stretch;display:grid;place-items:center;color:var(--mu)}
+.tw svg{width:12px;height:12px;transform:rotate(-90deg)}.tw.op svg{transform:none}
+#tree:not(.grid) .tl{width:16px;height:16px;border-radius:2px}#tree:not(.grid) .tl>svg{width:16px;height:16px}
+#tree .tx b{font-size:12px;line-height:15px}#tree .tx small{font-size:9.5px;line-height:12px}
+.nf{flex:none;font-size:10px;color:var(--mu);font-variant-numeric:tabular-nums;white-space:nowrap}
+#tree:not(.grid) .mo{width:24px;height:30px}#tree:not(.grid) .mo svg{width:14px;height:14px}
+#tree:not(.grid) .ck{width:14px;height:14px;margin:0 5px}
+.grid .g,.grid .tw,.grid .nf{display:none}
+#foot{font-size:10px;padding:4px 10px 8px}
 </style></head><body>
 <div id="bd"></div>
 <section id="sh" aria-label="Files">
@@ -497,14 +518,16 @@ const nameOf=k=>(CH.find(c=>c[0]===k)||[0,k])[1];
 const thumb=(p,m,s)=>'https://thumb.invalid/'+p.split('/').map(encodeURIComponent).join('/')+'?s='+s+'&m='+(m||0);
 const tile=(p,e,grid)=>{const k=e.d?'folder':kindOf(bn(p)),pic=(k==='img'&&ext(p)!=='svg')||k==='vid';
  return`<span class="tl"${k==='folder'||k==='file'?'':` style="--c:var(--t-${k})"`}>${ic(k)}${pic?`<img loading="lazy" decoding="async" alt="" src="${esc(thumb(p,e.m,grid?320:144))}" onerror="this.remove()">`:''}</span>`};
+function stamp(t){const x=new Date(t),two=v=>String(v).padStart(2,'0');return x.getDate()+' '+x.toLocaleString('en',{month:'short'})+(x.getFullYear()===new Date().getFullYear()?'':' '+x.getFullYear())+' '+two(x.getHours())+':'+two(x.getMinutes())}
 function row([p,e,depth,words,sub,gs],grid){
  const n=bn(p),d=!!e.d;
  const nm=words.length?n.split(new RegExp('('+words.map(reEsc).join('|')+')','ig')).map((s,i)=>i%2?'<mark>'+esc(s)+'</mark>':esc(s)).join(''):esc(n);
- const meta=[];if(sub)meta.push(disp(dn(p)));if(d){if(e.c>=0)meta.push(plural(e.c,'item'))}else if(e.s||e.m)meta.push(hs(e.s));if(e.m&&!sub)meta.push(ago(e.m));
- const h=hi.get(p);
- return`<li class="r${sel.has(p)?' on':''}${h?' hl-'+h:''}" data-p="${esc(p)}" data-d="${d?1:0}"${!grid&&depth?` style="padding-left:${12+depth*22}px"`:''}${gs?' data-gs':''}>`+
-  tile(p,e,grid)+`<span class="tx"><b>${nm}</b><small>${esc(meta.join(' · '))||'&nbsp;'}</small></span>`+
-  (d&&open.has(p)&&!edit?`<button class="mo fold" data-fold aria-label="Collapse">${ic('chev')}</button>`:'')+
+ const meta=[];if(sub)meta.push(disp(dn(p)));meta.push(d?'Folder':ext(n).toUpperCase()||'File');if(n.startsWith('.'))meta.push('hidden');if(e.m){meta.push(stamp(e.m));const g=ago(e.m);if(/^(now|\d+[mhd])$/.test(g))meta.push(g==='now'?g:g+' ago')}
+ const info=d?(e.c<0?'':e.c?plural(e.c,'item'):'empty'):(e.s||e.m?hs(e.s):'');
+ const h=hi.get(p),isOpen=d&&!sub&&open.has(p);
+ return`<li class="r${sel.has(p)?' on':''}${h?' hl-'+h:''}" data-p="${esc(p)}" data-d="${d?1:0}" style="--d:${depth}"${gs?' data-gs':''}>`+
+  `<i class="g"></i><span class="tw${isOpen?' op':''}"${d&&!sub?` data-fold aria-label="${isOpen?'Collapse':'Expand'}"`:''}>${d&&!sub?ic('chev'):''}</span>`+
+  tile(p,e,grid)+`<span class="tx"><b>${nm}</b><small>${esc(meta.join(' · '))}</small></span><span class="nf">${info}</span>`+
   (edit?`<b class="ck">${ic('check')}</b>`:`<button class="mo" data-item aria-label="Options for ${esc(n)}">${ic('dots')}</button>`)+'</li>'}
 const searchText=()=>searching?$('#q').value.trim():'';
 function list(){ // what is on screen, in order: [path,entry,depth,highlightWords,showFolder,groupStart]
@@ -525,7 +548,7 @@ function header(){
   parts.forEach((x,i)=>{acc=join(acc,x);c.push(ic('chev'),`<button class="cr${i===parts.length-1?' last':''}" data-cp="${esc(acc)}">${esc(x)}</button>`)});
   s.innerHTML=c.join('');s.scrollLeft=s.scrollWidth;return}
  h.textContent='Files';
- if(space&&space.t){const pc=Math.round(space.u/space.t*100);s.innerHTML=`<button class="cr" data-st>${hs(space.f)} free of ${hs(space.t)}</button><span class="meter${space.f<space.t*.08?' low':''}" data-st><i style="width:${pc}%"></i></span>`}
+ if(space&&space.t){const pc=Math.round(space.u/space.t*100);s.innerHTML=`<button class="cr" data-st>${hs(space.f)} free of ${hs(space.t)} · ${hs(space.u)} used (${pc}%)</button><span class="meter${space.f<space.t*.08?' low':''}" data-st><i style="width:${pc}%"></i></span>`}
  else s.textContent=''}
 function cats(){const el=$('#cats'),show=!cwd&&!pinned&&!searching&&!edit;el.hidden=!show;
  if(show&&!el.firstChild)el.innerHTML=TILES.map(([k,t,i,c])=>`<button class="cat" data-cat="${k}">${c?`<span style="color:var(--t-${c})">${ic(i)}</span>`:ic(i)}${t}</button>`).join('')}
@@ -800,10 +823,11 @@ document.addEventListener('click',e=>{
  if(t.closest('[data-more]')){limit+=PAGE;return render()}
  const r=t.closest('#tree .r');if(!r)return;
  const p=r.dataset.p,d=r.dataset.d==='1';
- if(t.closest('[data-fold]')){open.delete(p);return render()}
+ const flip=()=>{open.has(p)?open.delete(p):open.add(p);render()};
+ if(t.closest('[data-fold]'))return flip();
  if(edit)return toggle(p);
  if(t.closest('[data-item]'))return itemMenu(p);
- if(d)return nav(p);
+ if(d)return pinned||searchText()?nav(p):flip();   // in the tree a folder opens in place
  openFile(p)});
 // press and hold a row to start selecting
 const stopLp=()=>{if(lp){clearTimeout(lp.t);lp=null}};

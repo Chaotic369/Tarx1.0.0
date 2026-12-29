@@ -611,6 +611,7 @@ object StreamControls {
     /** (control, closed) or null when this control is not for the stream. closed = it can run the moment it is heard. */
     fun accept(seg: String, c: LocalIntent.Control): Pair<LocalIntent.Control, Boolean>? {
         if (c.tool in NORMAL_PATH || c.tool.startsWith("save_")) return null
+        if (c.tool == "files" && c.args["op"] == "search") return null
         if (c.tool == "system_action" && c.args["key"] in ANSWERS) return null
         val d = LocalControls.earlyDelayMs(seg, c)
         // "toggle" = the user did not say on or off yet ("flash"): the next word may be "on" or "off"

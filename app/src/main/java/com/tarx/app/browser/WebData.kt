@@ -85,6 +85,7 @@ object WebData {
         }
         val mine = ++turn
         running?.cancel()
+        HumanCheck.cancel()
         // the new card shows at once, without waiting for the older request to let go
         if (q.isNotEmpty() && !LYRICS.containsMatchIn(q)) FloatingBrowser.open(ctx, q)
         coroutineScope {
@@ -232,6 +233,10 @@ object WebData {
             val d = data
             if (d == null || d.optBoolean("needsUser")) {
                 s?.openWeb() ?: FloatingBrowser.showPage()
+                if (!d?.optString("check").isNullOrEmpty()) {
+                    HumanCheck.watch { url, text -> com.tarx.app.TarxApp.get(ctx).live.humanCheckPassed(url, text) }
+                    return@withContext Out(false, "NEEDS THE USER: the page shows a human check, now open on screen. Say only: please complete this check. Do not tap or type on it. An app note will bring you the page when it is done.")
+                }
                 return@withContext Out(false, "NEEDS THE USER: the page wants a sign-in or a human check, or cannot be read. It is now open in the browser on screen. Say that in one short sentence.")
             }
             // the search engine's own logo is not a picture of anything

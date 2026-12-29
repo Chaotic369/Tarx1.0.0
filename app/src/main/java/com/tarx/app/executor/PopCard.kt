@@ -28,7 +28,7 @@ internal class PopCard(private val c: Context, private val type: Int, private va
     private val dm get() = c.resources.displayMetrics
     private val overlay = TarxApp.get(c).overlay
     private val ease = DecelerateInterpolator(1.8f)
-    private val pad = dp(16)
+    private val pad = dp(20)   // room around the card for its shadow
     private val width get() = minOf(dp(360), dm.widthPixels - dp(24))
     private val pageHeight get() = (dm.heightPixels * 0.5f).toInt().coerceAtMost(dp(460))
     private var big = false
@@ -102,19 +102,30 @@ internal class PopCard(private val c: Context, private val type: Int, private va
             orbX < dp(60) -> slot(orbX + dp(ORB + 10), width - orbX - dp(ORB + 108))
             else -> slot(dp(16), orbX - dp(24))
         })
+        // read the card width out here: inside LayoutParams.apply, "width" is the buttons' own width
+        val buttonsX = if (buttonsLeft) dp(12) else width - dp(94)
         head.addView(buttons, FrameLayout.LayoutParams(dp(84), dp(26)).apply {
-            leftMargin = if (buttonsLeft) dp(12) else width - dp(94); topMargin = dp((HEAD - 26) / 2)
+            leftMargin = buttonsX; topMargin = dp((HEAD - 26) / 2)
         })
 
         card = LinearLayout(c).apply {
             orientation = LinearLayout.VERTICAL
             background = skin()
-            clipToOutline = true; elevation = dp(8).toFloat()
+            clipToOutline = true; elevation = dp(14).toFloat()
+            // the fill can be see-through, which would fade the shadow: give the outline its own strength
+            outlineProvider = object : android.view.ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: android.graphics.Outline) {
+                    val r = OverlayStyle.from(TarxApp.get(c).latestPrefs).radius
+                    outline.setRoundRect(0, 0, view.width, view.height, dp(if (r == 20) 24 else r.coerceIn(0, 34)).toFloat())
+                    outline.alpha = 0.9f
+                }
+            }
             addView(head, -1, dp(HEAD))
             addView(page, LinearLayout.LayoutParams(-1, pageHeight))
         }
         page.setInitialScale(0)
         mark = OrbView(c).apply { this.accent = accent; liveActive = true; onLight = light }
+        mark.elevation = dp(15).toFloat()   // above the card (14dp), or the card covers the orb
         root = object : FrameLayout(c) {
             override fun dispatchTouchEvent(e: MotionEvent): Boolean {
                 if (e.actionMasked == MotionEvent.ACTION_DOWN) keep()

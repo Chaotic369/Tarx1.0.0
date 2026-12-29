@@ -97,6 +97,11 @@ internal fun uiFont(c: Context, medium: Boolean): Typeface {
     return face
 }
 
+private var boldFace: Typeface? = null
+/** Manrope bold for the caption's title line. */
+internal fun captionBold(c: Context): Typeface = boldFace
+    ?: runCatching { Typeface.createFromAsset(c.assets, "fonts/manrope_bold.ttf") }.getOrDefault(uiFont(c, true)).also { boldFace = it }
+
 private var captionFace: Typeface? = null
 /** Manrope for the You / Tarx captions. */
 internal fun captionFont(c: Context): Typeface = captionFace
@@ -320,6 +325,9 @@ class OverlayManager(internal val ctx: Context) {
         private val surface = LinearLayout(c)
         val orb = OrbView(c).apply { liveActive = true; musicViz = true }
         val tv = TextView(c)
+        /** Fixed caption box in px; words never change it. */
+        var capW = 0; private set
+        private var capH = 0
         val cap = LinearLayout(c)
         private val talkRow = LinearLayout(c)
         private val tBtns = LinearLayout(c)
@@ -380,7 +388,18 @@ class OverlayManager(internal val ctx: Context) {
             want[cap] = open && (captionsOn || slotted)
             paintSlot()
             songRow.visibility = if (slotted) VISIBLE else GONE
-            songRow.layoutParams = songRow.layoutParams.apply { width = tv.minWidth }
+            // The timer keeps the fixed caption box. A song is one line that sizes to its own name, so it can never be
+            // squeezed down to a letter by a weighted zero-width text.
+            val wrap = LinearLayout.LayoutParams.WRAP_CONTENT
+            val boxW = if (timer) capW else wrap
+            val boxH = if (timer) capH else maxOf(size, dp(28))
+            songRow.layoutParams = songRow.layoutParams.apply { width = boxW; height = boxH }
+            songName.layoutParams = (songName.layoutParams as LinearLayout.LayoutParams).also {
+                it.width = if (timer) 0 else wrap
+                it.weight = if (timer) 1f else 0f
+            }
+            songName.minWidth = if (timer) 0 else dp(64)
+            songName.maxWidth = if (timer) Int.MAX_VALUE else (capW - dp(30)).coerceAtLeast(dp(96))
             tv.visibility = if (slotted) GONE else VISIBLE
             cap.visibility = if (want[cap] == true) VISIBLE else GONE
             if (!mini) tBtns.visibility = GONE
@@ -431,8 +450,8 @@ class OverlayManager(internal val ctx: Context) {
             val text = if (mini) timerText else songTitle.orEmpty()
             if (songName.text.toString() != text) songName.text = text
             songName.fontFeatureSettings = if (mini) "tnum" else null
-            songName.textSize = if (mini) 14f else 10.5f
-            songName.maxLines = if (mini) 1 else 2
+            songName.textSize = if (mini) 14f else 12f
+            songName.maxLines = 1
         }
         /** Follows the song that is playing. */
         private val wear: Runnable = object : Runnable {
@@ -461,8 +480,9 @@ class OverlayManager(internal val ctx: Context) {
                 text = "Listening"
                 typeface = captionFont(c)
                 ellipsize = TextUtils.TruncateAt.END; maxLines = 2
-                minLines = 1; gravity = Gravity.CENTER; textAlignment = View.TEXT_ALIGNMENT_CENTER   // hugs the words
-                setLineSpacing(0f, 1.22f); letterSpacing = -0.006f; includeFontPadding = false
+                gravity = Gravity.CENTER_VERTICAL or Gravity.START; textAlignment = View.TEXT_ALIGNMENT_VIEW_START   // words stay put while more arrive
+                breakStrategy = android.text.Layout.BREAK_STRATEGY_SIMPLE; hyphenationFrequency = android.text.Layout.HYPHENATION_FREQUENCY_NONE
+                setLineSpacing(0f, 1.16f); letterSpacing = -0.006f; includeFontPadding = false
                 setPadding(dp(6), dp(2), dp(8), dp(2))
             }
             cap.addView(tv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
@@ -573,10 +593,11 @@ class OverlayManager(internal val ctx: Context) {
             val orbPx = dp(style.orb.coerceIn(44, 100)) * 2 / 5
             smallOrbPx = orbPx
             val dm = ctx.resources.displayMetrics
-            val islandW = minOf(dp(150), dm.widthPixels - pad * 2 - shH * 2)
-            // fixed width: the island never jumps as words arrive
-            tv.minWidth = dp(40); tv.maxWidth = islandW - orbPx
-            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, (style.text * 0.72f).coerceIn(10f, 24f))
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, (style.text * 0.76f).coerceIn(10f, 14f))
+            // One fixed box, whatever the words: title line + two lines.
+            capW = minOf(dp(172), dm.widthPixels - pad * 2 - shH * 2 - orbPx - dp(2))
+            capH = tv.lineHeight * 3 + dp(6)
+            tv.layoutParams = tv.layoutParams.apply { width = capW; height = capH }
             val capLum = ColorUtils.calculateLuminance(look.cap)
             val capColor = when {
                 isLight && capLum > 0.65 -> Color.parseColor("#111827")

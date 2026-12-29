@@ -21,16 +21,33 @@ object Planner {
 
     // ---------------------------------------------------------------- notifications
     fun readNotifications(c: Context, appFilter: String, count: Int): String {
-        val svc = NotificationCleaner.instance
+        val svc = NotificationCleaner.instance ?: NotificationCleaner.reconnect(c)
             ?: throw StepFailure("FAILED: Notification access is off. Open Settings > Notification access > Tarx, switch it on, then ask again.")
         val pm = c.packageManager
         val items = runCatching { svc.activeNotifications.toList() }.getOrDefault(emptyList()).filter {
             !it.isOngoing && it.packageName != c.packageName && (it.notification.flags and Notification.FLAG_GROUP_SUMMARY) == 0
-        }.map {
+        }.flatMap {
             val ex = it.notification.extras
             val label = runCatching { pm.getApplicationLabel(pm.getApplicationInfo(it.packageName, 0)).toString() }.getOrDefault(it.packageName)
-            NotifItem(label, ex.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty(),
-                (ex.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: ex.getCharSequence(Notification.EXTRA_TEXT))?.toString().orEmpty(), it.postTime)
+            val title = ex.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
+            val chat = ex.getCharSequence("android.conversationTitle")?.toString().orEmpty()
+            // chat apps (WhatsApp, Telegram, Messages...) attach each message with its sender and time
+            @Suppress("DEPRECATION")
+            val messages = runCatching {
+                ex.getParcelableArray("android.messages")?.filterIsInstance<android.os.Bundle>()?.mapNotNull { m ->
+                    val text = m.getCharSequence("text")?.toString().orEmpty()
+                    if (text.isBlank()) null else {
+                        val sender = m.getCharSequence("sender")?.toString().orEmpty()
+                        NotifItem(label, chat.ifBlank { title }, text, m.getLong("time", it.postTime), sender.ifBlank { if (chat.isBlank()) "" else "You" })
+                    }
+                }
+            }.getOrNull().orEmpty()
+            messages.ifEmpty {
+                // mail and others may list several lines; otherwise the expanded text, then the short text
+                val lines = ex.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)?.joinToString("\n").orEmpty()
+                val body = lines.ifBlank { (ex.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: ex.getCharSequence(Notification.EXTRA_TEXT))?.toString().orEmpty() }
+                listOf(NotifItem(label, title, body, it.postTime))
+            }
         }
         return NotificationDigest.summarize(items, count, appFilter)
     }

@@ -142,9 +142,14 @@ object FileManagerOverlay {
     }
 
     private var card: PopCard? = null
+    private var shownAt = 0L
 
     private fun show(c: Context, rel: String): Boolean = onMain {
-        if (web != null) return@onMain true
+        web?.let { old ->
+            // a sheet that lost its window (service restarted, system removed it) must be rebuilt, not reported as open
+            if (old.isAttachedToWindow || System.currentTimeMillis() - shownAt < 3000L) return@onMain true
+            hide(); quietUntil = 0L
+        }
         val svc = TarxAccessibilityService.instance
         val type = when {
             svc != null -> WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
@@ -175,7 +180,7 @@ object FileManagerOverlay {
             com.tarx.app.browser.FloatingBrowser.hide()
             PopCard(host, type, v, "Files", onClose = { hide() }, onIdle = { hide(); quietUntil = 0L }).also { it.show(manager) }
         }.getOrNull() ?: run { v.destroy(); return@onMain false }
-        card = pop
+        card = pop; shownAt = System.currentTimeMillis()
         web = v; wm = manager; ready = false; startPath = rel; cwd = rel; queue.clear()
         v.requestFocus()
         warmHot(c, rel)

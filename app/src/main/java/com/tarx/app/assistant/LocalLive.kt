@@ -1314,7 +1314,7 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
     private suspend fun runControl(m: LocalIntent.Control, text: String = "", rearm: Boolean = true) {
         val args = buildJsonObject { m.args.forEach { (k, v) -> put(k, v) } }
         val (ok, note) = live.runLocalTool(m.tool, args)
-        val line = if (!ok) spoken(note, 160) else m.say.ifBlank { spoken(note, if (m.tool in LONG_NOTES) 420 else 160) }
+        val line = if (!ok) spoken(note, 160) else m.say.ifBlank { spoken(note, if (m.tool == "read_notifications") 3900 else if (m.tool in LONG_NOTES) 420 else 160) }
         val speakInfo = text.contains("battery") || text.contains("time") || text.contains("date")
         if (ok && m.tool == "web_search") { sayFetched(line); return }
         if (!speakInfo && EarlyFire.beepOnly(text, m, ok, note)) confirmQuietly(line, rearm = rearm) else say(line, ok)
