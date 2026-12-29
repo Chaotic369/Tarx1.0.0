@@ -335,13 +335,11 @@ class LiveSession(internal val app: TarxApp) {
         lastUserText = ""; recentUserText = ""; typedRequest = ""; buf.setLength(0); lastKind = ""   // "Tars, go to sleep" must not wake it again
         instant.engine.reset()
         if (!localMode) { muteTurn = true; clearPlayback() }
-        app.overlay.updateLive("Standing by. Say \"Tarx\".")
     }
     internal fun wake() {
         if (!standby) return
         standby = false; strictName = false; muteTurn = false; askedAt = System.currentTimeMillis()
         if (cardClosed) { cardClosed = false; showCard(app.latestPrefs) }
-        app.overlay.updateLive("Listening…")
     }
     /** Last transcript piece of the sentence that put Tarx to sleep. */
     @Volatile internal var armedChunkAt = 0L
@@ -550,8 +548,8 @@ class LiveSession(internal val app: TarxApp) {
             val ps = app.settings.prefsNow()
             cardClosed = false
             showCard(ps)
-            if (useLocal) { app.overlay.updateLive("Starting fast local..."); local.begin(token) }
-            else { app.overlay.updateLive("Listening…"); if (mic) startMic(); connect(key!!, token) }
+            if (useLocal) { local.begin(token) }
+            else { if (mic) startMic(); connect(key!!, token) }
         }
     }
 
@@ -625,7 +623,6 @@ class LiveSession(internal val app: TarxApp) {
             runCatching { old?.close(1000, "voice change") }
             resumeHandle = null   // a resumed session can keep its old voice
             clearPlayback(); suppressUntil = 0L; muteTurn = false; lastUserText = ""
-            app.overlay.updateLive("Switching to $target…")
             connect(key, token)
         }
     }
@@ -644,7 +641,6 @@ class LiveSession(internal val app: TarxApp) {
         val next = ++epoch
         runCatching { ws?.close(1000, "renew") }; ws = null
         clearPlayback(); suppressUntil = 0L; muteTurn = false
-        app.overlay.updateLive("Reconnecting…")
         scope.launch { delay((renewals - 1) * 2_000L); if (active.value && next == epoch) connect(liveKey, next) }
         return true
     }
@@ -703,7 +699,6 @@ class LiveSession(internal val app: TarxApp) {
                             resumeHandle = null; lastFreshAt = now; ready = false
                             addEntry("info", "Old Live session could not continue ($code); starting a new one.")
                             clearPlayback(); suppressUntil = 0L; muteTurn = false; lastUserText = ""
-                            app.overlay.updateLive("Connecting…")
                             val next = ++epoch
                             ws = null
                             connect(key, next)
@@ -875,7 +870,6 @@ class LiveSession(internal val app: TarxApp) {
                 if (!muteTurn && ReplyGuard.falseSuccess(claimed)) {
                     // never played: the correction below is what the user hears
                     addEntry("info", "Held back an unproven \"done\"", false)
-                    app.overlay.updateLive("Not confirmed yet")
                     guardReply(claimed)
                 } else if (!muteTurn) {
                     synchronized(heldAudio) { heldAudio.forEach { playQueue.trySend(it) } }
@@ -1019,7 +1013,7 @@ class LiveSession(internal val app: TarxApp) {
     internal fun onLocalReady(token: Int) {
         if (token != epoch || !active.value) return
         addEntry("info", "Local live session started")
-        app.overlay.updateLive("Local · speak now"); app.overlay.setLiveMode(OverlayManager.ORB_LISTENING)
+        app.overlay.setLiveMode(OverlayManager.ORB_LISTENING)
         ready = true
         if (micWanted) local.startMic()
         pendingText?.let { pendingText = null; sendTyped(it) }
@@ -1051,7 +1045,7 @@ class LiveSession(internal val app: TarxApp) {
 
     private fun onReady() {
         addEntry("info", "Live session started")
-        app.overlay.updateLive("Live · speak now"); app.overlay.setLiveMode(OverlayManager.ORB_LISTENING)
+        app.overlay.setLiveMode(OverlayManager.ORB_LISTENING)
         ready = true
         ScreenStream.sink = { b64 -> ready && android.os.SystemClock.elapsedRealtime() >= numberedShotUntil && !streamPinBlocked() && ws?.send("""{"realtimeInput":{"video":{"data":"$b64","mimeType":"image/jpeg"}}}""") == true }
         startPlayer()
@@ -1520,8 +1514,9 @@ class LiveSession(internal val app: TarxApp) {
             if (song.isEmpty()) return Res(false, "FAILED: no song given.", name)
             val player = (a["app"] as? JsonPrimitive)?.contentOrNull?.trim()?.lowercase()?.takeIf { it in setOf("spotify", "ytmusic", "youtube", "brave", "chrome") }
             Defaults.question(app, song, player)?.let { return Res(false, "NOT PLAYED YET. Ask the user: $it", name) }
+            if ((a["not_this"] as? JsonPrimitive)?.contentOrNull == "true") SongPlay.reject(app)
             playedKey = StreamText.squash(Roman.of(song)); playedAt = System.currentTimeMillis()
-            return if (SongPlay.play(app, song, player)) Res(true, "VERIFIED: \"$song\" is playing. Say only its name.", "Play $song")
+            return if (SongPlay.play(app, song, player)) Res(true, "VERIFIED: a video started for \"$song\"" + (SongPlay.title()?.let { ", titled \"$it\"" } ?: "") + ". Say only its name. If the user says it is the wrong song, call play_song again with not_this=true and never insist it was right.", "Play $song")
             else Res(false, "FAILED: \"$song\" did not start.", "Play $song")
         }
         if (name == "web_fetch") {
@@ -1808,7 +1803,6 @@ class LiveSession(internal val app: TarxApp) {
                                         }
                                         if (changed) { shownNodes = emptyMap(); shownIcons = emptyMap(); throw StepFailure("The screen changed, so #$i is not what was shown. Read the screen again before tapping.") }
                                         }
-                                        Unit
                                     }
                                     val again = tapLabel.trim().length >= 12 && !tappedLabels.add(tapLabel.trim().lowercase())
                                     val tapNote = act(Step(StepType.TAP, posTarget(i), mode = if (dbl) "double" else null, timeoutMs = 3000, retries = 0), tapLabel)
@@ -2113,7 +2107,7 @@ class LiveSession(internal val app: TarxApp) {
                     SkillStore.get(app, def.id)?.takeIf { it.grade == SkillGrade.DISABLED }?.let { throw StepFailure(SkillQuality.disabledMessage(def.name, it)) }
                     addEntry("info", "skill=${def.id} ${def.name}")   // F12: which saved action this request ran, so a "wrong" mark can demote it
                     val from = s("from").toDoubleOrNull()?.toInt() ?: 1
-                    val r = if (from > 1) skills.resume(def, from, inputs, drv) { app.overlay.updateLive(it) } else skills.run(def, inputs, drv) { app.overlay.updateLive(it) }
+                    val r = if (from > 1) skills.resume(def, from, inputs, drv) { } else skills.run(def, inputs, drv) { }
                     if (!r.ok && InstantControls.instantOn(app) && !r.busy) InstantSteps.handOver(def.name, def.steps, r.failedStep, inputs, r.note)?.let { throw StepFailure(it) }
                     if (!r.ok) throw StepFailure("Skill stopped at step ${r.failedStep + 1}: ${r.note}. Carry on by hand from the current screen; when the task works, call save_skill with the same name to repair it.")
                     if (from <= 1 && !r.untried) run { val said = userNow(); pendingLearn = System.currentTimeMillis() to suspend { runCatching { skills.learnPhrase(def, said, inputs) }.getOrNull()?.let { addEntry("info", "learned phrase: $it") }; Unit } }
@@ -2124,7 +2118,7 @@ class LiveSession(internal val app: TarxApp) {
                     desc = "Save skill: ${s("name")}"
                     val vars = parseKv(s("variables"))
                     val saved = skills.save(s("name"), s("phrases").split('|').map { it.trim() }.filter { it.isNotEmpty() }, vars, trace)
-                    skills.testSaved(saved, vars, drv) { app.overlay.updateLive(it) }   // F14: one test replay when repeating is harmless
+                    skills.testSaved(saved, vars, drv) { }   // F14: one test replay when repeating is harmless
                 }
                 "rename_skill" -> { desc = "Name action: ${s("newName")}"; skills.rename(s("name"), s("newName")) }
                 "repeat_task" -> {
@@ -2132,7 +2126,7 @@ class LiveSession(internal val app: TarxApp) {
                     val rec = skills.recentTask(q) ?: throw StepFailure("No earlier task matches \"$q\". Do it step by step.")
                     val def = ActionDef(0, rec.pkg ?: "android", rec.goal.ifBlank { "earlier task" }, SkillCompiler.compact(rec.steps, rec.pkg))
                     if (com.tarx.app.data.Safety.needsPayApproval(def.name, def.steps)) requirePayApproval()
-                    val r = skills.run(def, parseKv(s("inputs")), drv) { app.overlay.updateLive(it) }
+                    val r = skills.run(def, parseKv(s("inputs")), drv) { }
                     if (!r.ok) throw StepFailure("Task stopped at step ${r.failedStep + 1}: ${r.note}. Carry on by hand from the current screen.")
                     "Repeated \"${def.name}\" (${def.steps.size} steps) in ${r.ms} ms."
                 }
@@ -2659,7 +2653,7 @@ class LiveSession(internal val app: TarxApp) {
 
     /** Runs one tool for the local engine with the same logging, overlay updates and locking as a Gemini Live tool call. */
     internal suspend fun runLocalTool(name: String, args: JsonObject): Pair<Boolean, String> = toolLock.withLock {
-        app.overlay.updateLive("▶ $name"); app.overlay.setLiveMode(OverlayManager.ORB_WORKING)
+        app.overlay.setLiveMode(OverlayManager.ORB_WORKING)
         val t0 = System.currentTimeMillis()
         val r = withContext(Dispatchers.Default) { exec(name, args) }
         TurnTimeline.tool(name, System.currentTimeMillis() - t0, r.ok)
@@ -2668,7 +2662,6 @@ class LiveSession(internal val app: TarxApp) {
         ReplyGuard.record(r.note); ReplyGuard.tried(name)   // the local brain's truth check compares its closing words with these results
         if (name != "read_screen" && name != "ai_step") actionCount++
         addEntry("action", "${r.desc} · ${r.note.take(600)}", r.ok)
-        app.overlay.updateLive((if (r.ok) "✓ " else "✕ ") + r.desc)
         scope.launch(Dispatchers.IO) { runCatching { app.repo.log("Live: ${r.desc}", r.ok, r.note) } }   // after the action, off the critical path
         r.ok to r.note
     }
@@ -2885,7 +2878,7 @@ class LiveSession(internal val app: TarxApp) {
                 val name = inner?.first ?: asked
                 val args = inner?.second ?: sent
                 ToolDiet.count(app, name)
-                app.overlay.updateLive("▶ $name"); app.overlay.setLiveMode(OverlayManager.ORB_WORKING)
+                app.overlay.setLiveMode(OverlayManager.ORB_WORKING)
                 if (blocked) {
                     results += Triple(id, name, Res(false, "Ignored: wake-word mode is on and the user did not say \"Tarx\" first. Do nothing and say nothing.", name)); ran += name to args
                     continue
@@ -2945,7 +2938,6 @@ class LiveSession(internal val app: TarxApp) {
                 ReplyGuard.record(r.note); ReplyGuard.tried(name)
                 if (r.ok && (name == "read_screen" || name == "look_screen")) ReplyGuard.sawScreen()
                 else if (r.ok && name != "ai_step" && name != "read_screen" && name != "look_screen") ReplyGuard.acted()
-                app.overlay.updateLive((if (r.ok) "✓ " else "✕ ") + r.desc)
                 scope.launch(Dispatchers.IO) { runCatching { app.repo.log("Live: ${r.desc}", r.ok, r.note) } }
                 results += Triple(id, name, r); ran += name to args
             }
@@ -3004,7 +2996,6 @@ class LiveSession(internal val app: TarxApp) {
             }
             val shot = pendingVideoShot; pendingVideoShot = null
             sendShot(shot)
-            Unit
         }
     }
 
@@ -3221,7 +3212,6 @@ class LiveSession(internal val app: TarxApp) {
         SystemControl.setInstantTorch(app, on)
         armSuppress(); clearPlayback(); muteTurn = true
         songUntil = System.currentTimeMillis() + SUPPRESS_MS   // its tool calls are answered without running
-        app.overlay.updateLive(if (on) "Instant torch on." else "Instant torch off.")
         ack()
     }
 
@@ -3287,7 +3277,6 @@ class LiveSession(internal val app: TarxApp) {
                     }
                 }
             }
-            app.overlay.updateLive("⚡ " + when (step) { is InstantStep.Open -> step.app.label; is InstantStep.Ctl -> step.control.tool; is InstantStep.Act -> step.action.name; is InstantStep.Search -> step.query; is InstantStep.Tap -> step.label })
         }
     }
 
@@ -3326,7 +3315,6 @@ class LiveSession(internal val app: TarxApp) {
                 val now = System.currentTimeMillis()
                 fastOpened = step.app.packageName to now
                 chainRan += Triple("launch_app", step.app.label.lowercase().replace(" ", ""), now)
-                app.overlay.updateLive("✓ " + step.app.label)
                 scope.launch(Dispatchers.IO) { runCatching { app.repo.log("Instant: open ${step.app.label}", true, "Continuous mode") } }
             }
             is InstantControls.ChainStep.Search -> chainTool("web_search", buildJsonObject { put("query", step.query) })
@@ -3442,7 +3430,6 @@ class LiveSession(internal val app: TarxApp) {
                     fastDone = true
                     instantKey = InstantControls.core(said); instantAt = System.currentTimeMillis()
                     fastOpened = hit.app.packageName to System.currentTimeMillis()
-                    app.overlay.updateLive("✓ " + hit.app.label)
                     scope.launch(Dispatchers.IO) { runCatching { app.repo.log("Instant: open ${hit.app.label}", true, "From transcript") } }
                     if (localMode) ack()
                 }

@@ -588,7 +588,7 @@ class OverlayManager(internal val ctx: Context) {
             applyShadow(surface, 10)
 
             tv.apply {
-                text = "Listening"
+                text = ""
                 typeface = captionFont(c)
                 ellipsize = TextUtils.TruncateAt.END; maxLines = 1
                 gravity = Gravity.CENTER_VERTICAL or Gravity.START; textAlignment = View.TEXT_ALIGNMENT_VIEW_START   // words stay put while more arrive

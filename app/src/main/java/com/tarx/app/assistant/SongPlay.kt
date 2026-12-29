@@ -50,10 +50,49 @@ object SongPlay {
     /** The sentence explains a song rather than naming it. */
     fun described(said: String) = DESCRIBED.containsMatchIn(Roman.of(said).lowercase())
 
+    // "ye wala gaana nahi", "wrong song", "nahi play hua": the song that just started is not the one.
+    private val REJECT = Regex(
+        "\\b(?:ye|yeh|yah|wo|woh|vo|voh) (?:(?:wala|vala) )?(?:(?:gana|gaana|song) )?(?:nahi|nahin)(?=\\s*(?:$|[,.!?]|(?:hai|h|tha|chahiye|yaar|bro|dusra|doosra)\\b))" +
+            "|\\b(?:wrong|galat) (?:gana|gaana|song)\\b" +
+            "|\\bnot (?:this|that) (?:song|one)\\b|\\b(?:this|that)(?: is|'s) (?:not (?:the|that) (?:song|one)|(?:the )?wrong (?:song|one))\\b" +
+            "|\\b(?:nahi|nahin) (?:play|chala|baja) (?:hua|hui)\\b|\\bplay (?:nahi|nahin) (?:hua|hui)\\b",
+    )
+    fun rejects(said: String) = REJECT.containsMatchIn(Roman.of(said).lowercase())
+
+    /** Videos the user turned down, left out of every search for half an hour. */
+    private val turnedDown = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private fun refused(id: String) = turnedDown[id]?.let { System.currentTimeMillis() - it < 1_800_000L } == true
+    private val titles = java.util.concurrent.ConcurrentHashMap<String, String>()
+    @Volatile private var lastQuery = ""
+    @Volatile private var lastId: String? = null
+    @Volatile private var lastNamed: String? = null
+    @Volatile private var lastAt = 0L
+    @Volatile private var skippedFor = ""
+
+    /** The title of the video picked last, when the search gave one. */
+    fun title(): String? = lastId?.let { titles[it] }
+
+    /** Turns down the song played last: its video is forgotten and never picked for it again. */
+    @Synchronized
+    fun reject(ctx: Context): String? {
+        val q = lastQuery.takeIf { it.isNotEmpty() && System.currentTimeMillis() - lastAt < 600_000L } ?: return null
+        lastId?.let { turnedDown[it] = System.currentTimeMillis() }
+        skippedFor = songKey(q)
+        prefs(ctx).edit().remove(q).remove(songKey(q)).apply()
+        pending = null; pendingKey = ""
+        return q
+    }
+
+    /** Plays the next best match for the last song. Null when there is no recent song to replace. */
+    suspend fun another(ctx: Context): Boolean? {
+        val q = reject(ctx) ?: return null
+        return play(ctx, q, lastNamed)
+    }
+
     /** "play X", "X play", "play X in brave", "X bajao": returns X, in whatever order it was said. */
     fun query(said: String): String? {
         if (com.tarx.app.executor.ScreenItems.parse(Roman.of(said)) != null) return null   // "play the 2nd video" is on screen, not a search
-        val t = Roman.of(said).lowercase().trim().trimEnd('.', '!', '?', ',', '\u0964')
+        val t = Roman.of(said).lowercase().replace(REJECT, " ").trim().trimEnd('.', '!', '?', ',', '\u0964')
         if (DefaultsTalk.newDefault(t) != null) return null   // choosing the player, not naming a song
         if (!(PLAY.containsMatchIn(t) || DefaultsTalk.wantsSong(t)) || NOT_COMMAND.containsMatchIn(t) || DefaultsTalk.aboutPlay(t) || DefaultsTalk.halts(t)) return null
         // Only words that ask for an app or another browser leave Tarx; "on youtube" and "in browser" stay inside.
@@ -105,7 +144,7 @@ object SongPlay {
         if (q.length < 3) return
         latest = q
         keepWarm()
-        if (outside(ctx, askedPlayer) == null && com.tarx.app.browser.TarxPlayer.saavn(ctx)) { com.tarx.app.browser.TarxPlayer.prepare(ctx, com.tarx.app.browser.FastPlayer.saavnId(q)); return }
+        if (outside(ctx, askedPlayer) == null && com.tarx.app.browser.TarxPlayer.saavn(ctx) && !refused(com.tarx.app.browser.FastPlayer.saavnId(q))) { com.tarx.app.browser.TarxPlayer.prepare(ctx, com.tarx.app.browser.FastPlayer.saavnId(q)); return }
         val hit = cached(ctx, q)
         if (hit != null) { com.tarx.app.browser.TarxPlayer.prepare(ctx, hit); return }
         val search = lookup(ctx, q)
@@ -144,11 +183,14 @@ object SongPlay {
         var hit: String? = null
         val other = outside(ctx, named)
         val id = try {
-            val saavn = if (other == null && com.tarx.app.browser.TarxPlayer.saavn(ctx)) com.tarx.app.browser.FastPlayer.findSaavn(ctx, q) else null
+            val saavn = if (other == null && com.tarx.app.browser.TarxPlayer.saavn(ctx)) com.tarx.app.browser.FastPlayer.findSaavn(ctx, q)?.takeUnless { refused(it) } else null
             hit = saavn ?: cached(ctx, q)
             hit ?: lookup(ctx, q).await()
         } finally { loading-- }
         if (stopped != stops) return true   // "stop" was said while searching
+        lastQuery = q; lastId = id; lastNamed = named; lastAt = System.currentTimeMillis()
+        // Nothing else was found: a bare search page would only start the refused video again.
+        if (id == null && skippedFor == songKey(q)) return false
         Perf.log("song.id", android.os.SystemClock.elapsedRealtime() - t0, if (hit != null) "cached" else "searched")
         val ok = if (other == null) com.tarx.app.browser.TarxPlayer.play(ctx, id, q) || com.tarx.app.browser.TarxPlayer.startedLate(ctx, id, q)
         else withContext(Dispatchers.Main) { com.tarx.app.browser.TarxPlayer.stop(); openOutside(ctx, other, q, id) }
@@ -160,7 +202,7 @@ object SongPlay {
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("song_ids_v5", Context.MODE_PRIVATE)
     /** One entry however the name was spaced, punctuated or scripted: "Tum Hi Ho" and "tumhiho" are the same song. */
     private fun songKey(q: String) = NameKey.squash(NameKey.of(Roman.of(q))).ifEmpty { q }
-    private fun cached(ctx: Context, q: String): String? = prefs(ctx).let { it.getString(songKey(q), null) ?: it.getString(q, null) }
+    private fun cached(ctx: Context, q: String): String? = prefs(ctx).let { it.getString(songKey(q), null) ?: it.getString(q, null) }?.takeUnless { refused(it) }
     /** This song has been looked up before. */
     fun known(ctx: Context, q: String): Boolean = cached(ctx, q) != null
 
@@ -183,9 +225,12 @@ object SongPlay {
             }
             if (left.decrementAndGet() == 0) out.complete(null)
         }
-        source(0L) { search(q, slow) }
-        // both sources are asked at once
-        source(0L) { searchHtml(q) }
+        // The API reads several results and picks; the bare results page only steps in if that is slow or finds nothing.
+        val api = source(0L) { search(q, slow) }
+        scope.launch {
+            withTimeoutOrNull(2_500L) { api.join() }
+            source(0L) { searchHtml(q) }
+        }
         return out
     }
 
@@ -210,7 +255,7 @@ object SongPlay {
             .header("Cookie", "SOCS=CAI")
             .header("Accept-Language", "en-IN,en;q=0.8").build()
         val html = slow.newCall(req).execute().use { if (it.isSuccessful) it.body?.string() else null } ?: return null
-        return Regex("\"videoRenderer\":\\{\"videoId\":\"([\\w-]{11})\"").find(html)?.groupValues?.get(1)
+        return Regex("\"videoRenderer\":\\{\"videoId\":\"([\\w-]{11})\"").findAll(html).map { it.groupValues[1] }.firstOrNull { !refused(it) }
     }
 
     /** Reads the first 12 videos; [SongPick] chooses among them. */
@@ -229,7 +274,8 @@ object SongPlay {
         fun plain(v: JSONObject, k: String) = v.optJSONObject(k)?.optString("simpleText").orEmpty()
         return SongPick.best(q, found.mapNotNull { v ->
             val id = v.optString("videoId")
-            if (id.isBlank()) return@mapNotNull null
+            if (id.isBlank() || refused(id)) return@mapNotNull null
+            titles[id] = text(v, "title")
             SongPick.Video(
                 id, text(v, "title"), text(v, "ownerText"),
                 plain(v, "viewCountText").filter { it.isDigit() }.toLongOrNull() ?: 0L,

@@ -103,7 +103,6 @@ internal object LyricsPanel {
         val head = k.row().apply {
             addView(cover, LinearLayout.LayoutParams(dp(52), dp(52)))
             addView(k.column().apply { k.put(this, name); k.put(this, by, 5) }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(12) })
-            addView(toggle, LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.TOP })
         }
 
         if (full) head.addView(k.button(Icons.CLOSE, "Exit full screen", white, 15) { hide() },
@@ -206,7 +205,7 @@ internal object LyricsPanel {
 
         // ---------- play bar and buttons ----------
         var share = 0f
-        val fill = ColorUtils.blendARGB(k.accent, white, 0.25f)
+        val fill = white
         val bar = object : View(c) {
             private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = k.dp(3).toFloat(); strokeCap = Paint.Cap.ROUND }
             private val knob = dp(7).toFloat()      // thumb radius; the line stops this far from each end

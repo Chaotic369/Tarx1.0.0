@@ -118,7 +118,6 @@ internal object MusicCard {
         // language and full screen, on their own line so the song name keeps its room
         val tools = k.row().apply {
             visibility = View.GONE
-            addView(toggle, LinearLayout.LayoutParams(-2, -2))
             addView(View(c), LinearLayout.LayoutParams(0, 1, 1f))
             addView(expand, LinearLayout.LayoutParams(k.dp(24), k.dp(22)))
         }

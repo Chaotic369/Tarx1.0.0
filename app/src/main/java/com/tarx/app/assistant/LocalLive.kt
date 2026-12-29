@@ -793,7 +793,6 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
             if (rest == null) {
                 if (!live.windowOpen()) {
                     Log.i(TAG, "tarxFirst gate ignored (say 'Tarx ...'): '$text'")
-                    app.overlay.updateLive("Say \"Tarx\" first…")
                     scheduleListen(30L)
                     return
                 }
@@ -921,6 +920,16 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
             return
         }
 
+        // "ye wala gaana nahi": drop that video and play the next match
+        if (SongPlay.rejects(text) && SongPlay.query(norm) == null) {
+            val ok = SongPlay.another(app)
+            if (ok != null) {
+                logBrain("rules", "other song", text)
+                if (ok) confirmQuietly("Playing another one.") else say("I could not find another match.", false)
+                return
+            }
+        }
+
         // "play X": open the song directly
         SongPlay.query(norm)?.let { q ->
             logBrain("rules", "play song", text)
@@ -1028,7 +1037,6 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
     private suspend fun runLocalLlmTurn(userText: String, mySeq: Int) {
         if (!active || mySeq != turnSeq) return
         app.overlay.setLiveMode(OverlayManager.ORB_WORKING)
-        app.overlay.updateLive("Thinking...")
         ReplyGuard.reset()   // a new request starts with no evidence
         live.heard(userText)
         localHistory.addLast("User: $userText")
@@ -1072,7 +1080,6 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
             if (toolObj != null && rawTool.isNotBlank()) {
                 val (toolName, argsKtx) = normalizeLocalTool(rawTool, toolObj.optJSONObject("args") ?: JSONObject())
                 (turn.onToolRequest("$toolName:$argsKtx") as? LocalBrain.Next.Stop)?.let { say(it.say, turn.lastState?.let { s -> !LocalBrain.isBad(s) } == true); return }
-                app.overlay.updateLive("> $toolName")
                 val (ok, note) = live.runLocalTool(toolName, argsKtx)
                 if (toolName == "end_session") return; if (toolName == "window_manage" && ok) { say(spoken(note, 140)); return }
                 val verdict = turn.onToolResult(ok, note)
@@ -1156,7 +1163,6 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
     private suspend fun runGeminiTurn(userText: String, intent: LocalIntent, mySeq: Int) {
         if (!active || mySeq != turnSeq) return
         app.overlay.setLiveMode(OverlayManager.ORB_WORKING)
-        app.overlay.updateLive("Thinking...")
         var skillFailed = false
         var failedSkillName = ""
         if (intent is LocalIntent.RunAction && !intent.action.risky && !SkillStore.isDisabled(app, intent.action.id)) {
@@ -1345,7 +1351,6 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
         val r = runCatching { com.tarx.app.executor.SystemControl.call(app, a.number) }
         val note = r.getOrNull() ?: (r.exceptionOrNull()?.message ?: "The call did not start.")
         live.addEntry("action", "Call ${a.contactName} - $note", r.isSuccess)
-        app.overlay.updateLive((if (r.isSuccess) "OK: " else "ERR: ") + "Call ${a.contactName}")
         live.scope.launch(Dispatchers.IO) { runCatching { app.repo.log("Call ${a.contactName}", r.isSuccess, note) } }
         if (r.isSuccess) { live.addEntry("tarx", "Calling ${a.contactName}.", true); Beep.ack(live.scope) } else say(note.take(120), false)
     }
