@@ -368,6 +368,29 @@ class OverlayManager(internal val ctx: Context) {
             return -(free / 2)..(free / 2)
         }
 
+        /** Width already placed by [toggleOrbOnly], so the layout listener must not move the window again. */
+        private var placedWidth = -1
+
+        /** Swaps pill and orb-only with the left edge (where the icon is) pinned, moving and resizing in the same frame. */
+        private fun toggleOrbOnly() {
+            val before = width
+            val screen = ctx.resources.displayMetrics.widthPixels
+            val left = (screen - before) / 2 + params.x
+            orbOnly = !orbOnly; tray.animate().cancel(); tray.visibility = GONE; relayout()
+            val icon: View = if (thumb.visibility == VISIBLE) thumb else orb
+            val full = icon.alpha
+            icon.alpha = 0f; icon.animate().alpha(full).setDuration(dur(180L)).start()
+            if (before <= 0 || !isAttachedToWindow) return
+            val free = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+            measure(free, free)
+            val after = measuredWidth
+            if (after == before) return
+            val room = (screen - after).coerceAtLeast(0) / 2
+            params.x = (left - (screen - after) / 2).coerceIn(-room, room)
+            placedWidth = after
+            runCatching { wm()?.updateViewLayout(this, params) }
+        }
+
         private fun relayout() {
             val free = !talking && extra == null && tray.visibility != VISIBLE
             val timer = mini && free   // the timer wins the slot over the song name
@@ -376,10 +399,15 @@ class OverlayManager(internal val ctx: Context) {
             val open = mini || !orbOnly || extra != null || tray.visibility == VISIBLE
             val changed = expanded != null && expanded != open
             expanded = open
-            val size = if (open) smallOrbPx else smallOrbPx * 3 / 2
+            // In the pill the orb sits a little small inside its slot, which keeps the pill's own size. Orb-only grows it
+            // about that same spot, so it does not jump.
+            val inset = if (open) smallOrbPx / 10 else 0
+            val grow = smallOrbPx / 4
+            val size = if (open) smallOrbPx - inset * 2 else smallOrbPx + grow * 2
             (orb.layoutParams as? LinearLayout.LayoutParams)?.let {
-                if (it.width != size || it.height != size) {
+                if (it.width != size || it.height != size || it.leftMargin != inset) {
                     val from = it.width
+                    it.setMargins(inset, inset, inset, inset)
                     it.width = size; it.height = size; orb.layoutParams = it
                     if (changed && from > 0) {
                         orb.scaleX = from.toFloat() / size; orb.scaleY = orb.scaleX
@@ -389,7 +417,8 @@ class OverlayManager(internal val ctx: Context) {
             }
             // A song is playing and nobody is talking: its cover stands in for the orb, as a still circle of the same size.
             val showArt = song != null && songArt != null
-            (thumb.layoutParams as? LinearLayout.LayoutParams)?.let { if (it.width != size || it.height != size) { it.width = size; it.height = size; thumb.layoutParams = it } }
+            val art = if (open) smallOrbPx else size
+            (thumb.layoutParams as? LinearLayout.LayoutParams)?.let { if (it.width != art || it.height != art) { it.width = art; it.height = art; thumb.layoutParams = it } }
             if (showArt) { if (thumb.tag !== songArt) { thumb.setImageBitmap(songArt); thumb.tag = songArt } }
             thumb.visibility = if (showArt) VISIBLE else GONE
             orb.visibility = if (showArt) GONE else VISIBLE
@@ -398,7 +427,10 @@ class OverlayManager(internal val ctx: Context) {
             if (cover != null && (blurred?.art !== cover)) blurred = com.tarx.app.browser.BlurArt(cover, surfRadius.toFloat(), (lastStyle?.opacity ?: 100).coerceIn(0, 100) * 255 / 100)
             surface.background = if (!open) null else if (cover != null) blurred else bg
             surface.elevation = if (open) lift else 0f
-            if (open) surface.setPadding(pad, pad, pad, pad) else surface.setPadding(0, 0, 0, 0)
+            val side = if (open) pad else pad - grow
+            val edge = if (open) pad else pad + (maxOf(smallOrbPx, dp(28)) - smallOrbPx) / 2 - grow
+            surface.setPadding(maxOf(side, 0), maxOf(edge, 0), maxOf(side, 0), maxOf(edge, 0))
+            setPadding(shH + minOf(side, 0), shTop + minOf(edge, 0), shH, shBot)   // a large orb borrows from the outer margin
             cap.animate().cancel()
             want[cap] = open && (captionsOn || slotted)
             paintSlot()
@@ -407,7 +439,7 @@ class OverlayManager(internal val ctx: Context) {
             // squeezed down to a letter by a weighted zero-width text.
             val wrap = LinearLayout.LayoutParams.WRAP_CONTENT
             val boxW = if (timer) wideW else wrap
-            val boxH = if (timer) wideH else maxOf(size, dp(28))
+            val boxH = if (timer) wideH else maxOf(smallOrbPx, dp(28))
             songRow.layoutParams = songRow.layoutParams.apply { width = boxW; height = boxH }
             songName.layoutParams = (songName.layoutParams as LinearLayout.LayoutParams).also {
                 it.width = if (timer) 0 else wrap
@@ -415,7 +447,7 @@ class OverlayManager(internal val ctx: Context) {
             }
             songName.minWidth = if (timer) 0 else dp(64)
             songName.maxWidth = if (timer) Int.MAX_VALUE else (wideW - dp(30)).coerceAtLeast(dp(96))
-            tv.layoutParams = tv.layoutParams.apply { width = capW; height = maxOf(size, dp(28)) }
+            tv.layoutParams = tv.layoutParams.apply { width = capW; height = maxOf(smallOrbPx, dp(28)) }
             tv.visibility = if (slotted) GONE else VISIBLE
             cap.visibility = if (want[cap] == true) VISIBLE else GONE
             if (!mini) tBtns.visibility = GONE
@@ -426,6 +458,11 @@ class OverlayManager(internal val ctx: Context) {
             val at = c.getSharedPreferences("pill_pos", Context.MODE_PRIVATE)
             x = at.getInt("x", 0)
             y = at.getInt("y", dp(44) - shTop)
+        }.also { p ->
+            // Android 14+ slides a window that moves, which shows as a wobble here.
+            if (android.os.Build.VERSION.SDK_INT >= 34) runCatching {
+                WindowManager.LayoutParams::class.java.getMethod("setCanPlayMoveAnimation", Boolean::class.javaPrimitiveType).invoke(p, false)
+            }
         }
 
         private var homeX = params.x   // where the person left it
@@ -534,7 +571,8 @@ class OverlayManager(internal val ctx: Context) {
             setPadding(shH, shTop, shH, shBot)
 
             addOnLayoutChangeListener { _, l, _, r, _, ol, _, or, _ ->
-                if (r - l != or - ol && !dragging) post {
+                if (r - l == placedWidth) placedWidth = -1
+                else if (r - l != or - ol && !dragging) post {
                     // One edge stays where it is and the card grows or shrinks on the other side only, so the words never make it jump about.
                     // Parked at the right edge: the right side stays put. Anywhere else: the left side stays put.
                     val dw = (r - l) - (or - ol)
@@ -817,7 +855,8 @@ class OverlayManager(internal val ctx: Context) {
         private fun onOrb(): Boolean {
             val v: View = if (thumb.visibility == VISIBLE) thumb else orb   // a playing song's cover stands in for the orb
             val l = IntArray(2); v.getLocationOnScreen(l)   // same coordinates as the raw touch
-            return downX >= l[0] && downX <= l[0] + v.width && downY >= l[1] && downY <= l[1] + v.height
+            val slack = (v.layoutParams as? android.view.ViewGroup.MarginLayoutParams)?.leftMargin ?: 0   // the whole slot counts, not just the smaller orb
+            return downX >= l[0] - slack && downX <= l[0] + v.width + slack && downY >= l[1] - slack && downY <= l[1] + v.height + slack
         }
 
         private fun singleTap(onOrb: Boolean) {
@@ -829,7 +868,7 @@ class OverlayManager(internal val ctx: Context) {
             if (timerFaceShowing() && !onOrb) {
                 tBtns.visibility = if (tBtns.visibility == VISIBLE) GONE else VISIBLE
             } else if (onOrb) {
-                orbOnly = !orbOnly; tray.animate().cancel(); tray.visibility = GONE; relayout()
+                toggleOrbOnly()
             }
         }
     }
