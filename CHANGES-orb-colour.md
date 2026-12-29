@@ -3,3 +3,5 @@
 - Tapping the song cover switches to orb-only; tapping the orb brings the pill back.
 - The orb reacts more strongly to music.
 - Small music card: words show inside it, in bold, with a हिं | EN button. Long press on the words opens the big panel.
+- Music card and pill: blurred cover background; card buttons take the cover colour; smaller lyrics text.
+- The overlay orb slowly changes colour while music plays, then returns to its own colour.

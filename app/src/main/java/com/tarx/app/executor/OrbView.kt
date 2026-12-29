@@ -69,8 +69,22 @@ class OrbView(ctx: Context) : View(ctx) {
             music = if (mode <= 1 && com.tarx.app.assistant.OrbAudio.audible()) (maxOf(boost(l), com.tarx.app.assistant.OrbAudio.kick) * MUSIC_GAIN).coerceAtMost(1f) else 0f
         }
         if (music > level) level = music
+        drift(dt)
         val fine = if (music > 0f) (com.tarx.app.assistant.OrbAudio.detail * MUSIC_GAIN).coerceAtMost(1f) else 0f
         wave += (fine - wave) * min(1f, dt * if (fine > wave) 30f else 12f)
+    }
+
+    // While music plays the colour drifts slowly, as on the home screen (one turn in about 45 s, a little faster on beats).
+    private var hue = 0f
+    private var shownHue = 0
+    private var quiet = 9f
+
+    private fun drift(dt: Float) {
+        quiet = if (music > 0f) 0f else quiet + dt
+        if (quiet < 0.3f) hue = (hue + dt * (8f + com.tarx.app.assistant.OrbAudio.kick * 120f)) % 360f
+        else hue += ((if (hue > 180f) 360f else 0f) - hue) * min(1f, dt * 0.6f)   // then eases back to its own colour
+        val now = Math.round(hue) % 360
+        if (now != shownHue) { shownHue = now; recolor() }
     }
 
     private fun boost(l: Float) = (kotlin.math.sqrt(l.coerceIn(0f, 1f)) * 1.35f).coerceAtMost(1f)
@@ -103,7 +117,7 @@ class OrbView(ctx: Context) : View(ctx) {
      * so the matrix builds the exact colour (white, black, brown, dark or bright). The built-in default stays blue.
      */
     private fun recolor() {
-        val filter = if (accent == 0xFF18181B.toInt()) null else {
+        val tint = if (accent == 0xFF18181B.toInt()) null else {
             val c = floatArrayOf(Color.red(accent) / 255f, Color.green(accent) / 255f, Color.blue(accent) / 255f)
             val white = c.all { it > 0.92f }
             val lift = if (white) 0.55f else 0f   // a white orb needs a pale body, not white lines on a dark one
@@ -114,9 +128,23 @@ class OrbView(ctx: Context) : View(ctx) {
                 m[row * 5 + 4] = c[row] * lift * 255f
             }
             m[18] = 1f
-            ColorMatrixColorFilter(ColorMatrix(m))
+            ColorMatrix(m)
         }
+        val turned = if (shownHue == 0) tint else (tint ?: ColorMatrix()).apply { postConcat(hueTurn(shownHue.toFloat())) }
+        val filter = turned?.let { ColorMatrixColorFilter(it) }
         base.colorFilter = filter; next.colorFilter = filter; echo.colorFilter = filter; live.colorFilter = filter
+    }
+
+    private fun hueTurn(deg: Float): ColorMatrix {
+        val a = Math.toRadians(deg.toDouble())
+        val c = kotlin.math.cos(a).toFloat(); val s = kotlin.math.sin(a).toFloat()
+        val r = 0.213f; val g = 0.715f; val b = 0.072f
+        return ColorMatrix(floatArrayOf(
+            r + c * (1 - r) - s * r, g - c * g - s * g, b - c * b + s * (1 - b), 0f, 0f,
+            r - c * r + s * 0.143f, g + c * (1 - g) + s * 0.140f, b - c * b - s * 0.283f, 0f, 0f,
+            r - c * r - s * (1 - r), g - c * g + s * g, b + c * (1 - b) + s * b, 0f, 0f,
+            0f, 0f, 0f, 1f, 0f,
+        ))
     }
 
     /** Only the foreground picture is shown: no orb, glow or ring around it. */

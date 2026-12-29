@@ -12,6 +12,8 @@ import android.widget.LinearLayout
 
 /** The small music card. The lyrics button shows the words inside it; a long press on them opens [LyricsPanel]. */
 internal object MusicCard {
+    private const val EXPAND = "M4 9V4H9 M15 4H20V9 M20 15V20H15 M9 20H4V15"
+
     fun view(k: Kit, close: () -> Unit): View {
         val c = k.c
         val main = Handler(Looper.getMainLooper())
@@ -38,19 +40,20 @@ internal object MusicCard {
         val latinFace = com.tarx.app.executor.captionBold(c)
         val devaFace = if (android.os.Build.VERSION.SDK_INT >= 28) android.graphics.Typeface.create(android.graphics.Typeface.SANS_SERIF, 700, false)
             else android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
-        val words = k.text("", 15f, k.ink).apply { typeface = latinFace; setLineSpacing(0f, 1.3f); setPadding(0, k.dp(2), 0, k.dp(10)) }
+        val words = k.text("", 12.5f, k.ink).apply { typeface = latinFace; setLineSpacing(0f, 1.3f); setPadding(0, k.dp(2), 0, k.dp(10)) }
         val scroll = android.widget.ScrollView(c).apply {
             isVerticalScrollBarEnabled = false; isVerticalFadingEdgeEnabled = true; setFadingEdgeLength(k.dp(20))
             visibility = View.GONE
             addView(words)
         }
-        val pill = k.text("", 10.5f, k.ink, true).apply {
-            setPadding(k.dp(8), k.dp(4), k.dp(8), k.dp(4))
+        var faint = k.mute
+        val pill = k.text("", 8f, k.ink, true).apply {
+            setPadding(k.dp(5), k.dp(2), k.dp(5), k.dp(2))
             background = k.round(android.graphics.Color.TRANSPARENT, 20).apply { cornerRadius = k.dp(20).toFloat(); setStroke(maxOf(1, k.dp(1)), k.mute) }
         }
         val toggle = FrameLayout(c).apply {
             contentDescription = "Change lyrics language"; visibility = View.GONE
-            setPadding(k.dp(4), k.dp(6), k.dp(4), k.dp(6))
+            setPadding(0, k.dp(4), k.dp(8), k.dp(4))
             addView(pill)
         }
         fun paintPill() {
@@ -58,7 +61,7 @@ internal object MusicCard {
             val label = android.text.SpannableString(if (converting) "\u2026 | EN" else "\u0939\u093F\u0902 | EN")
             val cut = label.indexOf('|')
             val off = if (showHindi) cut to label.length else 0 to cut
-            label.setSpan(android.text.style.ForegroundColorSpan(k.mute), off.first, off.second, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            label.setSpan(android.text.style.ForegroundColorSpan(faint), off.first, off.second, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             pill.text = label
         }
         fun write(toHindi: Boolean) {
@@ -110,25 +113,36 @@ internal object MusicCard {
         var flip: () -> Unit = {}
         val mode = k.button(Icons.LYRICS, "Lyrics", k.ink, 17) { flip() }
         words.setOnLongClickListener { if (LyricsPanel.show(c)) close(); true }
+        val shut = k.button(Icons.CLOSE, "Close", size = 13) { close() }
+        val expand = k.button(EXPAND, "Full screen lyrics", k.ink, 10) { LyricsPanel.show(c, true, showHindi) }   // the card stays underneath
+        // language and full screen, on their own line so the song name keeps its room
+        val tools = k.row().apply {
+            visibility = View.GONE
+            addView(toggle, LinearLayout.LayoutParams(-2, -2))
+            addView(View(c), LinearLayout.LayoutParams(0, 1, 1f))
+            addView(expand, LinearLayout.LayoutParams(k.dp(24), k.dp(22)))
+        }
         val head = k.row().apply {
             addView(cover, LinearLayout.LayoutParams(k.dp(40), k.dp(40)))
             addView(k.column().apply { k.put(this, name); k.put(this, by, 4) }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = k.dp(10) })
-            addView(toggle, LinearLayout.LayoutParams(-2, k.dp(32)))
             addView(mode, LinearLayout.LayoutParams(k.dp(32), k.dp(32)))
-            addView(k.button(Icons.CLOSE, "Close", size = 13) { close() }, LinearLayout.LayoutParams(k.dp(26), k.dp(32)))
+            addView(shut, LinearLayout.LayoutParams(k.dp(26), k.dp(32)))
         }
         root.addView(head, -1, -2)
+        root.addView(tools, LinearLayout.LayoutParams(-1, -2).apply { topMargin = k.dp(2) })
         root.addView(scroll, LinearLayout.LayoutParams(-1, k.dp(260)).apply { topMargin = k.dp(8) })
 
         var share = 0f
+        var track1 = k.soft
+        var track2 = k.accent
         val bar = object : View(c) {
             private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = k.dp(3).toFloat(); strokeCap = Paint.Cap.ROUND }
             override fun onDraw(g: Canvas) {
                 val y = height / 2f
                 val from = paint.strokeWidth / 2
                 val to = width - from
-                paint.color = k.soft; g.drawLine(from, y, to, y, paint)
-                paint.color = k.accent; if (share > 0f) g.drawLine(from, y, from + (to - from) * share, y, paint)
+                paint.color = track1; g.drawLine(from, y, to, y, paint)
+                paint.color = track2; if (share > 0f) g.drawLine(from, y, from + (to - from) * share, y, paint)
             }
         }
         var play: com.tarx.app.executor.SvgIconView? = null
@@ -143,9 +157,33 @@ internal object MusicCard {
         val player = k.column().apply { k.put(this, bar, 0, k.dp(10)); k.put(this, controls, 4) }
         root.addView(player, LinearLayout.LayoutParams(-1, -2).apply { topMargin = k.dp(8) })
 
+        // ---- the blurred cover behind the card, with buttons in its colour ----
+        var worn: android.graphics.Bitmap? = null
+        fun icons(v: View, color: Int) {
+            if (v is com.tarx.app.executor.SvgIconView) v.setColor(color)
+            else if (v is android.view.ViewGroup) for (i in 0 until v.childCount) icons(v.getChildAt(i), color)
+        }
+        fun dress(art: android.graphics.Bitmap?) {
+            if (art === worn) return
+            worn = art
+            val back = art?.let { BlurArt(it, k.dp(com.tarx.app.executor.cornerFor(c, 20)).toFloat()) }
+            root.background = back ?: k.panel()
+            root.clipToOutline = back != null
+            val ink = if (back != null) android.graphics.Color.WHITE else k.ink
+            faint = if (back != null) android.graphics.Color.parseColor("#B3FFFFFF") else k.mute
+            val button = back?.accent ?: k.ink
+            name.setTextColor(ink); by.setTextColor(faint); words.setTextColor(ink); pill.setTextColor(button)
+            (pill.background as? android.graphics.drawable.GradientDrawable)?.setStroke(maxOf(1, k.dp(1)), back?.accent ?: k.mute)
+            icons(controls, button); icons(mode, button); icons(expand, button); icons(shut, back?.accent ?: k.mute)
+            track1 = if (back != null) android.graphics.Color.parseColor("#40FFFFFF") else k.soft
+            track2 = back?.accent ?: k.accent
+            paintPill()
+        }
+
         flip = {
             showing = !showing
             scroll.visibility = if (showing) View.VISIBLE else View.GONE
+            tools.visibility = scroll.visibility
             player.visibility = if (showing) View.GONE else View.VISIBLE
             (mode.getChildAt(0) as com.tarx.app.executor.SvgIconView).setPath(if (showing) Icons.NOTE else Icons.LYRICS)
             if (showing) FloatingBrowser.hold(300)   // stays while being read
@@ -158,6 +196,7 @@ internal object MusicCard {
             name.text = LyricsMatch.display(t.title)
             by.text = t.artist.removeSuffix(" - Topic")
             art.setImageBitmap(t.art)
+            dress(t.art)
             share = if (t.length > 0L) (t.position.toFloat() / t.length).coerceIn(0f, 1f) else 0f
             bar.invalidate()
             play?.setPath(if (t.playing) Icons.PAUSE else Icons.PLAY)

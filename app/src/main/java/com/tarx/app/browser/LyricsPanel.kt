@@ -39,13 +39,14 @@ import com.tarx.app.executor.uiFont
 /**
  * The half-screen lyrics card: cover, title and artist, scrolling words, play bar and buttons.
  * Closes on a tap outside it (not while the keyboard is open), or when nothing has been playing for a while.
+ * With [show]'s full flag it covers the whole screen and has its own close button.
  */
 internal object LyricsPanel {
     private var view: View? = null
     private var wm: WindowManager? = null
     private val PLAIN = Color.parseColor("#2B2F3A")
 
-    fun show(context: Context): Boolean {
+    fun show(context: Context, full: Boolean = false, startHindi: Boolean = false): Boolean {
         val (c, type) = TarxApp.get(context).overlay.floatingHost() ?: return false
         var track = NowPlaying.read(c) ?: return false
         hide()
@@ -63,6 +64,7 @@ internal object LyricsPanel {
         var canHindi = false
         var showHindi = false
         var converting = false
+        var wantHindi = startHindi          // the language picked on the small card
         var lastArt: Bitmap? = null
 
         // ---------- background ----------
@@ -104,12 +106,15 @@ internal object LyricsPanel {
             addView(toggle, LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.TOP })
         }
 
+        if (full) head.addView(k.button(Icons.CLOSE, "Exit full screen", white, 15) { hide() },
+            LinearLayout.LayoutParams(dp(36), dp(36)).apply { gravity = Gravity.TOP; marginStart = dp(6) })
+
         // ---------- words ----------
         val latinFace = captionBold(c)
         val devaFace = if (Build.VERSION.SDK_INT >= 28) Typeface.create(Typeface.SANS_SERIF, 700, false) else Typeface.create("sans-serif", Typeface.BOLD)
         val words = TextView(c).apply {
-            textSize = 21f; setTextColor(white); typeface = latinFace; includeFontPadding = false
-            val size = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 21f, c.resources.displayMetrics)
+            textSize = if (full) 26f else 21f; setTextColor(white); typeface = latinFace; includeFontPadding = false
+            val size = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, if (full) 26f else 21f, c.resources.displayMetrics)
             androidx.core.widget.TextViewCompat.setLineHeight(this, (size * 1.25f).toInt())
             setPadding(0, dp(4), 0, dp(12))
         }
@@ -194,6 +199,7 @@ internal object LyricsPanel {
                         }
                     }
                     paintPill()
+                    if (wantHindi && canHindi) { wantHindi = false; toggle.performClick() }
                 }
             }.start()
         }
@@ -257,7 +263,7 @@ internal object LyricsPanel {
         val box = object : FrameLayout(c) {
             override fun dispatchTouchEvent(e: MotionEvent): Boolean {
                 if (e.actionMasked == MotionEvent.ACTION_OUTSIDE) {
-                    if (keyboardTop() == Int.MAX_VALUE) LyricsPanel.hide()
+                    if (!full && keyboardTop() == Int.MAX_VALUE) LyricsPanel.hide()
                     return true
                 }
                 return super.dispatchTouchEvent(e)
@@ -267,7 +273,18 @@ internal object LyricsPanel {
         box.addView(scrim, -1, -1)
         box.addView(content, -1, -1)
         box.isClickable = true
-        rounded(box, 28)
+        if (!full) rounded(box, 28)
+        else {
+            // keep the header and buttons clear of the status and navigation bars
+            var above = dp(36)
+            var below = dp(28)
+            if (Build.VERSION.SDK_INT >= 30) {
+                val bars = manager.currentWindowMetrics.windowInsets.getInsetsIgnoringVisibility(
+                    android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.displayCutout())
+                above = bars.top; below = bars.bottom
+            }
+            content.setPadding(dp(20), above + dp(14), dp(20), below + dp(10))
+        }
 
         fun dress(cover: Bitmap?) {
             lastArt = cover
@@ -285,15 +302,19 @@ internal object LyricsPanel {
         val p = WindowManager.LayoutParams(c.resources.displayMetrics.widthPixels - dp(24), 0, type,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                 WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-            PixelFormat.TRANSLUCENT).apply { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL }
+            PixelFormat.TRANSLUCENT).apply {
+                gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+                if (full && Build.VERSION.SDK_INT >= 28) layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                if (full && Build.VERSION.SDK_INT >= 30) fitInsetsTypes = 0
+            }
 
-        /** Half the screen, ending a little above the bottom; moves up when the keyboard opens. True if it changed. */
+        /** Half the screen (or all of it), moving up when the keyboard opens. True if it changed. */
         fun place(): Boolean {
             val screen = screenHeight()
-            val top = dp(36)
-            val bottom = minOf((screen * 0.88f).toInt(), keyboardTop().let { if (it == Int.MAX_VALUE) it else it - dp(8) })
-            val height = minOf(screen / 2, bottom - top)
-            val width = c.resources.displayMetrics.widthPixels - dp(24)
+            val top = if (full) 0 else dp(36)
+            val bottom = minOf(if (full) screen else (screen * 0.88f).toInt(), keyboardTop().let { if (it == Int.MAX_VALUE) it else it - dp(8) })
+            val height = if (full) bottom else minOf(screen / 2, bottom - top)
+            val width = if (full) WindowManager.LayoutParams.MATCH_PARENT else c.resources.displayMetrics.widthPixels - dp(24)
             if (p.height == height && p.y == bottom - height && p.width == width) return false
             p.width = width; p.height = height; p.y = bottom - height
             return true
@@ -346,7 +367,7 @@ internal object LyricsPanel {
     }
 
     /** A heavy blur that works on every Android version: shrink to a few pixels, average, and let the view stretch it. */
-    private fun blur(src: Bitmap): Bitmap {
+    internal fun blur(src: Bitmap): Bitmap {
         val flat = if (Build.VERSION.SDK_INT >= 26 && src.config == Bitmap.Config.HARDWARE) src.copy(Bitmap.Config.ARGB_8888, false) else src
         val n = 40
         val small = Bitmap.createScaledBitmap(flat, n, n, true)

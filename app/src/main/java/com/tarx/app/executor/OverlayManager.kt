@@ -313,7 +313,8 @@ class OverlayManager(internal val ctx: Context) {
 
     /**
      * One window, one touch handler, two faces. Dragging works from anywhere on the card (orb, caption, timer).
-     * A single tap toggles the timer controls (timer face) or the action tray (talk face); four quick taps open blackout.
+     * A single tap opens the music card when there is a song (otherwise timer controls or pill/orb); a long press holds Tarx;
+     * four quick taps open blackout.
      * FLAG_NOT_TOUCHABLE is never set at creation; it is only added temporarily by [setGesturePassThrough].
      */
     internal inner class LiveCard(
@@ -392,7 +393,10 @@ class OverlayManager(internal val ctx: Context) {
             if (showArt) { if (thumb.tag !== songArt) { thumb.setImageBitmap(songArt); thumb.tag = songArt } }
             thumb.visibility = if (showArt) VISIBLE else GONE
             orb.visibility = if (showArt) GONE else VISIBLE
-            surface.background = if (!open) null else bg
+            // While a song is up, its blurred cover is the pill's background.
+            val cover = songArt?.takeIf { songTitle != null && songTint != null }
+            if (cover != null && (blurred?.art !== cover)) blurred = com.tarx.app.browser.BlurArt(cover, surfRadius.toFloat(), (lastStyle?.opacity ?: 100).coerceIn(0, 100) * 255 / 100)
+            surface.background = if (!open) null else if (cover != null) blurred else bg
             surface.elevation = if (open) lift else 0f
             if (open) surface.setPadding(pad, pad, pad, pad) else surface.setPadding(0, 0, 0, 0)
             cap.animate().cancel()
@@ -432,11 +436,19 @@ class OverlayManager(internal val ctx: Context) {
         private var tapCount = 0; private var lastTapMs = 0L
         private var tappedOrb = false
         private var greyed = false
-        /** Runs once no further tap has followed: one tap acts as before, two hold Tarx. */
+        /** Runs once no further tap has followed, so four quick taps do not open the card on the way. */
         private val tapAction = Runnable {
-            val live = TarxApp.get(ctx).live
             if (tapCount == 1) singleTap(tappedOrb)
-            else if (tapCount == 2 && live.active.value) { live.setHold(true); paintHold() }
+        }
+        private var longPressed = false
+        /** A finger resting on the card holds Tarx, or brings it back. */
+        private val holdAction = Runnable {
+            val live = TarxApp.get(ctx).live
+            if (dragging || !live.active.value) return@Runnable
+            longPressed = true; tapCount = 0
+            removeCallbacks(tapAction)
+            performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+            live.setHold(!live.held); paintHold()
         }
 
         /** Grey while Tarx is held, its own colours otherwise. */
@@ -462,6 +474,7 @@ class OverlayManager(internal val ctx: Context) {
         }
         /** The card takes the colour of the playing song's cover; null = the normal Settings colour. */
         private var songTint: Int? = null
+        private var blurred: com.tarx.app.browser.BlurArt? = null
         private var lastStyle: OverlayStyle? = null
         private var lastLook: WidgetLook? = null
         private fun setSongTint(c: Int?) {
@@ -631,11 +644,12 @@ class OverlayManager(internal val ctx: Context) {
         }
 
         override fun onAttachedToWindow() { super.onAttachedToWindow(); post(wear) }
-        override fun onDetachedFromWindow() { removeCallbacks(tapAction); removeCallbacks(wear); removeCallbacks(quietAgain); super.onDetachedFromWindow() }
+        override fun onDetachedFromWindow() { removeCallbacks(tapAction); removeCallbacks(holdAction); removeCallbacks(wear); removeCallbacks(quietAgain); super.onDetachedFromWindow() }
 
         fun applyLook(style: OverlayStyle, look: WidgetLook) {
             lastStyle = style; lastLook = look
-            val base = songTint ?: Color.parseColor(com.tarx.app.data.ThemeMode.surface(ctx, style.bg))
+            blurred = null   // corner or opacity may have changed
+            val base = songTint?.let { ColorUtils.blendARGB(it, Color.BLACK, 0.6f) } ?: Color.parseColor(com.tarx.app.data.ThemeMode.surface(ctx, style.bg))
             val baseLum = ColorUtils.calculateLuminance(base)
             val isLight = baseLum > 0.35
             isLightSurface = isLight
@@ -702,7 +716,7 @@ class OverlayManager(internal val ctx: Context) {
 
         // ---- touch: one handler for the whole card ----
         private fun begin(e: MotionEvent) {
-            downX = e.rawX; downY = e.rawY; startX = params.x; startY = params.y; dragging = false
+            downX = e.rawX; downY = e.rawY; startX = params.x; startY = params.y; dragging = false; longPressed = false
         }
         private fun beyondSlop(e: MotionEvent) = kotlin.math.abs(e.rawX - downX) + kotlin.math.abs(e.rawY - downY) > dp(14)
 
@@ -721,7 +735,13 @@ class OverlayManager(internal val ctx: Context) {
 
         override fun onTouchEvent(e: MotionEvent): Boolean {
             when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { begin(e); return true }
+                MotionEvent.ACTION_DOWN -> {
+                    begin(e)
+                    // only touches no child has taken get here, so the timer buttons never start a hold
+                    removeCallbacks(holdAction)
+                    postDelayed(holdAction, android.view.ViewConfiguration.getLongPressTimeout().toLong())
+                    return true
+                }
                 MotionEvent.ACTION_MOVE -> {
                     if (!dragging && beyondSlop(e)) startDrag()
                     if (dragging) dragTo(e)
@@ -735,6 +755,7 @@ class OverlayManager(internal val ctx: Context) {
         private fun startDrag() {
             dragging = true
             tapCount = 0
+            removeCallbacks(holdAction)
             showDragTarget()
         }
 
@@ -766,7 +787,7 @@ class OverlayManager(internal val ctx: Context) {
         }
 
         private fun endTouch(action: Int) {
-            
+            removeCallbacks(holdAction)
             val wasDragging = dragging; val close = wasDragging && targetHot && action == MotionEvent.ACTION_UP
             if (wasDragging && !close) {
                 // Near an edge it sticks there; a far-off value stays flush even when the pill changes width.
@@ -780,7 +801,7 @@ class OverlayManager(internal val ctx: Context) {
             removeDragTarget()
             if (close) { onEnd(); return }
             if (scaleX != 1f || scaleY != 1f || alpha != 1f) shrinkToTarget(false)
-            if (wasDragging || action != MotionEvent.ACTION_UP) return
+            if (wasDragging || longPressed || action != MotionEvent.ACTION_UP) return
             removeCallbacks(tapAction)
             val live = TarxApp.get(ctx).live
             if (live.held) { tapCount = 0; live.setHold(false); paintHold(); return }   // one tap: Tarx is back
@@ -800,8 +821,8 @@ class OverlayManager(internal val ctx: Context) {
         }
 
         private fun singleTap(onOrb: Boolean) {
-            // a tap on the song name opens the music card; the orb only switches between pill and orb
-            if (!onOrb && songRow.visibility == VISIBLE && !timerFaceShowing()) {
+            // with a song, a tap anywhere opens the music card (the timer line keeps its own controls)
+            if ((!timerFaceShowing() || onOrb) && com.tarx.app.browser.NowPlaying.read(ctx) != null) {
                 com.tarx.app.browser.FloatingBrowser.music(ctx)
                 return
             }
