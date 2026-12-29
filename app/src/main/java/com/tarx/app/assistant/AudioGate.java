@@ -10,7 +10,7 @@ package com.tarx.app.assistant;
 public final class AudioGate {
     public static final int SEND = 1, BARGE = 2;
     public static final float LOUD = 0.13f, VOICE = 0.08f;
-    static final int LOUD_FRAMES = 3, VOICE_FRAMES = 2, BARGE_FRAMES = 4;
+    static final int LOUD_FRAMES = 3, VOICE_FRAMES = 2, BARGE_FRAMES = 8;
     static final long TAIL_MS = 800, SEND_WINDOW_MS = 600, DROP_MS = 900, COOLDOWN_MS = 1500;
     static final long ECHO_VOICE_MS = 800, ECHO_LOUD_MS = 900;
 
@@ -51,7 +51,7 @@ public final class AudioGate {
     /** The server says the user interrupted. True when that is believable; false when it is probably Tarx's own echo. */
     public synchronized boolean realInterrupt(long now) {
         if (headphones || now >= playingUntil) return true;
-        return echoSafe ? now - lastVoiceAt <= ECHO_VOICE_MS : now - lastLoudAt <= ECHO_LOUD_MS;
+        return now - lastLoudAt <= ECHO_LOUD_MS;
     }
 
     public synchronized long lastVoiceAt() { return lastVoiceAt; }

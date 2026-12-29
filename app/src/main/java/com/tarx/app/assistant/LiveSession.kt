@@ -735,7 +735,7 @@ class LiveSession(internal val app: TarxApp) {
                 putJsonObject("automaticActivityDetection") {
                     put("startOfSpeechSensitivity", "START_SENSITIVITY_HIGH")
                     put("endOfSpeechSensitivity", vad.endSensitivity)
-                    put("prefixPaddingMs", vad.prefixMs)
+                    put("prefixPaddingMs", maxOf(vad.prefixMs, 200))
                     put("silenceDurationMs", vad.silenceMs)
                 }
                 // The user can always interrupt, except in "only act when I say Tarx" mode.
