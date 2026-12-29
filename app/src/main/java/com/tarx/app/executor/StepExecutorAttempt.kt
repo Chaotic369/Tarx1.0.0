@@ -102,8 +102,13 @@ internal suspend fun StepExecutor.attemptStep(
         }
         val tVerify = System.nanoTime()
         val evBefore = driver.lastUiEventMs()
+        var readEv = -1L; var readAt = 0L
         var changed = waitFor(firstLook) {
-            moved(driver.root()) || driver.currentPackage() != pkgBefore || driver.keyboardTop() != kbBefore
+            if (driver.currentPackage() != pkgBefore || driver.keyboardTop() != kbBefore) true else {
+                // The tree is walked only after Android reports something, or now and then for apps that report nothing.
+                val ev = driver.lastUiEventMs(); val now = System.currentTimeMillis()
+                if (ev == readEv && now - readAt < 200L) false else { readEv = ev; readAt = now; moved(driver.root()) }
+            }
         }
         if (changed == null && !cheapFast && isWebUi && driver.lastUiEventMs() != evBefore) {
             // On browsers/WebViews, wait longer for the real touch to render instead of firing a second ACTION_CLICK/LONG_CLICK on a parent link.

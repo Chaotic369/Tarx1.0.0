@@ -12,14 +12,18 @@ object PromptRules {
 
     class Picked(val rules: List<String>, val leftOut: Int)
 
-    private fun words(s: String) = s.lowercase().split(SPLIT).filter { it.length > 2 }.toSet()
+    private val COMMON = setOf("the", "and", "you", "for", "can", "please", "with", "this", "that", "karo")
+    private fun words(s: String) = s.lowercase().split(SPLIT).filter { it.length > 2 && it !in COMMON }.toSet()
+
+    /** "call" also finds "calling"; short words must match exactly. */
+    private fun near(a: String, b: String) = a == b || (a.length >= 4 && b.length >= 4 && (a.startsWith(b) || b.startsWith(a)))
 
     fun pick(all: List<String>, said: String = "", budget: Int = BUDGET): Picked {
         if (all.sumOf { it.length + 3 } <= budget) return Picked(all, 0)
         val ask = words(said)
         val order = all.indices.sortedWith(
             compareByDescending<Int> { MUST.containsMatchIn(all[it]) }
-                .thenByDescending { i -> if (ask.isEmpty()) 0 else words(all[i]).count { it in ask } }
+                .thenByDescending { i -> if (ask.isEmpty()) 0 else words(all[i]).count { w -> ask.any { near(w, it) } } }
                 .thenByDescending { it })
         val keep = HashSet<Int>()
         var used = 0

@@ -18,6 +18,8 @@ data class IndexedNode(
     val handle: UiNode? = null,
     /** Unique spoken name when the label is shared or missing. Holds only until the screen changes. */
     val numbered: String? = null,
+    /** Words read from the picture inside an unnamed control. */
+    val seen: String? = null,
 )
 
 /** Atomic RAM snapshot shared by both Local Instant path and Gemini Live path. */
@@ -73,6 +75,11 @@ object ScreenIndex {
         var line = lines.indices.filter { key.length >= 2 && normalizeKey(lines[it].text) == key }.singleOrNull()
         if (line == null && usable) snap.names.partial(rawQuery).let { if (it >= 0) return snap.nodes[it] }
         if (line == null) line = LabelMatch.pick(lines.map { it.text }, rawQuery)
+        // OCR mixes up look-alike letters (rn/m, 0/o, l/i/1). One line only, never for numbers or risky words.
+        if (line == null && key.length >= 4 && key.none { it.isDigit() } && !LabelMatch.risky(rawQuery)) {
+            val want = fold(key)
+            line = lines.indices.filter { fold(normalizeKey(lines[it].text)) == want }.singleOrNull()
+        }
         if (line == null) {
             // the word was said a little differently from what is written
             if (!strict && !stamp.moved(snap.mark)) snap.names.loose(rawQuery).let { if (it >= 0) return snap.nodes[it] }
@@ -82,6 +89,7 @@ object ScreenIndex {
         return IndexedNode(-1, Target(text = hit.text), hit.cx, hit.cy, hit.text, false, clickable = true)
     }
     private const val TREE_MAX_AGE_MS = 2_500L
+    private fun fold(s: String) = s.replace(" ", "").replace("rn", "m").replace('0', 'o').replace('1', 'l').replace('i', 'l').replace('5', 's')
     @Volatile private var preparedLines: Pair<List<OcrHit>, LabelMatch.Loose>? = null
     private fun looseLine(lines: List<OcrHit>, query: String): Int? {
         if (lines.isEmpty()) return null
@@ -378,14 +386,39 @@ object ScreenReader {
             if (webFound) append(" webview=true")
             if (loaderFound) append(" loading=true")
         }
+        // An unnamed control takes the words read inside it, only from a picture of this exact screen.
+        val words = ScreenIndex.ocr.takeIf { !ScreenIndex.stamp.dirty(it.mark) }?.lines.orEmpty()
+        if (words.isNotEmpty()) for (i in out.indices) {
+            val n = out[i]; val b = n.bounds
+            if (n.label.isNotEmpty() || !n.clickable || n.editable || b.area > w.toLong() * h / 4) continue
+            val read = words.filter { it.cx >= b.l && it.cx <= b.r && it.cy >= b.t && it.cy <= b.b }
+                .take(3).joinToString(" ") { it.text }.replace('"', ' ').take(60)
+            if (read.isNotBlank()) out[i] = n.copy(aliases = n.aliases + read, seen = read)
+        }
         val handled = ElementHandles.assign(out)
         // the AI is shown the same names the phone answers to
-        val handleByIdx = handled.mapNotNull { n -> n.numbered?.let { n.idx to it } }.toMap()
+        // Same-named controls also carry the text beside them ("add" next to which dish).
+        val texts = handled.filter { it.label.isNotEmpty() && it.numbered == null && !it.editable && it.bounds.area < w.toLong() * h / 4 }
+        var told = 0
+        val extra = handled.associate { n ->
+            var s = ""
+            n.numbered?.let { name ->
+                s += " name=\"$name\""
+                if (told++ < 40) {
+                    val tall = maxOf(n.bounds.b - n.bounds.t, h / 20)
+                    val near = texts.filter { it.cy >= n.bounds.t - tall * 2 && it.cy <= n.bounds.b + tall / 2 && it.label != n.label }
+                        .sortedBy { kotlin.math.abs(it.cy - n.cy) * 2 + kotlin.math.abs(it.cx - n.cx) / 4 }
+                        .take(2).joinToString(" | ") { it.label.replace('"', ' ').take(40) }
+                    if (near.isNotEmpty()) s += " near=\"$near\""
+                }
+            }
+            n.seen?.let { s += " ocr=\"$it\"" }   // last: the settle check drops it
+            n.idx to s
+        }
         val body = sb.toString().lineSequence().filter { line ->
             (line.removePrefix("#").substringBefore(' ').toIntOrNull() ?: 0) <= maxOut
         }.joinToString("\n") { line ->
-            val name = line.removePrefix("#").substringBefore(' ').toIntOrNull()?.let { handleByIdx[it] }
-            if (name == null) line else "$line name=\"$name\""
+            line + line.removePrefix("#").substringBefore(' ').toIntOrNull()?.let { extra[it] }.orEmpty()
         }
         val rawText = head + extraHead + "\n" + body + foot
         val finalText = if (rawText.length <= MAX_CHARS) rawText else rawText.take(MAX_CHARS) + "\n(truncated)"

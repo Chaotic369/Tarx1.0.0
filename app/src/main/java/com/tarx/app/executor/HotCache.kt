@@ -43,15 +43,18 @@ object HotCache {
     }
 
     private fun live(svc: TarxAccessibilityService, name: String): UiNode? = runCatching {
-        if (LabelMatch.risky(name) || com.tarx.app.data.SpeedMode.accurate(svc)) return null
+        if (LabelMatch.risky(name)) return null
         val snap = ScreenIndex.snapshot
         // Unchanged screen: the read answers alone. Changed: only the element's own name counts, and the app is asked about twins.
         val current = current(snap)
+        // Accuracy mode: the cache answers only while nothing at all has changed since a full read.
+        if (!current && com.tarx.app.data.SpeedMode.accurate(svc)) return null
         if (!current && snap.names.isNumbered(name)) return null
         val sameApp = current || svc.rootInActiveWindow?.packageName?.toString() == snap.pkg
         val at = if (sameApp) snap.names.find(name, sameNameOnly = !current) else ElementIndex.NONE
         if (current && at == ElementIndex.AMBIGUOUS) return null
         val cached = snap.nodes.getOrNull(at)?.takeIf { it.clickable || it.editable }
+        if (!current && cached?.seen != null) return null   // its words came from an older picture
         val patch = if (cached != null || current) null else patched(name)
         val label = cached?.label ?: patch?.label ?: return null
         if (LabelMatch.risky(label) || (!current && LiveTap.ambiguous(svc, name))) return null

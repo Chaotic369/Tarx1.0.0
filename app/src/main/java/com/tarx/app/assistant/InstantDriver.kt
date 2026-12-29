@@ -387,7 +387,7 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
         if (!held) {   // no accessibility action: press where the tree or OCR shows the name
             if (ScreenIndex.dirty) svc.refreshNow()
             var hit = ScreenIndex.findLocal(q)
-            if (hit == null) { HotFrame.capture(svc); hit = ScreenIndex.findLocal(q) }
+            if (hit == null) { HotFrame.capture(svc, sharp = com.tarx.app.data.SpeedMode.accurate(app)); hit = ScreenIndex.findLocal(q) }
             held = hit != null && svc.holdHotPoint(hit.cx, hit.cy)
         }
         if (held) showOptions(svc)
@@ -440,14 +440,14 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
                             val t0 = System.currentTimeMillis()
                             // Accuracy mode: read the screen again first, and never tap a remembered position.
                             val exact = com.tarx.app.data.SpeedMode.accurate(app)
-                            if (exact) svc.refreshNow()
+                            if (exact && (ScreenIndex.dirty || !ScreenIndex.snapshot.complete || System.currentTimeMillis() - ScreenIndex.snapshot.updatedAt > 1_500L)) svc.refreshNow()
                             var hit = ScreenIndex.findLocal(s.query) ?: if (exact) null else ScreenMapper.find(s.query)
                             val cached = hit != null
                             var ok = com.tarx.app.executor.HotCache.tap(svc, s.query)   // a node click lands at once; a gesture has to press and lift
                             if (!ok && hit == null) ok = awaitTap(svc, s.query)
                             if (!ok) {
                                 if (hit == null) { svc.refreshNow(); hit = ScreenIndex.findLocal(s.query) ?: if (exact) null else ScreenMapper.find(s.query) }
-                                if (hit == null) { runCatching { HotFrame.capture(svc) }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }; hit = ScreenIndex.findLocal(s.query) }
+                                if (hit == null) { runCatching { HotFrame.capture(svc, sharp = exact) }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }; hit = ScreenIndex.findLocal(s.query) }
                                 ok = hit != null && svc.tapHotPoint(hit!!.cx, hit!!.cy)
                             }
                             if (ok) com.tarx.app.executor.TapRecall.note(ScreenIndex.snapshot.pkg, hit)

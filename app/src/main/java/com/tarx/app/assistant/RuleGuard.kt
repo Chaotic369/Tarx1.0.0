@@ -143,6 +143,13 @@ object RuleGuard {
         }
     }
 
+    /** Words that do not change what a rule is about. */
+    private val SOFT = setOf("always", "please", "the", "from", "now", "onwards", "also", "just", "kar", "karo", "hamesha",
+        "you", "should", "will", "and", "remember", "that", "never", "not", "don", "dont", "stop", "avoid", "must", "mat", "longer", "without", "only")
+
+    /** Each rule names something the other does not (Papa / Mama), so both must be kept. */
+    private fun differ(x: Set<String>, y: Set<String>) = (x - y - SOFT).isNotEmpty() && (y - x - SOFT).isNotEmpty()
+
     /** True when [a] and [b] say nearly the same thing, so a new rule should replace the old one instead of piling up. */
     fun similar(a: String, b: String): Boolean {
         val pa = teachPhrase(a); val pb = teachPhrase(b)
@@ -152,7 +159,7 @@ object RuleGuard {
         if (x.isEmpty() || y.isEmpty()) return false
         // Two rules about different numbers are different rules (call Raja on 111 / call Papa on 222), never one replacing the other.
         val dx = x.filter { t -> t.any(Char::isDigit) }.toSet(); val dy = y.filter { t -> t.any(Char::isDigit) }.toSet()
-        if (dx != dy) return false
+        if (dx != dy || differ(x, y)) return false
         return x.intersect(y).size.toDouble() / x.union(y).size >= 0.7
     }
 
@@ -284,7 +291,7 @@ object RuleGuard {
         if (NEGATIVE.containsMatchIn(a) == NEGATIVE.containsMatchIn(b)) return false
         fun w(s: String) = plain(s).split(" ").filter { it.length > 2 && it !in POLARITY }.toSet()
         val x = w(a); val y = w(b)
-        if (x.isEmpty() || y.isEmpty()) return false
+        if (x.isEmpty() || y.isEmpty() || differ(x, y)) return false
         return x.intersect(y).size.toDouble() / x.union(y).size >= 0.6
     }
 

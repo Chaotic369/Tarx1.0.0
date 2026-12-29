@@ -45,6 +45,10 @@ object AlfredStore {
                     if (k !in KINDS) return "FAILED: kind must be one of ${KINDS.joinToString()}"
                     if (text.isBlank()) return "FAILED: text is empty"
                     if ((k == "budget" || k == "spent") && (amt == null || amt < 0)) return "FAILED: $k needs an amount as a plain number"
+                    // The same note said twice stays one note; expenses can rightly repeat.
+                    fun flat(s: String) = s.lowercase().replace(Regex("\\s+"), " ").trim().trimEnd('.')
+                    if (k != "spent") all.firstOrNull { !it.done && it.kind == k && flat(it.text) == flat(text) && flat(it.whenText) == flat(whenText) && it.amount == (amt ?: 0.0) }
+                        ?.let { return "VERIFIED: already noted as #${it.id}" }
                     val item = Item((all.maxOfOrNull { it.id } ?: 0) + 1, k, text.trim(), why.trim(), whenText.trim(), amt ?: 0.0, today.toString(), false)
                     save(dir, all + item); "VERIFIED: noted as #${item.id}"
                 }

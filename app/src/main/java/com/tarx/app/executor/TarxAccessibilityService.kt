@@ -225,7 +225,10 @@ class TarxAccessibilityService : AccessibilityService() {
         if (watchJob?.isActive == true) return
         watchJob = hotScope.launch {
             while (isActive) {
-                if (AccuracyFlag.on) scheduleHotRefresh(learn = false)
+                if (AccuracyFlag.on) {
+                    // Walk the tree only when it changed or is old; the picture is still checked every time.
+                    if (ScreenIndex.dirty || System.currentTimeMillis() - ScreenIndex.snapshot.updatedAt > 1_500L) scheduleHotRefresh(learn = false) else look()
+                }
                 // Without the live stream each look is a real screenshot, so leave room for the ones tools ask for.
                 delay(when {
                     !AccuracyFlag.on -> 1_000L
@@ -642,7 +645,7 @@ class TarxAccessibilityService : AccessibilityService() {
             val cx = (fx1 + fx2) / 2f + (-(fy2 - fy1) / len) * bow
             val cy = (fy1 + fy2) / 2f + ((fx2 - fx1) / len) * bow
             val path = Path().apply { moveTo(fx1, fy1); if (dist >= 80f) quadTo(cx, cy, fx2, fy2) else lineTo(fx2, fy2) }
-            if (dist >= 200f && dur >= 150L && gestureFrames(HumanGesture.flick(fx1, fy1, fx2, fy2, dur))) return true
+            if (dist >= 200f && dur >= 150L) return oneStroke(HumanGesture.flick(fx1, fy1, fx2, fy2, dur))
             return gesture(path, dur)
         }
 
@@ -657,8 +660,8 @@ class TarxAccessibilityService : AccessibilityService() {
             val moveDur = if (!fling) moveMs.coerceIn(120, 4000) else if (moveMs > 450L && moveMs != 650L) moveMs.coerceAtMost(2000L) else HumanGesture.flickMs(HumanGesture.polylineLength(pts).toDouble())
             if (holdMs <= 0L && dropHold <= 0L) {
                 val travel = HumanGesture.polylineLength(pts)
-                if (!fling && moveDur >= 200L && travel >= 120f &&
-                    gestureFrames(HumanGesture.drag(pts, HumanGesture.dragDurationMs(travel.toDouble(), moveDur)))) return true
+                if (!fling && moveDur >= 200L && travel >= 120f)
+                    return oneStroke(HumanGesture.drag(pts, HumanGesture.dragDurationMs(travel.toDouble(), moveDur)))
                 val p = Path().apply { moveTo(pts[0].first, pts[0].second); for (i in 1 until pts.size) lineTo(pts[i].first, pts[i].second) }
                 return gesture(p, moveDur)
             }
@@ -725,10 +728,10 @@ class TarxAccessibilityService : AccessibilityService() {
             val f = PinchMeasure.fit(cx, cy, r0.toDouble(), r1.toDouble(), w, h)
             val (ax0, ay0) = f.startA(); val (ax1, ay1) = f.endA(); val (bx0, by0) = f.startB(); val (bx1, by1) = f.endB()
             val travel = kotlin.math.abs(f.r1 - f.r0).toDouble()
-            if (gestureFrames(HumanGesture.pinch(f.cx, f.cy, f.r0, f.r1, HumanGesture.pinchDurationMs(travel, durationMs)))) return true
             val a = Path().apply { moveTo(ax0, ay0); lineTo(ax1, ay1) }
             val b = Path().apply { moveTo(bx0, by0); lineTo(bx1, by1) }
-            return gestureMulti(listOf(a, b), durationMs.coerceIn(150, 2000))
+            // both fingers in one dispatch, so neither stops midway
+            return gestureMulti(listOf(a, b), HumanGesture.pinchDurationMs(travel, durationMs).coerceIn(100, 2000))
         }
 
         override suspend fun global(action: String): Boolean {
@@ -889,20 +892,11 @@ class TarxAccessibilityService : AccessibilityService() {
         return try { block() } finally { ov?.setGesturePassThrough(false) }
     }
 
-    private suspend fun gestureFrames(frames: List<HumanGesture.Frame>): Boolean = withPassThrough {
-        if (Build.VERSION.SDK_INT < 26 || frames.isEmpty()) return@withPassThrough false
-        var prev: List<GestureDescription.StrokeDescription>? = null
-        for ((i, fr) in frames.withIndex()) {
-            val more = i < frames.lastIndex
-            val strokes = fr.fingers.mapIndexed { k, pts ->
-                val path = Path().apply { moveTo(pts[0].first, pts[0].second); for (j in 1 until pts.size) lineTo(pts[j].first, pts[j].second) }
-                prev?.get(k)?.continueStroke(path, 0, fr.ms, more) ?: GestureDescription.StrokeDescription(path, 0, fr.ms, more)
-            }
-            val sent = if (i == 0) dispatchFresh(strokes) else dispatchStrokesRaw(strokes)
-            if (!sent) return@withPassThrough i > 0
-            prev = strokes
-        }
-        true
+    /** A recorded or eased path as one unbroken stroke, so the finger never stops midway and a cut-off gesture reports failure. */
+    private suspend fun oneStroke(frames: List<HumanGesture.Frame>): Boolean {
+        val pts = frames.flatMap { it.fingers[0] }
+        val path = Path().apply { moveTo(pts[0].first, pts[0].second); pts.drop(1).forEach { lineTo(it.first, it.second) } }
+        return gesture(path, frames.sumOf { it.ms })
     }
 
     private suspend fun gestureMulti(paths: List<Path>, durMs: Long): Boolean = withPassThrough {

@@ -1,5 +1,51 @@
 # Changelog
 
+## UI polish
+
+UI polish (style block `polish` in assets/ui/index.html).
+
+- Settings section names in sentence case; Mode is one segmented control.
+- Actions tabs use a tinted highlight; chat suggestions sit in one scrolling row in one accent.
+- Press and focus states. Cancel in the gesture editor no longer takes a light background.
+
+Previewed in a desktop browser with sample data, dark theme only. APK not built.
+
+## CHANGES-memory-rules
+
+Memory and rules.
+
+- Similar rules naming different things (Papa / Mama) no longer replace each other.
+- Forgetting a rule also removes the sentence its runnable copy came from.
+- Rule picking matches word forms (call / calling); duplicate runnable copies stay out of the prompt; later rule wins.
+- Conversation recall ranks rare words higher and returns the reply with each hit.
+- The notebook no longer saves the same note twice.
+
+Type-checked (no new errors; libraries absent). Rule and recall logic spot-tested off-device. APK not built.
+
+## CHANGES-accuracy-screen-reading
+
+Accuracy mode, second pass: screen reading.
+
+- Unnamed buttons take the words OCR reads inside them (ocr="..."), and can be tapped by those words.
+- Same-named buttons show the text beside them (near="..."), so "Add" for the right item can be picked.
+- The AI got the first 80 OCR rows at most; now up to 250 separate items, each with its own point.
+- OCR and screenshot encoding run side by side.
+- Drags go as one stroke; a cut-off gesture now reports failure.
+
+Type-checked against Android 34 stubs (no new errors; libraries absent). Labelling tested on a fake screen. APK not built, not run on a phone.
+
+## CHANGES-accuracy-speed
+
+Accuracy mode: faster and more exact taps.
+
+- Hot cache taps again while the screen is unchanged; no forced re-read before every tap.
+- Tree walked only when something changed (tap check and background watch).
+- Missed a name: re-read with a full-size screenshot; look-alike OCR letters are matched.
+- Part matches must be whole words.
+- Long swipes and pinches go as one stroke, with no pause midway.
+
+Partly type-checked off-device. App not built or tested on a phone.
+
 ## CHANGES-song-player
 
 - Say "change music to YouTube" or "use Tarx direct" to switch and save the player, in every mode.

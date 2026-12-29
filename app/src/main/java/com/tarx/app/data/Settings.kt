@@ -263,7 +263,7 @@ class SettingsRepo(private val ctx: Context) {
                 out = emptyList()
             } else {
                 val hit = com.tarx.app.assistant.RuleGuard.closest(cur, q)
-                if (hit != null) { removed = hit; out = cur.filterNot { it == hit || it == com.tarx.app.assistant.RuleGuard.compile(hit) } } else out = cur
+                if (hit != null) { removed = hit; out = cur.filterNot { it == hit || it == com.tarx.app.assistant.RuleGuard.compile(hit) || com.tarx.app.assistant.RuleGuard.compile(it) == hit } } else out = cur
             }
             p[K.userRules] = AppJson.encodeToString(out)
         }

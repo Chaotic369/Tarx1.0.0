@@ -11,7 +11,7 @@ import java.util.TreeMap
  */
 class HistoryIndex(private val words: (String) -> Set<String>, private val skeleton: (String) -> String) {
     class Row(val t: Long, val who: String, val text: String)
-    class Hit(val score: Int, val row: Row)
+    class Hit(val score: Int, val row: Row, val id: Int = -1)
 
     private val rows = ArrayList<Row>()
     private val postings = HashMap<String, ArrayList<Int>>()          // word -> row numbers
@@ -80,15 +80,30 @@ class HistoryIndex(private val words: (String) -> Set<String>, private val skele
     /** Best matches: most query words first, then newest. */
     @Synchronized
     fun search(query: Set<String>, limit: Int): List<Hit> {
+        // A rare word ("Goa") counts for more than a common one.
         val score = HashMap<Int, Int>()
         for (q in query) {
             val ids = HashSet<Int>()
             for (w in alike(q)) postings[w]?.let { ids.addAll(it) }
-            for (id in ids) score.merge(id, 1, Int::plus)
+            val weight = (100 * kotlin.math.ln(1.0 + rows.size.toDouble() / maxOf(1, ids.size))).toInt()
+            for (id in ids) score.merge(id, weight, Int::plus)
         }
         return score.entries
             .sortedWith(compareByDescending<Map.Entry<Int, Int>> { it.value }.thenByDescending { rows[it.key].t }.thenBy { it.key })
-            .take(limit).map { Hit(it.value, rows[it.key]) }
+            .take(limit).map { Hit(it.value, rows[it.key], it.key) }
+    }
+
+    /** The hits plus the line answering each (or the question before a reply), oldest first. */
+    @Synchronized
+    fun withReplies(hits: List<Hit>): List<Row> {
+        val ids = java.util.TreeSet<Int>()
+        for (h in hits) {
+            if (h.id !in rows.indices) continue
+            ids.add(h.id)
+            val other = if (h.row.who == "user") h.id + 1 else h.id - 1
+            if (other in rows.indices && rows[other].who != h.row.who && kotlin.math.abs(rows[other].t - h.row.t) <= 120_000L) ids.add(other)
+        }
+        return ids.map { rows[it] }
     }
 
     @get:Synchronized

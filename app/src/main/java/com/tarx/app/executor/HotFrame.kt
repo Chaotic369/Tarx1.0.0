@@ -67,7 +67,8 @@ object HotFrame {
         val now = rowHashes(bmp)
         val old = rows
         val before = ScreenIndex.ocr
-        val partial = old != null && old.size == now.size && before === streamLayer && !ScreenIndex.stamp.moved(before.mark)
+        // same pixels: keep what is known, including a sharper full-size reading
+        val partial = old != null && old.size == now.size && (before === streamLayer || old.contentEquals(now)) && !ScreenIndex.stamp.moved(before.mark)
         var top = 0
         var bottom = bmp.height
         if (partial) {
@@ -115,7 +116,9 @@ object HotFrame {
         }
     }
 
-    suspend fun capture(svc: TarxAccessibilityService) {
+    /** [sharp]: a full-size screenshot instead of the small stream frame, for small text a first pass missed. */
+    suspend fun capture(svc: TarxAccessibilityService, sharp: Boolean = false) {
+        if (sharp) delay(waitMs(MIN_GAP_MS))
         val now = SystemClock.uptimeMillis()
         val streaming = ScreenStream.active
         if (!streaming && now - lastTry < MIN_GAP_MS) return
@@ -125,7 +128,7 @@ object HotFrame {
         var own = runCatching {
             svc.windows.filter { it.root?.packageName?.toString() == svc.packageName }.map { w -> Rect().also { w.getBoundsInScreen(it) } }
         }.getOrDefault(emptyList())
-        if (streaming && fromStream(svc, own)) return
+        if (streaming && !sharp && fromStream(svc, own)) return
         if (now - lastTry < MIN_GAP_MS) return
         lastTry = now
         val mark = ScreenIndex.stamp.mark()

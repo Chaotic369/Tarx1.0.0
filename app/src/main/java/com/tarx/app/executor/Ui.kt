@@ -216,17 +216,20 @@ object NodeFinder {
             pick(all.filter { it.viewId == id }) ?: pick(all.filter { n -> n.viewId?.endsWith(":id/$short") == true })
         }?.let { return toMatch(it, "view id") }
 
+        // Accuracy mode: a part match must be a whole word ("ok" never picks "Book").
+        fun wordOk(s: String, q: String) = !AccuracyFlag.on ||
+            Regex("(?i)(?<![\\p{L}\\p{N}])" + Regex.escape(q) + "(?![\\p{L}\\p{N}])").containsMatchIn(s)
         val txt = t.text?.takeIf { it.isNotBlank() }
         val desc = t.contentDesc?.takeIf { it.isNotBlank() }
         // Exact matches across text and description win before any substring match (so desc="Search" beats text="Search settings").
         if (txt != null) choose(all.filter { it.text.equals(txt, true) }, true)?.let { return toMatch(it, "text") }
         if (desc != null) choose(all.filter { it.contentDesc.equals(desc, true) }, true)?.let { return toMatch(it, "description") }
         if (txt != null) {
-            (choose(all.filter { it.text?.startsWith(txt, true) == true }, false) ?: choose(all.filter { it.text?.contains(txt, true) == true }, false))
+            (choose(all.filter { it.text?.let { s -> s.startsWith(txt, true) && wordOk(s, txt) } == true }, false) ?: choose(all.filter { it.text?.let { s -> s.contains(txt, true) && wordOk(s, txt) } == true }, false))
                 ?.let { return toMatch(it, "text") }
         }
         if (desc != null) {
-            (choose(all.filter { it.contentDesc?.startsWith(desc, true) == true }, false) ?: choose(all.filter { it.contentDesc?.contains(desc, true) == true }, false))
+            (choose(all.filter { it.contentDesc?.let { s -> s.startsWith(desc, true) && wordOk(s, desc) } == true }, false) ?: choose(all.filter { it.contentDesc?.let { s -> s.contains(desc, true) && wordOk(s, desc) } == true }, false))
                 ?.let { return toMatch(it, "description") }
         }
         // Spaces and hyphens do not matter: a spoken "wi fi" matches "Wi-Fi".
