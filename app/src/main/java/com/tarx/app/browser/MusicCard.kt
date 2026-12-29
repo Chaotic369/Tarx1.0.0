@@ -10,7 +10,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 
-/** The small music card. The lyrics button opens [LyricsPanel]. */
+/** The small music card. The lyrics button shows the words inside it; a long press on them opens [LyricsPanel]. */
 internal object MusicCard {
     fun view(k: Kit, close: () -> Unit): View {
         val c = k.c
@@ -25,14 +25,100 @@ internal object MusicCard {
         }
         val name = k.text("", 12.5f, k.ink, true, 1)
         val by = k.text("", 10.5f, k.mute, lines = 1)
-        val mode = k.button(Icons.LYRICS, "Lyrics", k.ink, 17) { if (LyricsPanel.show(c)) close() }
+
+        // ---- words inside the card ----
+        var showing = false
+        var song = ""
+        var request = 0                     // answers for an older song are dropped
+        var english = ""
+        var hindi: String? = null
+        var canHindi = false
+        var showHindi = false
+        var converting = false
+        val latinFace = com.tarx.app.executor.captionBold(c)
+        val devaFace = if (android.os.Build.VERSION.SDK_INT >= 28) android.graphics.Typeface.create(android.graphics.Typeface.SANS_SERIF, 700, false)
+            else android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
+        val words = k.text("", 15f, k.ink).apply { typeface = latinFace; setLineSpacing(0f, 1.3f); setPadding(0, k.dp(2), 0, k.dp(10)) }
+        val scroll = android.widget.ScrollView(c).apply {
+            isVerticalScrollBarEnabled = false; isVerticalFadingEdgeEnabled = true; setFadingEdgeLength(k.dp(20))
+            visibility = View.GONE
+            addView(words)
+        }
+        val pill = k.text("", 10.5f, k.ink, true).apply {
+            setPadding(k.dp(8), k.dp(4), k.dp(8), k.dp(4))
+            background = k.round(android.graphics.Color.TRANSPARENT, 20).apply { cornerRadius = k.dp(20).toFloat(); setStroke(maxOf(1, k.dp(1)), k.mute) }
+        }
+        val toggle = FrameLayout(c).apply {
+            contentDescription = "Change lyrics language"; visibility = View.GONE
+            setPadding(k.dp(4), k.dp(6), k.dp(4), k.dp(6))
+            addView(pill)
+        }
+        fun paintPill() {
+            toggle.visibility = if (showing && canHindi) View.VISIBLE else View.GONE
+            val label = android.text.SpannableString(if (converting) "\u2026 | EN" else "\u0939\u093F\u0902 | EN")
+            val cut = label.indexOf('|')
+            val off = if (showHindi) cut to label.length else 0 to cut
+            label.setSpan(android.text.style.ForegroundColorSpan(k.mute), off.first, off.second, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            pill.text = label
+        }
+        fun write(toHindi: Boolean) {
+            showHindi = toHindi
+            words.typeface = if (toHindi) devaFace else latinFace
+            words.text = if (toHindi) hindi else english
+            paintPill()
+        }
+        toggle.setOnClickListener {
+            if (showHindi) write(false)
+            else if (hindi != null) write(true)
+            else if (!converting) {
+                converting = true; paintPill()
+                val mine = request
+                val source = english
+                Thread {
+                    val done = Lyrics.toHindi(source)
+                    main.post {
+                        if (mine != request) return@post
+                        converting = false
+                        if (done == null) { paintPill(); android.widget.Toast.makeText(c, "Could not load Hindi.", android.widget.Toast.LENGTH_SHORT).show() }
+                        else { hindi = done; write(true) }
+                    }
+                }.start()
+            }
+        }
+        fun load(t: NowPlaying.Track) {
+            val mine = ++request
+            song = t.title + "\n" + t.artist
+            english = ""; hindi = null; canHindi = false; showHindi = false; converting = false
+            words.typeface = latinFace
+            words.text = "Finding lyrics\u2026"
+            scroll.scrollTo(0, 0)
+            paintPill()
+            val video = if (t.controller == null) PlayerService.videoId.takeUnless { it.startsWith("sv:") }.orEmpty() else ""
+            Thread {
+                val found = runCatching { Lyrics.find(t.title, t.artist, t.length / 1000L, video) }
+                main.post {
+                    if (mine != request) return@post
+                    val result = found.getOrNull()
+                    if (result != null) {
+                        english = result.latin; hindi = result.hindi; canHindi = result.isHindi
+                        words.text = english
+                    } else words.text = if (found.isFailure) "Could not reach the lyrics services." else "No lyrics found"
+                    paintPill()
+                }
+            }.start()
+        }
+        var flip: () -> Unit = {}
+        val mode = k.button(Icons.LYRICS, "Lyrics", k.ink, 17) { flip() }
+        words.setOnLongClickListener { if (LyricsPanel.show(c)) close(); true }
         val head = k.row().apply {
             addView(cover, LinearLayout.LayoutParams(k.dp(40), k.dp(40)))
             addView(k.column().apply { k.put(this, name); k.put(this, by, 4) }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = k.dp(10) })
+            addView(toggle, LinearLayout.LayoutParams(-2, k.dp(32)))
             addView(mode, LinearLayout.LayoutParams(k.dp(32), k.dp(32)))
             addView(k.button(Icons.CLOSE, "Close", size = 13) { close() }, LinearLayout.LayoutParams(k.dp(26), k.dp(32)))
         }
         root.addView(head, -1, -2)
+        root.addView(scroll, LinearLayout.LayoutParams(-1, k.dp(260)).apply { topMargin = k.dp(8) })
 
         var share = 0f
         val bar = object : View(c) {
@@ -57,6 +143,16 @@ internal object MusicCard {
         val player = k.column().apply { k.put(this, bar, 0, k.dp(10)); k.put(this, controls, 4) }
         root.addView(player, LinearLayout.LayoutParams(-1, -2).apply { topMargin = k.dp(8) })
 
+        flip = {
+            showing = !showing
+            scroll.visibility = if (showing) View.VISIBLE else View.GONE
+            player.visibility = if (showing) View.GONE else View.VISIBLE
+            (mode.getChildAt(0) as com.tarx.app.executor.SvgIconView).setPath(if (showing) Icons.NOTE else Icons.LYRICS)
+            if (showing) FloatingBrowser.hold(300)   // stays while being read
+            val t = track
+            if (showing && t != null && song != t.title + "\n" + t.artist) load(t) else paintPill()
+        }
+
         fun paint() {
             val t = track ?: return
             name.text = LyricsMatch.display(t.title)
@@ -75,6 +171,7 @@ internal object MusicCard {
                     missing = 0
                     track = now
                     paint()
+                    if (showing && song != now.title + "\n" + now.artist) load(now)
                 }
                 main.postDelayed(this, 500L)
             }

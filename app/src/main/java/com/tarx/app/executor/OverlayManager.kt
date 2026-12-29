@@ -187,6 +187,7 @@ class OverlayManager(internal val ctx: Context) {
         internal const val SVG_MIC = "M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M9 21h6"
         private const val TAP_WINDOW_MS = 600L
         private const val TAPS_FOR_BLACKOUT = 4
+        private const val DOUBLE_TAP_MS = 320L
         internal val EASE_OUT = PathInterpolator(0.16f, 1f, 0.3f, 1f)
     }
 
@@ -429,6 +430,25 @@ class OverlayManager(internal val ctx: Context) {
         private var downX = 0f; private var downY = 0f; private var startX = 0; private var startY = 0
         private var dragging = false; private var targetHot = false
         private var tapCount = 0; private var lastTapMs = 0L
+        private var tappedOrb = false
+        private var greyed = false
+        /** Runs once no further tap has followed: one tap acts as before, two hold Tarx. */
+        private val tapAction = Runnable {
+            val live = TarxApp.get(ctx).live
+            if (tapCount == 1) singleTap(tappedOrb)
+            else if (tapCount == 2 && live.active.value) { live.setHold(true); paintHold() }
+        }
+
+        /** Grey while Tarx is held, its own colours otherwise. */
+        private fun paintHold() {
+            val held = TarxApp.get(ctx).live.held
+            if (held == greyed) return
+            greyed = held
+            if (held) setLayerType(View.LAYER_TYPE_HARDWARE, android.graphics.Paint().apply {
+                colorFilter = android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix().apply { setSaturation(0f) })
+                alpha = 140
+            }) else { setLayerType(View.LAYER_TYPE_NONE, null); orb.push(1f); orb.invalidate() }
+        }
 
         private var plainFill = Color.BLACK
         private var plainText = Color.WHITE
@@ -484,6 +504,7 @@ class OverlayManager(internal val ctx: Context) {
         /** Follows the song that is playing. */
         private val wear: Runnable = object : Runnable {
             override fun run() {
+                paintHold()
                 val track = com.tarx.app.browser.NowPlaying.read(ctx)?.takeIf { it.playing }
                 val now = track?.let { com.tarx.app.browser.LyricsMatch.display(it.title) }
                 val changed = now != songTitle
@@ -610,7 +631,7 @@ class OverlayManager(internal val ctx: Context) {
         }
 
         override fun onAttachedToWindow() { super.onAttachedToWindow(); post(wear) }
-        override fun onDetachedFromWindow() { removeCallbacks(wear); removeCallbacks(quietAgain); super.onDetachedFromWindow() }
+        override fun onDetachedFromWindow() { removeCallbacks(tapAction); removeCallbacks(wear); removeCallbacks(quietAgain); super.onDetachedFromWindow() }
 
         fun applyLook(style: OverlayStyle, look: WidgetLook) {
             lastStyle = style; lastLook = look
@@ -760,18 +781,22 @@ class OverlayManager(internal val ctx: Context) {
             if (close) { onEnd(); return }
             if (scaleX != 1f || scaleY != 1f || alpha != 1f) shrinkToTarget(false)
             if (wasDragging || action != MotionEvent.ACTION_UP) return
+            removeCallbacks(tapAction)
+            val live = TarxApp.get(ctx).live
+            if (live.held) { tapCount = 0; live.setHold(false); paintHold(); return }   // one tap: Tarx is back
             val now = SystemClock.uptimeMillis()
             tapCount = if (now - lastTapMs <= TAP_WINDOW_MS) tapCount + 1 else 1
             lastTapMs = now
             when {
                 tapCount >= TAPS_FOR_BLACKOUT -> { tapCount = 0; BlackoutOverlay.enterBlackoutFromMain() }
-                tapCount == 1 -> singleTap(onOrb())
+                else -> { tappedOrb = onOrb(); postDelayed(tapAction, DOUBLE_TAP_MS) }
             }
         }
 
         private fun onOrb(): Boolean {
-            val l = IntArray(2); orb.getLocationOnScreen(l)   // same coordinates as the raw touch
-            return downX >= l[0] && downX <= l[0] + orb.width && downY >= l[1] && downY <= l[1] + orb.height
+            val v: View = if (thumb.visibility == VISIBLE) thumb else orb   // a playing song's cover stands in for the orb
+            val l = IntArray(2); v.getLocationOnScreen(l)   // same coordinates as the raw touch
+            return downX >= l[0] && downX <= l[0] + v.width && downY >= l[1] && downY <= l[1] + v.height
         }
 
         private fun singleTap(onOrb: Boolean) {
