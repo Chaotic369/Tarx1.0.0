@@ -821,8 +821,8 @@ class OverlayManager(internal val ctx: Context) {
         }
 
         private fun singleTap(onOrb: Boolean) {
-            // with a song, a tap anywhere opens the music card (the timer line keeps its own controls)
-            if ((!timerFaceShowing() || onOrb) && com.tarx.app.browser.NowPlaying.read(ctx) != null) {
+            // the cover or orb switches to orb-only and back; with a song, a tap elsewhere opens the music card
+            if (!onOrb && !timerFaceShowing() && com.tarx.app.browser.NowPlaying.read(ctx) != null) {
                 com.tarx.app.browser.FloatingBrowser.music(ctx)
                 return
             }

@@ -209,17 +209,20 @@ internal object LyricsPanel {
         val fill = ColorUtils.blendARGB(k.accent, white, 0.25f)
         val bar = object : View(c) {
             private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = k.dp(3).toFloat(); strokeCap = Paint.Cap.ROUND }
+            private val knob = dp(7).toFloat()      // thumb radius; the line stops this far from each end
+            private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = k.accent }
             override fun onDraw(g: Canvas) {
                 val y = height / 2f
-                val from = paint.strokeWidth / 2
+                val from = knob
                 val to = width - from
                 paint.color = Color.parseColor("#40FFFFFF"); g.drawLine(from, y, to, y, paint)
                 paint.color = fill; if (share > 0f) g.drawLine(from, y, from + (to - from) * share, y, paint)
+                g.drawCircle(from + (to - from) * share, y, knob, dot)
             }
             private var dragging = false
             override fun onTouchEvent(e: MotionEvent): Boolean {
                 if (track.length <= 0L || width <= 0) return false
-                val at = (e.x / width).coerceIn(0f, 1f)
+                val at = ((e.x - knob) / (width - 2 * knob)).coerceIn(0f, 1f)
                 when (e.actionMasked) {
                     MotionEvent.ACTION_DOWN -> { dragging = true; parent.requestDisallowInterceptTouchEvent(true) }
                     MotionEvent.ACTION_UP -> {

@@ -171,12 +171,12 @@ internal object MusicCard {
             root.clipToOutline = back != null
             val ink = if (back != null) android.graphics.Color.WHITE else k.ink
             faint = if (back != null) android.graphics.Color.parseColor("#B3FFFFFF") else k.mute
-            val button = back?.accent ?: k.ink
+            val button = ink                  // pure white over the cover, so it reads on any colour
             name.setTextColor(ink); by.setTextColor(faint); words.setTextColor(ink); pill.setTextColor(button)
-            (pill.background as? android.graphics.drawable.GradientDrawable)?.setStroke(maxOf(1, k.dp(1)), back?.accent ?: k.mute)
-            icons(controls, button); icons(mode, button); icons(expand, button); icons(shut, back?.accent ?: k.mute)
-            track1 = if (back != null) android.graphics.Color.parseColor("#40FFFFFF") else k.soft
-            track2 = back?.accent ?: k.accent
+            (pill.background as? android.graphics.drawable.GradientDrawable)?.setStroke(maxOf(1, k.dp(1)), if (back != null) button else k.mute)
+            icons(controls, button); icons(mode, button); icons(expand, button); icons(shut, if (back != null) button else k.mute)
+            track1 = if (back != null) android.graphics.Color.parseColor("#73FFFFFF") else k.soft
+            track2 = if (back != null) button else k.accent
             paintPill()
         }
 
