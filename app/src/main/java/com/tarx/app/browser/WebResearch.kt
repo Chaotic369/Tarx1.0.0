@@ -205,6 +205,32 @@ object WebResearch {
 
     fun pictures(q: String, max: Int = 6): List<String> = pictureSet(q, max).map { it.url }
 
+    /** Picture addresses for sending: the full-size original of each matching result first, its thumbnail as the spare. */
+    fun photoUrls(q: String, max: Int = 4): List<String> {
+        val words = tokens(q).filter { it.length > 1 && it !in FILLER }.distinct()
+        val query = words.joinToString(" ").ifBlank { q }
+        val html = get("https://www.bing.com/images/async?first=0&count=35&adlt=strict&q=" + Uri.encode(query), agent = DESKTOP)
+        val all = Regex("\\bm=\"(\\{[^\"]+\\})\"").findAll(html).mapNotNull { m ->
+            runCatching { JSONObject(plainJson(m.groupValues[1])) }.getOrNull()
+        }.map { PageExtract.Img(it.optString("turl"), it.optString("t").replace(Regex("[\\uE000\\uE001]"), "").trim(), it.optString("purl")) to it.optString("murl") }
+            .filter { usablePicture(it.first.url) }.toList()
+        val full = all.associate { it.first.url to it.second }
+        val good = relevant(all.map { it.first }, words).take(max)
+        val found = good.flatMap { listOf(full[it.url].orEmpty(), it.url) }.filter { usablePicture(it) }
+        return found.ifEmpty { pictures(q, max) }
+    }
+
+    /** The bytes of one picture, or null when it is not a picture, is over 8 MB or is too slow. */
+    fun photoBytes(url: String): Pair<ByteArray, String>? = runCatching {
+        http.newBuilder().callTimeout(6000, TimeUnit.MILLISECONDS).build()
+            .newCall(Request.Builder().url(url).header("User-Agent", AGENT).build()).execute().use { r ->
+                val type = r.header("Content-Type").orEmpty().substringBefore(';').trim().lowercase()
+                val source = r.body?.source()
+                if (!r.isSuccessful || type !in setOf("image/jpeg", "image/png", "image/webp") || source == null || source.request(8_000_001L)) null
+                else source.buffer.readByteArray() to type
+            }
+    }.getOrNull()
+
     // ---- the research itself ----------------------------------------------------------------------------------
 
     /**

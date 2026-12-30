@@ -841,7 +841,7 @@ object InstantControls {
         init { val l = load(ctx); openApps = l.first; rules = l.second }
         val disabledRuns = rules.filter { !it.on }.map { norm(it.run) }.toSet()
         override val phrases: List<Pair<List<String>, String>> = rules.filter { it.on }
-            .flatMap { r -> (r.say.split(',') + r.name).map { words(it) to r.run } }.filter { it.first.isNotEmpty() }.sortedByDescending { it.first.size }
+            .flatMap { r -> (r.say.split(',') + r.name).map { words(Roman.of(it)) to r.run } }.filter { it.first.isNotEmpty() }.sortedByDescending { it.first.size }
         val taught = if (openApps) ContactBook.load(ctx).apps.map { AppDef(it.packageName, it.alias) } else emptyList()
         val saved = apps + taught
         val inst = if (openApps) installed(ctx) else emptyList()
@@ -859,9 +859,9 @@ object InstantControls {
         }
         override fun app(key: String, verb: Boolean): AppDef? {
             if (!openApps) return null
-            saved.firstOrNull { squash(norm(it.label)) == key }?.let { return it }
+            saved.firstOrNull { squash(norm(Roman.of(it.label))) == key }?.let { return it }
             if (!verb) return null
-            return inst.firstOrNull { squash(norm(it.label)) == key } ?: shortcutApp(key)
+            return inst.firstOrNull { squash(norm(Roman.of(it.label))) == key } ?: shortcutApp(key)
         }
         override val noWait: Boolean = InstantControls.noWait(ctx)
         override fun mediaActive(): Boolean = com.tarx.app.browser.TarxPlayer.active || SongPlay.loading > 0 || SongPlay.last(ctx) != null ||

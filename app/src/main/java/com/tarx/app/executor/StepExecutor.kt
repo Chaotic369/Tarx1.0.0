@@ -728,6 +728,13 @@ class StepExecutor(
         return Match(node, node.bounds.cx, node.bounds.cy, "hot cache")
     }
 
+    /** A button whose exact words are in the latest screenshot text. Never for pay, send or delete buttons. */
+    private fun textOnScreen(label: String): Match? {
+        if (LabelMatch.risky(label)) return null
+        val line = ScreenIndex.findLocal(label)?.takeIf { it.idx < 0 && ScreenIndex.normalizeKey(it.label) == ScreenIndex.normalizeKey(label) } ?: return null
+        return Match(null, line.cx, line.cy, "on-screen text (OCR)")
+    }
+
     private fun moneyOrSecret(root: UiNode, label: String?): Boolean {
         val texts = root.walk().flatMap { listOfNotNull(it.text, it.contentDesc).asSequence() }.toList()
         val money = Regex("(?i)\\b(pay|paying|payment|upi|bank|transfer|send money|checkout|recharge)\\b|₹")
@@ -747,6 +754,8 @@ class StepExecutor(
             val found = try {
                 waitForScreen(step.timeoutMs) { root ->
                     val hit = NodeFinder.find(root, t, driver.screenSize(), allowPosition = false)
+                        // Not in the tree but already read off this screen: tap it now, not after the whole timeout.
+                        ?: if (ocrAllowed && readLabel != null) textOnScreen(readLabel) else null
                     // Still missing after a moment: a pop-up may be covering it. Clear it now, not after the whole timeout.
                     if (hit == null && !popupChecked && clock() - began >= 700L) { popupChecked = true; ScreenRules.handle(driver) }
                     hit

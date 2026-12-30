@@ -50,7 +50,7 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
     /** A step of this sentence was left for the model, so the ones after it are too (keeps them in order). */
     @Volatile private var leftToAi = false
 
-    val engine: StreamEngine<InstantStep> = StreamEngine(InstantGrammar { lexicon() }) { step -> found(step) }
+    val engine: StreamEngine<InstantStep> = StreamEngine(InstantGrammar { lexicon() }, Roman::of) { step -> found(step) }
 
     /** Gemini Live: phone controls, app opening and saved actions run on the phone at once; searches and everything else are done by the AI. Local mode runs every step. */
     private fun found(step: InstantStep) {
@@ -268,7 +268,7 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
 
     // ---- taps straight from the fast captions, ahead of Gemini Live's own transcript ----
     private val earlyTaps = java.util.concurrent.ConcurrentHashMap<String, Long>()
-    private val early: StreamEngine<InstantStep> = StreamEngine(InstantGrammar { lexicon() }) { step -> fromCaption(step) }
+    private val early: StreamEngine<InstantStep> = StreamEngine(InstantGrammar { lexicon() }, Roman::of) { step -> fromCaption(step) }
     @Volatile private var captionHeld = false
     /** The model is handling this sentence: captions stay quiet until it ends. */
     @Volatile private var captionMuted = false

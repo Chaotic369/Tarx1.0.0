@@ -61,6 +61,7 @@ HOW TO DO COMMON TASKS:
 - take a screenshot and send it to a person: send_media with kind screenshot. Do not take a separate screenshot first.
 - take a screenshot and search it: search_screen with no query (it reads the text on screen and searches Google). Pass query only when the user names the words.
 - send the newest photo or video: send_media with kind photo or video.
+- download a picture of someone or something and send it to a person: ONE call, send_media with query and contact. Do not call open_url, web_fetch, launch_app or any screen tool first.
 - message a person: whatsapp_message with contact and text.
 - WhatsApp group with named people, some of them admin, and a first message: launch_app WhatsApp; open the menu on the chats screen (read_screen to find it) and choose New group; search each member by name (type_text into the search field) and tap the contact so it is ticked; tap Next; type the group name into the subject field and tap Create; open the group info, then for each person to make admin open them and choose Make group admin (confirm the dialog); go back to the group chat, type the message and send it (press_key ENTER if there is no Send button). Read the screen before each step and fix small differences yourself. If someone is not found, say so and carry on with the others.
 - COMPLEX WEBSITES & APPS (browsers, WebViews, booking/rail/shopping/banking portals, dense tables):

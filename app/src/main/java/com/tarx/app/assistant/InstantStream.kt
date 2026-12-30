@@ -57,7 +57,7 @@ data class Ended(val fired: Int, val rest: String)
  * The cursor is counted in letters and digits, not words, so a recogniser that rewrites "you tube" as "youtube" or revises an
  * earlier word does not make a step run twice or swallow the next one.
  */
-class StreamEngine<S>(private val grammar: Grammar<S>, private val onStep: (S) -> Unit) {
+class StreamEngine<S>(private val grammar: Grammar<S>, private val read: (String) -> String = { it }, private val onStep: (S) -> Unit) {
     private var heard = ""
     private var doneChars = 0
     private var tailAcc = 0
@@ -87,7 +87,7 @@ class StreamEngine<S>(private val grammar: Grammar<S>, private val onStep: (S) -
     @Synchronized fun again(): Int = run(heard, false)
 
     /** Everything in [full] has been acted on outside the grammar: none of it runs or goes to the AI. */
-    @Synchronized fun swallow(full: String) { heard = full; doneChars = StreamText.squash(full).length; skipped.clear(); fired++ }
+    @Synchronized fun swallow(full: String) { heard = full; doneChars = StreamText.squash(read(full)).length; skipped.clear(); fired++ }
 
     /**
      * A live caption: [full] is the current utterance only. The recogniser does not always send the final that ends an utterance,
@@ -95,8 +95,8 @@ class StreamEngine<S>(private val grammar: Grammar<S>, private val onStep: (S) -
      * cursor of the last command swallows the next one.
      */
     @Synchronized fun caption(full: String, stale: Boolean): Int {
-        val old = StreamText.squash(heard)
-        val new = StreamText.squash(full)
+        val old = StreamText.squash(read(heard))
+        val new = StreamText.squash(read(full))
         if ((stale && new.length <= old.length) || new.take(doneChars) != old.take(doneChars) || (halted && !new.startsWith(old))) clear()
         return run(full, false)
     }
@@ -104,7 +104,7 @@ class StreamEngine<S>(private val grammar: Grammar<S>, private val onStep: (S) -
     private fun clear() { heard = ""; doneChars = 0; tailAcc = 0; halted = false; fired = 0; skipped.clear() }
 
     private fun tail(): List<String> {
-        val ws = StreamText.words(heard)
+        val ws = StreamText.words(read(heard))
         var acc = 0
         var k = 0
         while (k < ws.size && acc < doneChars) { acc += ws[k].length; k++ }
@@ -233,6 +233,7 @@ class InstantGrammar(private val lexicon: () -> Lexicon) : Grammar<InstantStep> 
                 val c = LocalIntent.Control("system_action", mapOf("key" to "media", "value" to v), "")
                 return Look.Found(InstantStep.Ctl(c), s, n)
             }
+            if (flushed) searchLast(said)?.let { return Look.Found(it, s, n) }
             verbLast(lex, said)?.let {
                 // "turn on ...", "tap on ..." are still being said: the verb comes first there, not last
                 val now = flushed || (lex.noWait && said[0] !in setOf("turn", "switch") && said[0] !in TAP_VERBS)
@@ -320,6 +321,17 @@ class InstantGrammar(private val lexicon: () -> Lexicon) : Grammar<InstantStep> 
             if (rest.size in 1..4) lex.bareScreenTarget(rest.joinToString(" "))?.let { return Look.Found(it, 0, n) }
         }
         return Look.Wait
+    }
+
+    /** Hindi word order: "youtube par lofi search karo". Runs only once the sentence has ended. */
+    private fun searchLast(said: List<String>): InstantStep? {
+        var e = said.size
+        while (e > 0 && said[e - 1] in HELPERS) e--
+        if (e < 4 || said[e - 1] != "search" || said[1] !in POST) return null
+        val target = TARGETS[said[0]] ?: return null
+        val query = said.subList(2, e - 1)
+        if (query.any { it == "search" || it == "aur" || it == "phir" || it in CONNECT || it in FREE_TEXT }) return null
+        return InstantStep.Search(query.joinToString(" "), target, false)
     }
 
     /** The whole sentence, however it was put together. Search and play stay with their own paths. */

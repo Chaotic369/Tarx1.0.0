@@ -1493,6 +1493,46 @@ class LiveSession(internal val app: TarxApp) {
         }
 
         /**
+         * Waits for [q] before a tap and returns the moment it can be found: live tree, hot cache, then the text on a
+         * fresh screenshot. Looks again whenever the screen changes and keeps the cache updated meanwhile.
+         * Not found: at least 3 s, longer (8 s at most) while a loader shows or the screen keeps changing.
+         */
+        private suspend fun awaitTappable(q: String, stopAt: Int) {
+            val svc = TarxAccessibilityService.instance ?: return
+            val drv = svc.driver()
+            val target = Target(text = q, contentDesc = q)
+            val began = System.currentTimeMillis()
+            var seen = -1L
+            var lookedAt = 0L
+            var seenText: Any? = null
+            var eye: Job? = null   // reads the screenshot beside the loop, so it never delays a button the tree already has
+            while (stopSeq == stopAt && active.value) {
+                val ev = drv.lastUiEventMs()
+                val since = System.currentTimeMillis() - lookedAt
+                // on a change or new screenshot text, and every 400 ms for screens that report nothing
+                if ((ev != seen && since >= 30L) || ScreenIndex.ocr !== seenText || since >= 400L) {
+                    seen = ev
+                    seenText = ScreenIndex.ocr
+                    val there = try {
+                        drv.root()?.let { com.tarx.app.executor.NodeFinder.find(it, target, drv.screenSize(), allowPosition = false) } != null ||
+                            com.tarx.app.executor.HotCache.has(svc, q) || run {
+                                if (ScreenIndex.dirty) svc.refreshNow()
+                                (ScreenIndex.findLocal(q) != null).also { found ->
+                                    if (!found && eye?.isActive != true) eye = scope.launch(Dispatchers.Default) { runCatching { com.tarx.app.executor.HotFrame.capture(svc) } }
+                                }
+                            }
+                    } catch (e: CancellationException) { throw e } catch (e: Exception) { false }
+                    if (there) return
+                    lookedAt = System.currentTimeMillis()
+                }
+                val now = System.currentTimeMillis()
+                val settled = !ScreenIndex.hasLoader && now - drv.lastUiEventMs() >= 500L
+                if (now - began >= 8_000L || (now - began >= 3_000L && settled)) return
+                delay(10L)
+            }
+        }
+
+        /**
          * Runs a whole plan on the phone without asking the model between steps. One step per line:
          * open|App, tap|Label, type|Field|Text, key|ENTER, scroll|down, wait|Text.
          * Every step goes through [exec], so rules and pay/risk guards still apply. Stops at the first step that is not clean.
@@ -1524,7 +1564,6 @@ class LiveSession(internal val app: TarxApp) {
                 if (stopSeq != stopAt || !active.value) return Res(false, "FAILED: stopped by the user before step ${i + 1}.\n$done", desc)
                 val began = System.currentTimeMillis()
                 // Wait for the button to appear: returns as soon as it is visible, so a loading screen does not fail the tap.
-                if (call.first == "tap_element") exec("wait_until", args("condition" to call.second["query"]!!.let { (it as JsonPrimitive).content }, "timeoutMs" to "4000"))
                 val r = exec(call.first, call.second)
                 val label = if (call.first == "type_text") "type" else line
                 done.append("${i + 1}. $label: ${if (r.ok) "ok" else "stopped"} (${System.currentTimeMillis() - began} ms)\n")
@@ -1826,6 +1865,7 @@ class LiveSession(internal val app: TarxApp) {
                                 "tap_element" -> { val q = s("query"); val dbl = b("doubleTap"); desc = (if (dbl) "Double-tap " else "Tap ") + "\"$q\""; // an icon with no label, known by name from the hot cache: tapped through the same checks as tap_node
                                     val ref = com.tarx.app.executor.TapRecall.isReference(q) && com.tarx.app.executor.TapRecall.has()
                                     if (!ref && com.tarx.app.data.SpeedMode.accurate(app) && (ScreenIndex.dirty || !ScreenIndex.snapshot.complete)) runCatching { drv.snapshot() }
+                                    if (!ref) awaitTappable(q, stopSeq)
                                     val cached = if (ref) com.tarx.app.executor.TapRecall.find(q) ?: throw StepFailure("I can't tell which one you mean on this screen.") else ScreenIndex.findLocal(q)
                                     // found by one of its other names ("search bar"): the tree search below would not know it
                                     val byAlias = cached?.takeIf { n -> n.idx >= 0 && (n.aliases.any { ScreenIndex.normalizeKey(it) == ScreenIndex.normalizeKey(q) } || ScreenIndex.normalizeKey(q) !in ScreenIndex.normalizeKey(n.label)) }
@@ -2243,10 +2283,14 @@ class LiveSession(internal val app: TarxApp) {
                     val kind = s("kind").lowercase().ifBlank { "screenshot" }
                     val who = s("contact").trim().ifBlank { throw StepFailure("Who should I send it to?") }
                     contactDoubt(who)?.let { throw StepFailure(it) }
-                    desc = "Send $kind to $who"
+                    val web = s("query").trim()
+                    desc = if (web.isEmpty()) "Send $kind to $who" else "Send photo of $web to $who"
                     val pkg = Messaging.whatsappPkg(app) ?: throw StepFailure("FAILED: WhatsApp is not installed.")
                     val (label, digits) = Messaging.resolve(app, who) ?: throw StepFailure("FAILED: I could not find \"$who\" on WhatsApp. Check that the contact has a phone number.")
                     val (uri, mime) = (when {
+                        // Never falls back to the gallery: a failed web fetch must not send some other picture.
+                        web.isNotEmpty() -> Messaging.saveWebPhoto(app, web)
+                            ?: throw StepFailure("FAILED: no picture of \"$web\" could be downloaded. Nothing was sent.")
                         kind.contains("screen") -> Messaging.saveScreenshot(app, svc)
                         kind.contains("file") || kind.contains("doc") || kind.contains("download") || kind.contains("pdf") -> Messaging.newestDownload(app) ?: Messaging.newestMedia(app, kind)
                         else -> Messaging.newestMedia(app, kind)
