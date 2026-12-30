@@ -823,7 +823,7 @@ class LiveSession(internal val app: TarxApp) {
         putJsonObject("setup") {
             put("model", "models/$liveModel")
             putJsonObject("generationConfig") { putJsonArray("responseModalities") { add("AUDIO") }; putJsonObject("speechConfig") { putJsonObject("voiceConfig") { putJsonObject("prebuiltVoiceConfig") { put("voiceName", Voices.forModel(sessionVoice, liveModel)) } } } }
-            putJsonObject("systemInstruction") { putJsonArray("parts") { addJsonObject { put("text", SYSTEM + "\n\nSCRIPT: speak, write and type only in English or Hinglish using Latin letters. Never use Devanagari unless the user explicitly asks for it." + policy + wakeRule + (if (com.tarx.app.data.SpeedMode.accurate(app)) ACCURACY_RULE + LessonStore.PROMPT + "\nBefore every tap: compare the elements that fit by label, type and position, and after the tap check the screen changed as expected. If two still fit, ask. In the screen list, ocr= is text seen in the picture on an unlabelled control and near= is the text beside one of several same-named controls: use them to pick the right number." else "") + (if (fastVad) LIVE_FACTS else "") + WEB_RULE + (if (FastBrain.on(app)) "" else QUERY_RULE) + SCREEN_RULE + diet.note + userMemoryNote() + alfredNote() + Brain.RULE + Humour.rule(app.latestPrefs.humour) + BUDDY_VOICE + app.getSharedPreferences("tarx_voice", android.content.Context.MODE_PRIVATE).getString("style", "").orEmpty().let { if (it.isEmpty()) "" else "\n\nSPEAKING STYLE: speak every reply with a strong, clearly audible $it accent or style, whatever language you speak." } + ContactBook.note(app) + InstantControls.note(app) + TaskPlan.note(app).let { if (it.isEmpty()) "" else "\n\nUNFINISHED from earlier (continue only if the user wants it): $it" } + (if (InstantControls.instantOn(app)) instantPrompt else "") + (if (catalog.isNotBlank()) "\n\nSaved skills:\n$catalog" else "\n\nSaved skills: none yet.") + (if (recent.isNotBlank()) "\n\nPast requests (Tarx's memory of earlier sessions, newest first; NOT the phone's recent apps):\n$recent" else "")) } } }
+            putJsonObject("systemInstruction") { putJsonArray("parts") { addJsonObject { put("text", SYSTEM + "\n\n" + DuplexSocket.ACTION_FIRST + "\n\nSCRIPT: speak, write and type only in English or Hinglish using Latin letters. Never use Devanagari unless the user explicitly asks for it." + policy + wakeRule + (if (com.tarx.app.data.SpeedMode.accurate(app)) ACCURACY_RULE + LessonStore.PROMPT + "\nBefore every tap: compare the elements that fit by label, type and position, and after the tap check the screen changed as expected. If two still fit, ask. In the screen list, ocr= is text seen in the picture on an unlabelled control and near= is the text beside one of several same-named controls: use them to pick the right number." else "") + (if (fastVad) LIVE_FACTS else "") + WEB_RULE + (if (FastBrain.on(app)) "" else QUERY_RULE) + SCREEN_RULE + diet.note + userMemoryNote() + alfredNote() + Brain.RULE + Humour.rule(app.latestPrefs.humour) + BUDDY_VOICE + app.getSharedPreferences("tarx_voice", android.content.Context.MODE_PRIVATE).getString("style", "").orEmpty().let { if (it.isEmpty()) "" else "\n\nSPEAKING STYLE: speak every reply with a strong, clearly audible $it accent or style, whatever language you speak." } + ContactBook.note(app) + InstantControls.note(app) + TaskPlan.note(app).let { if (it.isEmpty()) "" else "\n\nUNFINISHED from earlier (continue only if the user wants it): $it" } + (if (InstantControls.instantOn(app)) instantPrompt else "") + (if (catalog.isNotBlank()) "\n\nSaved skills:\n$catalog" else "\n\nSaved skills: none yet.") + (if (recent.isNotBlank()) "\n\nPast requests (Tarx's memory of earlier sessions, newest first; NOT the phone's recent apps):\n$recent" else "")) } } }
             putJsonObject("contextWindowCompression") { putJsonObject("slidingWindow") {} }
             putJsonObject("sessionResumption") { resumeHandle?.let { put("handle", it) } }   // a dropped or timed-out connection continues the same conversation
             val vad = TurnTiming.of(InstantControls.instantOn(app), app.latestPrefs.silenceSec)
@@ -889,7 +889,7 @@ class LiveSession(internal val app: TarxApp) {
             if ((sc["interrupted"] as? JsonPrimitive)?.booleanOrNull == true && !selfEchoInterrupt()) { TurnTimeline.interrupted(); clearPlayback() }
             ((sc["modelTurn"] as? JsonObject)?.get("parts") as? JsonArray)?.forEach { p ->
                 val data = (((p as? JsonObject)?.get("inlineData") as? JsonObject)?.get("data") as? JsonPrimitive)?.contentOrNull
-                if (data != null && !executing && !muteTurn && gate.acceptServerAudio(System.currentTimeMillis()) && !suppressing() && (turnAudioOpen || gateOkSoft())) { turnAudioOpen = true; TurnTimeline.audioIn(); val pcm = Base64.decode(data, Base64.DEFAULT); if (holdReply) heldAudio.add(pcm) else playQueue.trySend(pcm) }
+                if (data != null && !executing && !muteTurn && gate.acceptServerAudio(System.currentTimeMillis()) && !suppressing() && (turnAudioOpen || gateOkSoft())) { turnAudioOpen = true; TurnTimeline.audioIn(); val pcm = Base64.decode(data, Base64.DEFAULT); if (holdReply) heldAudio.add(pcm) else { capAudio(pcm.size); playQueue.trySend(pcm) } }
             }
             ((sc["inputTranscription"] as? JsonObject)?.get("text") as? JsonPrimitive)?.contentOrNull?.let { addSpeech("you", it) }
             ((sc["outputTranscription"] as? JsonObject)?.get("text") as? JsonPrimitive)?.contentOrNull?.let { if (!executing && !muteTurn && gateOkSoft() && !suppressing()) ReplyGuard.cleanSpoken(it).takeIf { c -> c.isNotEmpty() }?.let { c -> if (holdReply) heldText.append(c) else addSpeech("tarx", c) } }
@@ -910,7 +910,7 @@ class LiveSession(internal val app: TarxApp) {
                     addEntry("info", "Held back an unproven \"done\"", false)
                     guardReply(claimed)
                 } else if (!muteTurn) {
-                    synchronized(heldAudio) { heldAudio.forEach { playQueue.trySend(it) } }
+                    synchronized(heldAudio) { heldAudio.forEach { capAudio(it.size); playQueue.trySend(it) } }
                     if (heldText.isNotEmpty()) addSpeech("tarx", heldText.toString())
                 }
                 heldAudio.clear(); heldText.setLength(0)
@@ -1273,6 +1273,8 @@ class LiveSession(internal val app: TarxApp) {
                 }
             }
         }
+        // Android 12+ otherwise starts only when the 1 s buffer is full: start after 100 ms of audio.
+        if (android.os.Build.VERSION.SDK_INT >= 31) runCatching { t.setStartThresholdInFrames(rate / 10) }
         t.play()
         val q = playQueue
         playJob = scope.launch(Dispatchers.IO) {
@@ -1309,6 +1311,7 @@ class LiveSession(internal val app: TarxApp) {
     private fun clearPlayback() {
         heldAudio.clear(); heldText.setLength(0)
         turnAudioOpen = false
+        capJob?.cancel(); capEnd = 0L
         OrbAudio.hush()
         while (playQueue.tryReceive().isSuccess) { }
         track?.let { runCatching { it.pause(); it.flush(); it.play() } }
@@ -3159,8 +3162,41 @@ class LiveSession(internal val app: TarxApp) {
             }
         }
         app.overlay.setLiveMode(if (kind == "you") OverlayManager.ORB_LISTENING else OverlayManager.ORB_SPEAKING)
+        if (kind == "tarx" && !localMode && liveModel != DuplexSocket.MODEL) { paceCaption(); return }   // Duplex paces at the socket
         if (kind != "you" || captioner?.live() != true) app.overlay.updateLive((if (kind == "you") "You: " else "Tarx: ") + Roman.of(buf.toString().trim()).takeLast(110))
         publish(LiveEntry(System.currentTimeMillis(), kind, com.tarx.app.data.Redact.text(Roman.of(buf.toString().trim()))))
+    }
+
+    // Tarx's caption follows its voice instead of running ahead of it.
+    private var capStart = 0L
+    private var capEnd = 0L
+    private var capJob: Job? = null
+
+    private fun capAudio(bytes: Int) {
+        val now = System.currentTimeMillis()
+        if (now > capEnd + 1_000L) capStart = now + 120L
+        capEnd = maxOf(capEnd, now + 120L) + bytes / 48   // 24 kHz 16-bit mono
+    }
+
+    private fun paceCaption() {
+        if (capJob?.isActive == true) return
+        capJob = scope.launch {
+            var shown = 0
+            val at = System.currentTimeMillis()
+            while (lastKind == "tarx") {
+                val text = Roman.of(buf.toString().trim())
+                val now = System.currentTimeMillis()
+                var n = if (now >= capEnd) text.length else ((now - capStart) / 65L).toInt().coerceIn(0, text.length)
+                if (n < text.length) n = text.lastIndexOf(' ', n) + 1
+                if (n > shown) {
+                    shown = n
+                    val part = text.take(n).trim()
+                    app.overlay.updateLive("Tarx: " + part.takeLast(110))
+                    publish(LiveEntry(at, "tarx", com.tarx.app.data.Redact.text(part)))
+                }
+                delay(80L)
+            }
+        }
     }
 
     /** Like addSpeech, but [full] replaces the line instead of being appended (the local recognizer revises its whole partial text). */
