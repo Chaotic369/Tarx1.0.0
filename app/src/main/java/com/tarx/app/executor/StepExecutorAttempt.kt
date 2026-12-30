@@ -320,9 +320,9 @@ internal suspend fun StepExecutor.attemptStep(
         if (k.isEmpty()) throw StepFailure("SYSTEM needs key=value")
         driver.system(k, v)
     }
-    StepType.SWIPE -> {
-        if (step.value == "down" && BrowserGuard.isBrowser(driver.currentPackage()) && BrowserGuard.atTop(driver.root()))
-            return "Already at the top of the page: did not swipe down, because that would reload it"
+    StepType.SWIPE -> if (step.value == "down" && BrowserGuard.isBrowser(driver.currentPackage()) && BrowserGuard.atTop(driver.root()))
+        "Already at the top of the page: did not swipe down, because that would reload it"
+    else {
         val before = driver.root()?.signature()
         if (!driver.swipe(step.value ?: "up")) throw StepFailure("Swipe gesture was rejected")
         val changed = waitFor(minOf(step.timeoutMs, 1500L)) { driver.root()?.signature() != before }
