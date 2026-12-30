@@ -40,6 +40,12 @@ object SongPick {
             s += kotlin.math.log10(v.views.coerceAtLeast(1).toDouble())
             return s - i * 0.8
         }
+        // A remembered line from the middle of a song is rarely in any title: trust the search engine's own order,
+        // which matches lyrics, instead of letting view counts push one popular song to the top.
+        if (asked.size >= 4 && found.none { v -> asked.count { it in words(v.title) } * 10 >= asked.size * 6 }) {
+            val song = found.firstOrNull { v -> v.seconds !in 1..59 && v.seconds <= 600 && JUNK.none { it in words(v.title) && it !in said } }
+            if (song != null) return song.id
+        }
         return found.withIndex().maxByOrNull { score(it.index, it.value) }?.value?.id
     }
 }

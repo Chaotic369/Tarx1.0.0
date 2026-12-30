@@ -57,7 +57,12 @@ object ScreenIndex {
     /** Accuracy mode: no near-miss guesses, only what is really written. */
     @Volatile var strict = false
 
-    fun findLocal(rawQuery: String): IndexedNode? {
+    private val PRIVATE_TAB = Regex("(?i)incognito|private tab")
+
+    fun findLocal(rawQuery: String): IndexedNode? =
+        findAny(rawQuery)?.takeUnless { PRIVATE_TAB.containsMatchIn(it.label) && !PRIVATE_TAB.containsMatchIn(rawQuery) }
+
+    private fun findAny(rawQuery: String): IndexedNode? {
         val snap = snapshot
         val key = normalizeKey(rawQuery)
         // a number like "like 2" points somewhere else once anything changes: never guess it from an old read

@@ -178,6 +178,8 @@ object SongPlay {
     suspend fun play(ctx: Context, q: String, named: String? = askedPlayer): Boolean {
         val t0 = android.os.SystemClock.elapsedRealtime()
         val stopped = stops
+        // Asked again for the same words a little later: the last pick was wrong, so move to the next one.
+        if (songKey(q) == songKey(lastQuery) && System.currentTimeMillis() - lastAt in 15_000L..180_000L) reject(ctx)
         prefs(ctx).edit().putString("last song query", q).apply()
         loading++
         var hit: String? = null
@@ -192,8 +194,19 @@ object SongPlay {
         // Nothing else was found: a bare search page would only start the refused video again.
         if (id == null && skippedFor == songKey(q)) return false
         Perf.log("song.id", android.os.SystemClock.elapsedRealtime() - t0, if (hit != null) "cached" else "searched")
-        val ok = if (other == null) com.tarx.app.browser.TarxPlayer.play(ctx, id, q) || com.tarx.app.browser.TarxPlayer.startedLate(ctx, id, q)
+        var ok = if (other == null) com.tarx.app.browser.TarxPlayer.play(ctx, id, q) || com.tarx.app.browser.TarxPlayer.startedLate(ctx, id, q)
         else withContext(Dispatchers.Main) { com.tarx.app.browser.TarxPlayer.stop(); openOutside(ctx, other, q, id) }
+        var tried = id
+        var tries = 0
+        while (!ok && other == null && tried != null && tries++ < 2 && stopped == stops) {
+            turnedDown[tried] = System.currentTimeMillis()
+            prefs(ctx).edit().remove(q).remove(songKey(q)).apply()
+            pending = null
+            val next = lookup(ctx, q).await()
+            if (next == null || refused(next) || stopped != stops) break
+            tried = next; lastId = next
+            ok = com.tarx.app.browser.TarxPlayer.play(ctx, next, q) || com.tarx.app.browser.TarxPlayer.startedLate(ctx, next, q)
+        }
         if (!ok) prefs(ctx).edit().remove(q).remove(songKey(q)).apply()   // never keep an id that did not play: search afresh next time
         Perf.log("song.sound", android.os.SystemClock.elapsedRealtime() - t0, if (ok) "playing" else "failed")
         return ok
@@ -226,7 +239,7 @@ object SongPlay {
             if (left.decrementAndGet() == 0) out.complete(null)
         }
         // The API reads several results and picks; the bare results page only steps in if that is slow or finds nothing.
-        val api = source(0L) { search(q, slow) }
+        val api = source(0L) { search((if (skippedFor == songKey(q)) identify(q) else null) ?: q, slow) }
         scope.launch {
             withTimeoutOrNull(2_500L) { api.join() }
             source(0L) { searchHtml(q) }
@@ -247,6 +260,28 @@ object SongPlay {
             if (!r.isSuccessful) null else best(q, JSONObject(r.body?.string().orEmpty()))
         }
     }
+
+    /** For a remembered line: ask which song "<line> lyrics" is, and return that title. Null keeps the words as said. */
+    private fun identify(q: String): String? = runCatching {
+        if (q.split(' ').size < 4) return null
+        val who = JSONObject().put("clientName", "WEB").put("clientVersion", "2.20261201.00.00").put("hl", "en").put("gl", "IN")
+        val body = JSONObject().put("context", JSONObject().put("client", who)).put("query", "$q lyrics").put("params", "EgIQAQ==")
+        val req = Request.Builder().url("https://www.youtube.com/youtubei/v1/search?prettyPrint=false")
+            .post(body.toString().toRequestBody("application/json".toMediaType())).build()
+        val text = http.newCall(req).execute().use { it.body?.string().orEmpty() }
+        var title: String? = null
+        fun walk(n: Any?) {
+            if (title != null) return
+            if (n is JSONObject) {
+                title = n.optJSONObject("videoRenderer")?.optJSONObject("title")?.optJSONArray("runs")?.optJSONObject(0)?.optString("text")
+                n.keys().forEach { walk(n.opt(it)) }
+            } else if (n is JSONArray) for (i in 0 until n.length()) walk(n.opt(i))
+        }
+        walk(JSONObject(text).opt("contents"))
+        Roman.of(title.orEmpty()).split('|', '-', '(', '[', ':').map {
+            it.replace(Regex("(?i)\\b(lyrics?|lyrical|full|song|video|official|audio)\\b"), " ").replace(Regex("\\s+"), " ").trim()
+        }.filter { it.isNotEmpty() }.take(2).joinToString(" ").takeIf { it.length > 2 }
+    }.getOrNull()
 
     /** Second source: the first video in YouTube's own results page, read from its HTML. */
     private fun searchHtml(q: String): String? {

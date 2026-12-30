@@ -54,7 +54,9 @@ object DiagReport {
         section("FAILED ENTRIES") { all.filter { !it.ok }.joinToString("\n") { "${time(it.at)} ${it.kind}: ${it.text}" } }
         section("REQUEST EXPLANATIONS") {
             turns.joinToString("\n\n") { t ->
-                "${time(t.startAt)} heard: ${t.heard}\n brain: ${t.brain} (${t.reason})\n understood: ${t.understood}\n did: " +
+                "${time(t.startAt)} heard: ${t.heard}" +
+                    (if (t.brain.isNotBlank()) "\n brain: ${t.brain}" + (if (t.reason.isNotBlank()) " (${t.reason})" else "") else "") +
+                    (if (t.calls.isNotEmpty()) "\n asked for: " + t.calls.joinToString("; ") else "") + "\n did: " +
                     t.did.joinToString("; ") { (if (it.ok) "OK " else "FAIL ") + it.text } + "\n said: ${t.said}"
             }
         }

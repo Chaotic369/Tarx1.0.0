@@ -134,9 +134,10 @@ class SkillEngine(private val app: TarxApp) {
 
     @Volatile private var lastSavedId = 0L
 
-    private fun draftName(r: TaskRecord): String {
+    private suspend fun draftName(r: TaskRecord): String {
         val time = java.text.SimpleDateFormat("d MMM HH:mm", java.util.Locale.getDefault()).format(java.util.Date(r.startedAt.takeIf { it > 0 } ?: System.currentTimeMillis()))
-        val base = r.goal.trim().take(32).ifBlank { r.pkg?.substringAfterLast('.')?.replaceFirstChar { it.uppercase() }?.let { "$it task" } ?: "Task" }
+        val label = r.pkg?.let { p -> app.repo.installedApps().firstOrNull { it.packageName == p }?.label }
+        val base = label?.let { "$it task" } ?: "Task"
         return "$base ($time)"
     }
 
@@ -184,6 +185,7 @@ class SkillEngine(private val app: TarxApp) {
      * Returns a line for the log when something was saved.
      */
     suspend fun learnRepeat(sentence: String, trace: SkillTrace): String? {
+        if (!runCatching { app.settings.prefsNow().autoSaveTasks }.getOrDefault(false)) return null
         val rec = trace.current() ?: return null
         // Steps that started from other words, or were saved already, do not belong to this sentence.
         if (rec.savedAs.isNotBlank() || (trace.said.isNotBlank() && norm(trace.said) != norm(sentence))) return null

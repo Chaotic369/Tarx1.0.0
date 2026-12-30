@@ -21,7 +21,12 @@ object TaskPlan {
                 val parts = value.split('\n', ';').map { it.trim() }.filter { it.isNotEmpty() }
                 if (parts.size > TaskGuard.MAX_STEPS) return "FAILED: ${parts.size} steps is too many for one plan. Set the first ${TaskGuard.MAX_STEPS}, and set the rest after those are done."
                 if (parts.any { "=>" !in it }) return "FAILED: write every step as step => text that will be on screen when it is finished. Use => - only if no text can show it."
-                parts.forEach { steps += " " + com.tarx.app.data.Redact.text(it) }
+                parts.forEach { p ->
+                    // "1 => open a new tab" is backwards: the number is not the step and the step is not screen text.
+                    val right = p.substringAfter("=>").trim()
+                    val fixed = if (p.substringBefore("=>").trim().trimEnd('.').toIntOrNull() != null && right.length > 1) "$right => -" else p
+                    steps += " " + com.tarx.app.data.Redact.text(fixed)
+                }
                 if (steps.isEmpty()) return "FAILED: give the steps in value, separated by semicolons."
             }
             "done" -> {

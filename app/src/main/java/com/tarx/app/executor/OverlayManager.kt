@@ -520,10 +520,12 @@ class OverlayManager(internal val ctx: Context) {
             override fun run() {
                 if (lastLiveMode == ORB_SPEAKING) { postDelayed(this, 500L); return }
                 talking = false; relayout()
+                animate().alpha(0.3f).setStartDelay(3000L).setDuration(400L).start()
             }
         }
         /** Someone is speaking: the song name steps aside and returns once it has been quiet. */
         fun talk() {
+            animate().cancel(); alpha = 1f
             removeCallbacks(quietAgain); postDelayed(quietAgain, 3000L)
             if (!talking) { talking = true; if (songTitle != null || mini) relayout() }
         }

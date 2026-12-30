@@ -753,7 +753,9 @@ class TarxAccessibilityService : AccessibilityService() {
                 "all_apps" -> if (Build.VERSION.SDK_INT >= 32) GLOBAL_ACTION_ACCESSIBILITY_ALL_APPS else return false
                 else -> return false
             }
-            return performGlobalAction(a).also { if (it) ScreenIndex.invalidate() }
+            // Android returns false when the shade is already closed: that is not "unsupported".
+            val done = performGlobalAction(a) || action.trim().lowercase() == "dismiss_shade"
+            return done.also { if (it) ScreenIndex.invalidate() }
         }
 
         override suspend fun system(key: String, value: String) = SystemControl.run(this@TarxAccessibilityService, this, key, value)

@@ -109,6 +109,8 @@ class ResearchEngine(private val dir: File, private val geminiKey: String, priva
         val generic = setOf("waterfall", "waterfalls", "falls", "hill", "hills", "temple", "park", "picnic", "spot", "river", "lake", "forest", "garden", "point", town.lowercase())
         val own = name.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length > 2 && it !in generic }
         val text = flat(label)
+        val junk = listOf("replica", "drawing", "illustration", "sketch", "watermark", "clipart", "miniature")
+        if (junk.any { it in text && it !in flat(name) }) return false
         return if (own.isEmpty()) flat(name) in text else own.all { it in text }
     }
 

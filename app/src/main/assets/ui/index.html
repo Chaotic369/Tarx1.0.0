@@ -67,10 +67,6 @@ a{color:var(--ac)}
 #acglow{position:absolute;left:0;right:0;top:0;height:44%;pointer-events:none;background:radial-gradient(75% 80% at 50% 0%,color-mix(in srgb,var(--ac) 17%,transparent),transparent 72%)}
 html[data-theme=light] #acglow{background:radial-gradient(85% 85% at 50% 0%,color-mix(in srgb,var(--ac) 14%,transparent),transparent 75%)}
 #banner,#edgefx{display:none}
-/* dark-theme wallpapers chosen in Settings > Look */
-#ph.softglow #acglow{height:100%;background:linear-gradient(to top,hsl(calc(212deg + var(--orbhue,0deg)) 89% 37% / .6),hsl(calc(212deg + var(--orbhue,0deg)) 92% 13% / .6) 35%,transparent 62%)}
-#ph.waves #acglow{height:100%;background:var(--waves,url('file:///android_asset/ui/waves.svg')) center/cover}
-#ph.noglow #acglow{display:none}
 main{position:relative;z-index:1;flex:1;min-height:0}
 .scr{position:absolute;inset:0;display:none;flex-direction:column;min-height:0}
 .scr.on{display:flex;animation:scrIn .28s var(--ease)}
@@ -516,10 +512,6 @@ html body #set#set .accb>.sndrec{background:color-mix(in srgb,var(--ac) 14%,tran
 .swt.cust{background:conic-gradient(#f43f5e,#f59e0b,#22c55e,#06b6d4,#6366f1,#d946ef,#f43f5e);color:#fff}
 .cpb{display:inline-flex;align-items:center;gap:9px;flex:none;min-height:36px;padding:5px 13px 5px 6px;border-radius:99px;background:var(--sf2);font-family:ui-monospace,Menlo,monospace;font-size:12px;text-transform:lowercase}
 .cpb i{width:24px;height:24px;flex:none;border-radius:50%;background:var(--cpc,#fff);}
-.wp{padding:14px}
-.wp>div:first-child{font-weight:600}
-.wp [data-wp]:not(.chip){}
-.wp [data-wp][aria-pressed=true]{border-color:var(--ac)!important}
 
 /* live previews: miniatures of the floating widgets */
 .ovp{position:relative;height:auto;min-height:190px;border-radius:18px}
@@ -645,13 +637,15 @@ html[data-theme=dark] #nvfab{color:#fff;background:radial-gradient(circle at 32%
 #home #orb::before,#home #orb.gl::before,#home #orb.frames::before{}
 #hcap{font-family:Manrope,sans-serif;font-size:16px;line-height:1.55;font-weight:500;letter-spacing:-.005em}
 #hcap b{font-size:12px;font-weight:700;letter-spacing:.01em}
+.agrid.one{grid-template-columns:1fr}
+html body .appic,html body .acard:nth-of-type(n) .appic{background:transparent!important;border:0!important;box-shadow:none!important}
+.appic img{width:40px!important;height:40px!important}
+#ctlPg{padding-bottom:96px}
 </style>
 <style id="patch">
 /* Position knobs: bigger --orb-down moves the home orb lower, bigger --nav-up lifts the bottom bar. */
 :root{--orb-down:0px;--nav-up:0px}
 
-/* Accent glow and Flow waves draw on #acglow, which the theme rules above hide. */
-html[data-theme=dark] #ph.softglow #acglow,html[data-theme=dark] #ph.waves #acglow{display:block!important}
 
 /* Self patch: put new UI overrides here, at the end. Use the colour tokens (var(--sf), var(--tx), var(--ac)) so both themes work. */
 
@@ -1220,7 +1214,10 @@ function renderApps(){
   const inst=q?pickList.filter(a=>!S.apps.some(x=>x.packageName===a.p)&&(a.label.toLowerCase().includes(q)||a.p.toLowerCase().includes(q))).slice(0,12):[];
   const instH=inst.length?'<span class="albl" style="padding:8px 2px 4px">Installed apps · Tap to add</span>'+inst.map(a=>'<button class="pi" data-a="pickApp" data-p="'+esc(a.p)+'" data-l="'+esc(a.label)+'">'+appIcon(a.p)+'<span class="sp" style="min-width:0"><b>'+esc(a.label)+'</b><span class="mono" style="display:block">'+esc(a.p)+'</span></span>'+ic('plus')+'</button>').join(''):'';
   const lr=(S.learned||[]).filter(k=>!q||k.name.toLowerCase().includes(q));
-  const lrH=lr.length?'<div class="card" style="gap:6px"><div class="row"><b class="sp">Learned from Live mode</b><span class="chip g" style="font-size:10px">'+lr.length+'</span></div><div class="mut">Tap any skill to run, rename, or edit its steps.</div><div class="agrid">'+lr.map(k=>'<button class="chip" data-a="openAct" data-id="'+k.id+'">'+ic('spark')+'<span>'+esc(k.name)+'<small>'+k.steps+' steps'+' · '+esc(k.score||'')+'</small>'+laneTag(k.id)+'</span></button>').join('')+'</div></div>':'';
+  const isDraft=k=>/\(\d{1,2} \S+ \d\d:\d\d\)$/.test(k.name);
+  const skillB=k=>'<button class="chip" data-a="openAct" data-id="'+k.id+'">'+ic('spark')+'<span>'+esc(k.name)+'<small>'+k.steps+' steps</small></span></button>';
+  const kept=lr.filter(k=>!isDraft(k)), drafts=lr.filter(isDraft);
+  const lrH=lr.length?'<div class="card" style="gap:6px"><b>Your skills</b><div class="agrid one">'+kept.map(skillB).join('')+'</div>'+(kept.length?'':'<div class="mut">No named skills yet. Say “save this” after a task.</div>')+(drafts.length?'<details'+(q?' open':'')+'><summary style="min-height:48px;line-height:48px">Drafts ('+drafts.length+')</summary><div class="agrid one">'+drafts.map(skillB).join('')+'</div></details>':'')+'</div>':'';
   if(!S.apps.length&&!q&&!lrH){$('apps').innerHTML='<div class="card" style="gap:10px"><h3>No apps added yet</h3><div class="mut">Add an app to automate tasks with AI, record gestures, or build custom step-by-step workflows.</div><div class="row"><button class="btn" data-a="openPick">'+ic('plus')+' Add app</button></div></div>';return}
   $('apps').innerHTML=lrH+list.map(appCard).join('')+instH||'<div class="card mut">'+(pickList.length?'No matching apps found.':'Loading installed apps…')+'</div>';
 }
@@ -1894,7 +1891,15 @@ function insRow(c,i){
 }
 function insList(){
   const q=INS_Q.trim().toLowerCase(),el=$('insL');if(!el)return;
-  el.innerHTML=INS.list.map((c,i)=>(!q||String(c.name||'').toLowerCase().includes(q)||String(c.run||'').toLowerCase().includes(q)||String(c.say||'').toLowerCase().includes(q))?insRow(c,i):'').join('')||'<div class="mut" style="padding:14px 16px">No matching controls.</div>';
+  const groups=[['Torch',/torch|flash/i],['Sound',/volume|mute|silent|vibrat|ring/i],['Music',/play|pause|song|music(?!.*open)|next|previous/i],['Open apps and settings',/^open |settings/i],['Other',/./]];
+  const by=groups.map(()=>'');
+  INS.list.forEach((c,i)=>{
+    const t=[c.name,c.run,c.say].join(' ').toLowerCase();if(q&&!t.includes(q))return;
+    const n=String(c.name||c.run||'');
+    const g=/^open /i.test(n)?3:groups.findIndex(x=>x[1].test(n));
+    by[g<0?4:g]+=insRow(c,i);
+  });
+  el.innerHTML=groups.map((g,i)=>by[i]?'<b style="display:block;padding:16px 14px 6px">'+g[0]+'</b>'+by[i]:'').join('')||'<div class="mut" style="padding:14px 16px">No matching controls.</div>';
 }
 function renderIns(){
   INS.apps=true;
@@ -1902,7 +1907,7 @@ function renderIns(){
     +'<div class="ctltop"><input id="insQ" class="f" type="search" data-in="insQ" placeholder="Search…" value="'+esc(INS_Q)+'"><button class="btn'+(S.insAddOpen?' g':'')+'" data-a="insAddTog" aria-label="'+(S.insAddOpen?'Close':'Add')+'">'+ic(S.insAddOpen?'x':'plus')+'</button></div>'
     +(S.insAddOpen?'<div class="card icn"><input class="f" id="insNewName" placeholder="Label"><input class="f" id="insNewRun" placeholder="Command" autocapitalize="off"><input class="f" id="insNewSay" placeholder="Triggers (optional)" autocapitalize="off"><div class="row"><button class="btn g sp" data-a="insAddTog" aria-label="Cancel">'+ic('x')+'</button><button class="btn sp" data-a="insAdd" aria-label="Save">'+ic('check')+'</button></div></div>':'')
     +'<div id="insL"></div>'
-    +'<div class="card icn"><div class="row"><b class="sp" style="font-size:13px;font-weight:500">Reset</b><button class="chip" data-a="insReset">'+(INS_RST?ic('check'):ic('trash'))+'</button></div></div>';
+    +'<div class="card icn"><div class="row"><b class="sp" style="font-size:13px;font-weight:500">'+(INS_RST?'Tap the tick to confirm':'Reset all controls to default')+'</b><button class="chip" data-a="insReset">'+(INS_RST?ic('check'):ic('trash'))+'</button></div></div>';
   insList();
 }
 function insLegacy(){
@@ -2890,69 +2895,7 @@ document.addEventListener('click',e=>{if(e.target.closest('button,summary')&&nav
 });
 </script>
 <script>
-/* wallpaper picker (Settings > Look) */
-(()=>{
-const ph=document.getElementById('ph'),setb=document.getElementById('setb'),root=document.documentElement;
-const P={tarx:'',glow:'',soft:'',black:'#000',blue:'linear-gradient(150deg,hsl(calc(212deg + var(--orbhue,0deg) + 28deg * var(--hspread,1)) 90% 12%) 20%,hsl(calc(212deg + var(--orbhue,0deg) + 16deg * var(--hspread,1)) 82% 40%) 45%,hsl(calc(212deg + var(--orbhue,0deg) + 28deg * var(--hspread,1)) 90% 15%) 62%,hsl(calc(212deg + var(--orbhue,0deg) + 33deg * var(--hspread,1)) 53% 51%) 85%,hsl(calc(212deg + var(--orbhue,0deg) + 28deg * var(--hspread,1)) 90% 12%))',violet:'radial-gradient(90% 50% at 90% 10%,hsl(calc(212deg + var(--orbhue,0deg) + 45deg * var(--hspread,1)) 55% 30%),transparent),radial-gradient(90% 50% at 0% 80%,hsl(calc(212deg + var(--orbhue,0deg) + 2deg * var(--hspread,1)) 75% 25%),transparent),#05040d'};
-/* Flow waves: an SVG loaded by url() cannot read CSS variables, so rebuild it with its hues shifted like every other wallpaper */
-const WAVES='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 390 844" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="a" x1="0" y1="1" x2="1" y2="0"><stop stop-color="#0a22d8"/><stop offset=".6" stop-color="#3a48c8"/><stop offset="1" stop-color="#b49ae0"/></linearGradient><linearGradient id="b" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#07106a"/><stop offset=".55" stop-color="#2b36c4"/><stop offset="1" stop-color="#a98ad8"/></linearGradient><linearGradient id="c" x1="1" y1="0" x2="0" y2="1"><stop stop-color="#7a3fd0"/><stop offset=".45" stop-color="#0c3a9c"/><stop offset="1" stop-color="#05064a"/></linearGradient></defs><rect width="390" height="844" fill="#030338"/><g><path fill="url(#a)" d="M-20 190C90 210 190 130 215-20H300C300 120 250 210 190 290C110 400 190 500 90 590C40 635 10 660-20 720Z"/><path fill="url(#b)" d="M410 120C330 150 350 260 280 310C200 370 130 330 120 430C112 520 230 500 300 450C350 415 360 380 410 360Z"/><path fill="url(#c)" d="M410 350C300 420 350 520 250 590C160 655 60 620 30 730C10 800 40 830 60 870H410Z"/><path fill="url(#a)" opacity=".85" d="M-20 870C10 760 90 690 180 720C270 750 330 700 410 590V700C350 800 280 870 200 870Z"/></g></svg>';
-let wavesAt=null;
-function shiftHex(h,deg){const n=parseInt(h.slice(1),16),r=n>>16,g=n>>8&255,b=n&255;if(!deg)return h;
-  const x=Math.max(r,g,b),m=Math.min(r,g,b),d=x-m,l=(x+m)/510,s=d?d/255/(1-Math.abs(2*l-1)):0;
-  const u=d?60*(x===r?((g-b)/d+6)%6:x===g?(b-r)/d+2:(r-g)/d+4):0;
-  const v=(212+deg+(u-212)*.3+720)%360,c=s*Math.min(l,1-l);
-  const rgb=[0,8,4].map(o=>{const q=(o+v/30)%12;return 255*(l-c*Math.max(-1,Math.min(q-3,9-q,1)))});
-  /* green and orange look far brighter than blue at the same lightness: hold the original brightness so text stays readable */
-  const lum=a=>.299*a[0]+.587*a[1]+.114*a[2],k=Math.min(1,(lum([r,g,b])*1.25)/(lum(rgb)||1));
-  return '#'+rgb.map(z=>Math.round(z*k).toString(16).padStart(2,'0')).join('')}
-function paintWaves(){const deg=parseInt(root.style.getPropertyValue('--orbhue'),10)||0;if(deg===wavesAt)return;wavesAt=deg;
-  root.style.setProperty('--waves','url("data:image/svg+xml,'+encodeURIComponent(WAVES.replace(/#[0-9a-f]{6}/g,h=>shiftHex(h,deg)))+'")')}
-new MutationObserver(paintWaves).observe(root,{attributes:true,attributeFilter:['style']});
-paintWaves();
-const read=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}};
-const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}};
-let mine=read('wpMine',[]),cur=read('wpCur','tarx');if(cur==='teal')cur='soft';
-/* one time: phones that saved the old waves default move to the accent glow; picking Flow waves again stays */
-if(!read('wpTwo',0)){if(cur!=='soft'&&!(mine[+cur]))cur='tarx';save('wpCur',cur);save('wpTwo',1);save('wpMinimal',1);save('wpV2',1);save('wpV3',1)}
-if(!read('wpMinimal',0)){cur='black';save('wpCur',cur);save('wpMinimal',1)}
-if(!read('wpV2',0)){if(cur==='glow'){cur='soft';save('wpCur',cur)}save('wpV2',1)}
-/* one time: the old default was plain black; the new default is the Tarx surface */
-if(!read('wpV3',0)){if(cur==='black'){cur='tarx';save('wpCur',cur)}save('wpV3',1)}
-const EXTRA=[['aurora','Aurora',165,275,200],['sunset','Sunset',18,330,45],['ocean','Ocean',200,225,175],['forest','Forest',140,95,170],['rose','Rose',340,305,15],['candy','Candy',290,190,330],['ember','Ember',8,35,350],['mint','Mint',160,190,120]];
-const mesh=(a,b,c,s,l,al,base)=>'radial-gradient(90% 55% at 90% 5%,hsl('+a+' '+s+'% '+l+'% / '+al+'),transparent),radial-gradient(90% 55% at 0% 55%,hsl('+b+' '+s+'% '+l+'% / '+al+'),transparent),radial-gradient(100% 50% at 70% 105%,hsl('+c+' '+s+'% '+l+'% / '+al+'),transparent),'+base;
-const LP={};
-for(const [id,,a,b,c] of EXTRA){P[id]=mesh(a,b,c,75,34,.85,'#05060a');LP[id]=mesh(a,b,c,90,76,.6,'#f7f8fc')}
-const ac=(o,s,l)=>'hsl(calc(212deg + var(--orbhue,0deg) + '+o+'deg * var(--hspread,1)) '+s+'% '+l+'%)';
-LP.soft='linear-gradient(to top,'+ac(0,85,72)+','+ac(0,85,88)+' 35%,#f7f8fc 65%)';
-LP.glow=mesh('calc(212deg + var(--orbhue,0deg))','calc(232deg + var(--orbhue,0deg))','calc(192deg + var(--orbhue,0deg))',85,76,.7,'#f7f8fc');
-LP.blue='linear-gradient(150deg,'+ac(28,80,95)+' 20%,'+ac(16,80,80)+' 45%,'+ac(28,80,94)+' 62%,'+ac(33,70,84)+' 85%,'+ac(28,80,95)+')';
-LP.violet=mesh(257,214,300,80,78,.7,'#f8f6fd');
-const img=u=>'linear-gradient(rgba(0,0,0,.45),rgba(0,0,0,.45)),url("'+u+'") center/cover';
-const value=id=>id in P?P[id]:(mine[+id]?img(mine[+id]):'');
-const light=id=>id in LP?LP[id]:(mine[+id]?'linear-gradient(rgba(255,255,255,.68),rgba(255,255,255,.68)),url("'+mine[+id]+'") center/cover':'');
-const apply=()=>{const dark=root.dataset.theme!=='light',v=dark?value(cur):light(cur);ph.classList.toggle('noglow',!!v);ph.classList.toggle('softglow',dark&&cur==='soft');ph.classList.toggle('waves',dark&&cur==='glow');v?ph.style.setProperty('background',v,'important'):ph.style.removeProperty('background')};
-const file=document.createElement('input');file.type='file';file.accept='image/*';file.hidden=true;document.body.appendChild(file);
-file.onchange=()=>{const f=file.files[0];file.value='';if(!f)return;const im=new Image(),url=URL.createObjectURL(f);
-  im.onload=()=>{const k=Math.min(1,1280/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=im.width*k;c.height=im.height*k;
-    c.getContext('2d').drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(url);
-    const next=[...mine,c.toDataURL('image/jpeg',.8)];
-    if(!save('wpMine',next)){alert('Not enough space. Remove a wallpaper first.');return}
-    mine=next;pick(String(mine.length-1))};
-  im.src=url};
-const pick=id=>{cur=id;save('wpCur',id);apply();draw(true)};
-const look=id=>root.dataset.theme==='light'?LP[id]:(id==='soft'?'linear-gradient(to top,'+ac(0,89,37)+','+ac(0,92,13)+' 35%,#000 60%)':P[id]);
-const tile=(id,label,bg)=>'<button data-wp="'+id+'" aria-label="'+label+'" aria-pressed="'+(cur===id)+'" style="width:56px;height:84px;border-radius:14px;border:2px solid '+(cur===id?'#fff':'rgba(255,255,255,.18)')+';background:'+bg.replace(/"/g,"'")+';color:var(--ac);font-size:22px">'+(id==='add'?'+':'')+'</button>';
-function draw(force){
-  const g=[...setb.querySelectorAll('.sgrp')].find(e=>e.querySelector('.sgrph')?.textContent.trim()==='Look');
-  if(!g)return;const old=g.querySelector('.wp');if(old&&!force)return;old&&old.remove();
-  const d=document.createElement('div');d.className='wp';
-  d.innerHTML='<div style="margin-bottom:10px">Wallpaper</div>'+('<div style="display:flex;flex-wrap:wrap;gap:10px">'+tile('tarx','Tarx',root.dataset.theme==='light'?'#f7f8fc':'#090b11')+tile('soft','Accent glow',look('soft'))+mine.map((u,i)=>tile(String(i),'Your photo '+(i+1),img(u))).join('')+(mine.length<4?tile('add','Add photo','transparent'):'')+'</div>'+(cur in P?'':'<button data-wp="del" class="chip" style="margin-top:12px">Remove this photo</button>'));
-  g.querySelector('.slist').appendChild(d)}
-new MutationObserver(()=>draw()).observe(setb,{childList:true,subtree:true});
-new MutationObserver(()=>{apply();draw(true)}).observe(root,{attributes:true,attributeFilter:['data-theme']});
-setb.addEventListener('click',e=>{const b=e.target.closest('[data-wp]');if(!b)return;b.dataset.wp==='add'?file.click():pick(b.dataset.wp)});
-apply();draw();
-})();
+try{['wpMine','wpCur','wpTwo','wpMinimal','wpV2','wpV3'].forEach(k=>localStorage.removeItem(k))}catch(e){}
 </script>
 <script>
 /* orb state: one attribute on #ph drives the look */

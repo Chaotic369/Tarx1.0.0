@@ -307,7 +307,11 @@ internal suspend fun LiveSession.handleTarxSettingImpl(action: String, rawKey: S
             return "Widgets reset to default."
         }
         "model" -> { s.setModel(rawValue); return "Text model set to $rawValue." }
-        "livemodel" -> { s.setLiveModel(rawValue); return "Live model set to $rawValue." }
+        "livemodel" -> {
+            val m = rawValue.trim().removePrefix("models/")
+            if (com.tarx.app.data.LIVE_MODELS.none { it.first == m }) return "FAILED: \"$rawValue\" is not a live model. Choose one of: " + com.tarx.app.data.LIVE_MODELS.joinToString { it.first }
+            s.setLiveModel(m); return "Live model set to $m."
+        }
         else -> return "Unknown setting '$rawKey'."
     }
 }

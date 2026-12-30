@@ -27,6 +27,8 @@ object TurnLog {
         val ok: Boolean,
         val skillId: Long = 0,
         val skillName: String = "",
+        /** What the model asked the phone to do, in order. */
+        val calls: List<String> = emptyList(),
     )
 
     /** A request the user marked as wrong. Stored on the phone (flagged_wrong.json); the screen is the last one Tarx read, not one taken at flag time. */
@@ -46,6 +48,15 @@ object TurnLog {
     )
 
     private val BRAIN_RX = Regex("^brain=(\\S+)(?:\\s+\\(([^)]*)\\))?")
+    /** Only inputs that say what was aimed at. Typed text, messages and passwords never go in the report. */
+    private val SAFE_ARGS = listOf("index", "label", "appName", "packageName", "action", "key", "direction", "xNorm", "yNorm", "op")
+    private val PRIVATE_TOOL = Regex("password|otp|sms|message|clipboard|contact")
+
+    fun callLine(name: String, args: kotlinx.serialization.json.JsonObject): String {
+        val shown = if (PRIVATE_TOOL.containsMatchIn(name)) "" else SAFE_ARGS.mapNotNull { k -> args[k]?.let { "$k=$it" } }.joinToString(" ")
+        return "call: $name $shown".trim()
+    }
+
     private val SKILL_RX = Regex("^skill=(\\d+)\\s+(.*)$")
 
     fun turns(entries: List<LiveEntry>): List<Turn> {
@@ -71,7 +82,8 @@ object TurnLog {
         }
         val did = g.filter { it.kind == "action" }.map { Did(it.at, it.text, it.ok) }
         val said = g.filter { it.kind == "tarx" }.joinToString(" ") { it.text.trim() }.replace(Regex("\\s+"), " ").trim()
-        val t = Turn(g.first().at, g.last().at, heard, brain, reason, "", did, said, did.all { it.ok }, skillId, skillName)
+        val t = Turn(g.first().at, g.last().at, heard, brain, reason, "", did, said, did.all { it.ok }, skillId, skillName,
+            g.filter { it.kind == "info" && it.text.startsWith("call: ") }.map { it.text.removePrefix("call: ") })
         return t.copy(understood = understood(t))
     }
 

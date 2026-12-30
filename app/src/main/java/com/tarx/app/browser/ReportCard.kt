@@ -129,6 +129,10 @@ internal object ReportCard {
                 // the big photos load only when a place is first opened, each with its caption
                 if (strip.childCount == 0) for (n in 0 until photos.length()) strip.addView(k.column().apply {
                     addView(k.picture(photos.getString(n)), LinearLayout.LayoutParams(k.dp(150), k.dp(100)))
+                    setOnClickListener {
+                        PhotoViewer.show(k, p.getString("name"), (0 until photos.length()).map { photos.getString(it) },
+                            (0 until photos.length()).map { captions?.optString(it).orEmpty() }, n, open)
+                    }
                     val cap = captions?.optString(n).orEmpty().ifBlank { p.getString("name") }
                     addView(k.text(cap, 10f, k.mute, false, 2), LinearLayout.LayoutParams(k.dp(150), -2).apply { topMargin = k.dp(2) })
                 }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = k.dp(6) })
