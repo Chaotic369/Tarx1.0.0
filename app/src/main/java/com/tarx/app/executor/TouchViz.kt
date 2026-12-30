@@ -16,7 +16,7 @@ object TouchViz {
     private val segs = mutableListOf<Seg>()
     private var view: View? = null
     private fun prefs(c: Context) = c.getSharedPreferences("touch_viz", Context.MODE_PRIVATE)
-    fun enabled(c: Context) = prefs(c).getBoolean("on", true)
+    fun enabled(c: Context) = false
     fun set(c: Context, on: Boolean) = prefs(c).edit().putBoolean("on", on).apply()
 
     fun show(strokes: List<StrokeDescription>) {
