@@ -140,7 +140,7 @@ class DuplexSocket(
 
     // ---------- session ----------
 
-    private fun create(setup: JsonObject, withVoice: Boolean) {
+    private fun create(setup: JsonObject, withVoice: Boolean, withSearch: Boolean = true) {
         if (closed) return
         try {
             val system = (((setup["systemInstruction"] as? JsonObject)?.get("parts") as? JsonArray)?.firstOrNull() as? JsonObject)?.str("text").orEmpty()
@@ -152,6 +152,7 @@ class DuplexSocket(
                 put("store", false)
                 put("system_instruction", "$system\n\nModel backchannel frequency: LOW.\n\nModel interruption frequency: LOW.")
                 putJsonArray("tools") {
+                    if (withSearch) addJsonObject { put("type", "google_search") }   // answers facts without opening a browser
                     declarations?.forEach { d ->
                         val f = d as? JsonObject ?: return@forEach
                         addJsonObject {
@@ -170,7 +171,8 @@ class DuplexSocket(
                 .post(body.toString().toRequestBody("application/json".toMediaType())).build()
             val (code, reply) = http.newCall(request).execute().use { it.code to it.body?.string().orEmpty() }
             if (code !in 200..299) {
-                if (code == 400 && withVoice && reply.contains("voice", ignoreCase = true)) create(setup, false)
+                if (code == 400 && withSearch && reply.contains("search", ignoreCase = true)) create(setup, withVoice, false)
+                else if (code == 400 && withVoice && reply.contains("voice", ignoreCase = true)) create(setup, false, withSearch)
                 else fail(REFUSED, "HTTP $code ${reply.take(160)}")
                 return
             }

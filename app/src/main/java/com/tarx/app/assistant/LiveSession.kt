@@ -878,8 +878,9 @@ class LiveSession(internal val app: TarxApp) {
             val calls = (o["toolCall"] as? JsonObject)?.get("functionCalls") as? JsonArray
             if (calls != null) TurnTimeline.serverFirst(gate.lastVoiceAt())
             if (calls != null) {
-                if (calls.any { c -> ((c as? JsonObject)?.get("name") as? JsonPrimitive)?.contentOrNull.let { it != null && (it in BATCH_SCREEN_MOVERS || it in IRREVERSIBLE_TOOLS || it == "window_manage") } }) holdReply = true
-                instant.modelActs(); instantEnd(); clearPlayback(); toolsRunning++; executing = true
+                val duplex = liveModel == DuplexSocket.MODEL   // Duplex keeps talking while the phone works; only sends and payments are held
+                if (calls.any { c -> ((c as? JsonObject)?.get("name") as? JsonPrimitive)?.contentOrNull.let { it != null && (it in IRREVERSIBLE_TOOLS || (!duplex && (it in BATCH_SCREEN_MOVERS || it == "window_manage"))) } }) holdReply = true
+                instant.modelActs(); instantEnd(); if (!duplex) clearPlayback(); toolsRunning++; executing = true
                 scope.launch { try { runCalls(calls) } finally { toolsRunning--; executing = false } }
             }
             ((o["toolCallCancellation"] as? JsonObject)?.get("ids") as? JsonArray)?.forEach { id -> (id as? JsonPrimitive)?.contentOrNull?.let { cancelledCalls += it } }
@@ -889,10 +890,10 @@ class LiveSession(internal val app: TarxApp) {
             if ((sc["interrupted"] as? JsonPrimitive)?.booleanOrNull == true && !selfEchoInterrupt()) { TurnTimeline.interrupted(); clearPlayback() }
             ((sc["modelTurn"] as? JsonObject)?.get("parts") as? JsonArray)?.forEach { p ->
                 val data = (((p as? JsonObject)?.get("inlineData") as? JsonObject)?.get("data") as? JsonPrimitive)?.contentOrNull
-                if (data != null && !executing && !muteTurn && gate.acceptServerAudio(System.currentTimeMillis()) && !suppressing() && (turnAudioOpen || gateOkSoft())) { turnAudioOpen = true; TurnTimeline.audioIn(); val pcm = Base64.decode(data, Base64.DEFAULT); if (holdReply) heldAudio.add(pcm) else { capAudio(pcm.size); playQueue.trySend(pcm) } }
+                if (data != null && (!executing || liveModel == DuplexSocket.MODEL) && !muteTurn && gate.acceptServerAudio(System.currentTimeMillis()) && !suppressing() && (turnAudioOpen || gateOkSoft())) { turnAudioOpen = true; TurnTimeline.audioIn(); val pcm = Base64.decode(data, Base64.DEFAULT); if (holdReply) heldAudio.add(pcm) else { capAudio(pcm.size); playQueue.trySend(pcm) } }
             }
             ((sc["inputTranscription"] as? JsonObject)?.get("text") as? JsonPrimitive)?.contentOrNull?.let { addSpeech("you", it) }
-            ((sc["outputTranscription"] as? JsonObject)?.get("text") as? JsonPrimitive)?.contentOrNull?.let { if (!executing && !muteTurn && gateOkSoft() && !suppressing()) ReplyGuard.cleanSpoken(it).takeIf { c -> c.isNotEmpty() }?.let { c -> if (holdReply) heldText.append(c) else addSpeech("tarx", c) } }
+            ((sc["outputTranscription"] as? JsonObject)?.get("text") as? JsonPrimitive)?.contentOrNull?.let { if ((!executing || liveModel == DuplexSocket.MODEL) && !muteTurn && gateOkSoft() && !suppressing()) ReplyGuard.cleanSpoken(it).takeIf { c -> c.isNotEmpty() }?.let { c -> if (holdReply) heldText.append(c) else addSpeech("tarx", c) } }
             val turnDone = (sc["turnComplete"] as? JsonPrimitive)?.booleanOrNull == true
             if (turnDone) TurnTimeline.end(app.filesDir)
             if (turnDone) {   // the server is done before the phone is: go back to listening when the voice actually ends
@@ -915,7 +916,7 @@ class LiveSession(internal val app: TarxApp) {
                 }
                 heldAudio.clear(); heldText.setLength(0)
             }
-            val replyAtEnd = if (turnDone && lastKind == "tarx" && !muteTurn) buf.toString().trim() else ""
+            val replyAtEnd = if (turnDone && lastKind == "tarx" && !muteTurn && !(liveModel == DuplexSocket.MODEL && toolsRunning > 0)) buf.toString().trim() else ""
             if (turnDone) { suppressUntil = 0L; muteTurn = false; turnAudioOpen = false
                 // Show Tarx's reply on the overlay only when no step is still running, so "done" cannot come early.
                 if (toolsRunning == 0 && lastKind == "tarx" && buf.isNotBlank()) app.overlay.updateLive("Tarx: " + buf.toString().trim().takeLast(110))
