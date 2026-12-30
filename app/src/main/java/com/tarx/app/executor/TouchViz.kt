@@ -24,8 +24,13 @@ object TouchViz {
         if (!enabled(s)) return
         main.post {
             val now = SystemClock.uptimeMillis()
-            strokes.forEach { segs.add(Seg(Path(it.path), now + it.startTime, it.duration)) }
-            if (view != null) return@post
+            strokes.forEach {
+                val m = PathMeasure(it.path, false); val p = FloatArray(2)
+                if (m.getPosTan(0f, p, null)) TapBolt.strike(p[0], p[1])
+                // Swipes and drags also keep their trail; a tap is just the bolt.
+                if (m.length > 30f) segs.add(Seg(Path(it.path), now + it.startTime, it.duration))
+            }
+            if (view != null || segs.isEmpty()) return@post
             val wm = s.getSystemService(WindowManager::class.java)
             val v = object : View(s) {
                 val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xAA4F8CFF.toInt(); style = Paint.Style.STROKE; strokeWidth = 14f; strokeCap = Paint.Cap.ROUND }

@@ -589,6 +589,7 @@ object WindowOps {
         val g = GestureDescription.Builder()
             .addStroke(GestureDescription.StrokeDescription(p, 0L, 45L))
             .build()
+        TouchViz.show((0 until g.strokeCount).map { g.getStroke(it) })
         runCatching { svc.dispatchGesture(g, null, null) }
     }
 

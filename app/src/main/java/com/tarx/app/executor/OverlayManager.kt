@@ -1004,6 +1004,7 @@ class OverlayManager(internal val ctx: Context) {
     /** Temporarily hides Tarx's own overlays during takeScreenshot() so the vision model sees an unobstructed app screen. */
     fun setHiddenForCapture(hide: Boolean) {
         val tH = System.nanoTime()
+        if (hide) TapBolt.clear()
         setHiddenForCaptureRaw(hide)
         com.tarx.app.assistant.Perf.logUs(if (hide) "overlay.hide" else "overlay.show", (System.nanoTime() - tH) / 1000)
     }

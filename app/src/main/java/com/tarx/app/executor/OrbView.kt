@@ -107,6 +107,9 @@ class OrbView(ctx: Context) : View(ctx) {
     private var t = 0f
     private var last = 0L
 
+    override fun onAttachedToWindow() { super.onAttachedToWindow(); TapBolt.orbs.add(this) }
+    override fun onDetachedFromWindow() { TapBolt.orbs.remove(this); super.onDetachedFromWindow() }
+
     init {
         if (shader == null) load(ctx) else live.shader = shader
         recolor()

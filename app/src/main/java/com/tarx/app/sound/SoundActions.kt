@@ -100,6 +100,7 @@ object SoundActions {
         val from = m.heightPixels * if (down) 0.72f else 0.32f
         val to = m.heightPixels * if (down) 0.32f else 0.72f
         val path = Path().apply { moveTo(x, from); lineTo(x, to) }
+        com.tarx.app.executor.TapBolt.strike(x, from)
         return svc.dispatchGesture(GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, 90)).build(), null, null)
     }
 }

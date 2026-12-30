@@ -99,7 +99,7 @@ object TouchGestures {
                 val pt = pts.getJSONArray(k)
                 val x = (pt.getDouble(0) * m.widthPixels).toFloat().coerceAtLeast(0f)
                 val y = (pt.getDouble(1) * m.heightPixels).toFloat().coerceAtLeast(0f)
-                if (k == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                if (k == 0) { path.moveTo(x, y); com.tarx.app.executor.TapBolt.strike(x, y) } else path.lineTo(x, y)
             }
             b.addStroke(GestureDescription.StrokeDescription(path, s.getLong("t"), s.getLong("d").coerceIn(1L, 20000L)))
         }

@@ -79,7 +79,7 @@ object LiveTouch {
         val tx = if (nx == x && ny == y) x + 1f else nx
         val path = Path().apply { moveTo(x, y); lineTo(tx, ny) }
         val next = held?.continueStroke(path, 0, ms, more) ?: StrokeDescription(path, 0, ms, more)
-        if (held == null) { overlay(true); delay(20) }
+        if (held == null) { overlay(true); delay(20); TapBolt.strike(x, y) }
         val sent = kotlinx.coroutines.withTimeoutOrNull(ms + 2_500L) { suspendCancellableCoroutine<Boolean> { c ->
             val accepted = svc.dispatchGesture(GestureDescription.Builder().addStroke(next).build(), object : AccessibilityService.GestureResultCallback() {
                 override fun onCompleted(d: GestureDescription?) { if (c.isActive) c.resume(true) }
