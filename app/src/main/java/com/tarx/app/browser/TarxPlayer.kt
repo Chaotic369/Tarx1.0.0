@@ -238,7 +238,7 @@ return d&&d.video_id===id&&P.getPlayerState()===1&&P.getCurrentTime()>0.05?'play
         active = true
         current = id
         FastPlayer.onEnded = { control("next") }
-        PlayerService.send(ctx, PlayerService.PLAYING, query)
+        PlayerService.send(ctx, PlayerService.PLAYING, query, id)
         val ok = FastPlayer.play(ctx, id) { mine == turn }
         if (mine != turn) return true
         // cued only after this song has taken its buffered player, so the next one cannot push it out
@@ -267,7 +267,7 @@ return d&&d.video_id===id&&P.getPlayerState()===1&&P.getCurrentTime()>0.05?'play
         val noEmbed = ctx.getSharedPreferences("song_noembed", Context.MODE_PRIVATE)
         BrowserVoice.space?.player?.js("var v=document.querySelector('video');if(v)v.pause()") {}
         active = true
-        PlayerService.send(ctx, PlayerService.PLAYING, query)
+        PlayerService.send(ctx, PlayerService.PLAYING, query, id)
         suspend fun run(code: String) = withTimeoutOrNull(2_000L) {
             suspendCancellableCoroutine<String> { c -> w.evaluateJavascript(code) { if (c.isActive) c.resume(it.orEmpty()) } }
         }.orEmpty()
@@ -363,7 +363,7 @@ return d&&d.video_id===id&&P.getPlayerState()===1&&P.getCurrentTime()>0.05?'play
         val pane = s.player
         val before = pane.url
         active = true
-        PlayerService.send(ctx, PlayerService.PLAYING, query)
+        PlayerService.send(ctx, PlayerService.PLAYING, query, id)
         pane.show("Web")
         pane.go(if (id != null) "https://m.youtube.com/watch?v=$id" else "https://m.youtube.com/results?search_query=" + Uri.encode(query))
         var waited = 0
@@ -392,7 +392,7 @@ return d&&d.video_id===id&&P.getPlayerState()===1&&P.getCurrentTime()>0.05?'play
                     status { now, position, _, paused -> if (c.isActive) c.resume((id == null || now == id) && !paused && position > 300L) }
                 }
             } == true
-            if (moving) { PlayerService.send(ctx, PlayerService.PLAYING, query); return@withContext true }
+            if (moving) { PlayerService.send(ctx, PlayerService.PLAYING, query, id); return@withContext true }
             delay(500)
         }
         false

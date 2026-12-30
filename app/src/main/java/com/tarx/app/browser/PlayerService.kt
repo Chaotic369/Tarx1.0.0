@@ -77,6 +77,8 @@ class PlayerService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         intent?.getStringExtra("title")?.let { if (it != asked) { asked = it; said = it; measured = android.os.SystemClock.elapsedRealtime(); title = it; channel = ""; art = null; shownId = ""; position = 0L; duration = 0L } }
+        // the id is known when playing starts: no waiting for the first status poll to find it
+        intent?.getStringExtra("id")?.takeIf { it.isNotEmpty() && it != shownId }?.let { load(it) }
         if (intent?.action == PAUSED) paused = true
         if (intent?.action == PLAYING) paused = false
         if (intent?.action == PAUSED || intent?.action == PLAYING) com.tarx.app.assistant.SongWords.update(this, intent.action == PLAYING)
@@ -88,31 +90,44 @@ class PlayerService : Service() {
             STOP -> { TarxPlayer.stop(); stopSelf() }
         }
         if (intent?.action == PAUSED) release() else if (intent?.action == PLAYING) hold()
-        main.removeCallbacks(poll); main.postDelayed(poll, 800L)
+        main.removeCallbacks(poll); main.postDelayed(poll, 300L)
         return START_NOT_STICKY
     }
 
-    /** Title, channel and thumbnail of the video, fetched once per video. */
+    /** Title, channel and thumbnail of the video, fetched once per video. The cover and the name travel side by side; whichever lands first shows first. */
     private fun load(id: String) {
         // a second video under the same request is the next song: its own title names it
         if (shownId.isNotEmpty()) said = ""
         shownId = id
         videoId = id
+        // a song heard before shows its cover at once
+        synchronized(thumbs) { thumbs[id] }?.let { art = it; publish(); show() }
+        fun open(url: String) = URL(url).openConnection().apply { connectTimeout = 4000; readTimeout = 4000 }.getInputStream()
+        fun name(t: String?, by: String?) = main.post {
+            if (session == null || shownId != id) return@post
+            t?.takeIf { it.isNotBlank() }?.let { title = it }
+            channel = by.orEmpty()
+            publish(); show()
+        }
         Thread {
-            fun open(url: String) = URL(url).openConnection().apply { connectTimeout = 4000; readTimeout = 4000 }.getInputStream()
             val saavn = if (id.startsWith("sv:")) FastPlayer.saavnInfo(id) else null
-            val info = if (saavn != null) org.json.JSONObject().put("title", saavn.first).put("author_name", saavn.second) else runCatching {
-                org.json.JSONObject(open("https://www.youtube.com/oembed?format=json&url=https://www.youtube.com/watch?v=$id").use { it.readBytes().decodeToString() })
-            }.getOrNull()
-            val pictures = if (saavn != null) listOf(saavn.third) else listOf("maxresdefault", "mqdefault").map { "https://i.ytimg.com/vi/$id/$it.jpg" }
+            if (saavn != null) name(saavn.first, saavn.second)
+            else Thread {
+                val info = runCatching {
+                    org.json.JSONObject(open("https://www.youtube.com/oembed?format=json&url=https://www.youtube.com/watch?v=$id").use { it.readBytes().decodeToString() })
+                }.getOrNull()
+                name(info?.optString("title"), info?.optString("author_name"))
+            }.start()
+            // the small 16:9 cover (about 10 KB) is plenty for the card and arrives far sooner than the full-size one
+            val pictures = if (saavn != null) listOf(saavn.third) else listOf("mqdefault", "hqdefault").map { "https://i.ytimg.com/vi/$id/$it.jpg" }
             val picture = pictures.firstNotNullOfOrNull { address ->
                 runCatching { open(address).use { BitmapFactory.decodeStream(it) } }.getOrNull()
             }?.let { if (it.width > 640) Bitmap.createScaledBitmap(it, 640, it.height * 640 / it.width, true) else it }
+            // blur and colour are worked out here, so the main thread only draws
+            picture?.let { BlurArt.prime(it); synchronized(thumbs) { thumbs[id] = it } }
             main.post {
                 if (session == null || shownId != id) return@post
-                info?.optString("title")?.takeIf { it.isNotBlank() }?.let { title = it }
-                channel = info?.optString("author_name").orEmpty()
-                art = picture
+                picture?.let { art = it }
                 publish(); show()
             }
         }.start()
@@ -206,9 +221,15 @@ class PlayerService : Service() {
         private const val CHANNEL = "tarx_player"
         private const val ID = 4711
 
-        fun send(ctx: Context, action: String, title: String?) {
+        /** The covers of the last few songs, so a repeated song shows at once. */
+        private val thumbs = object : LinkedHashMap<String, Bitmap>(8, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Bitmap>?) = size > 8
+        }
+
+        fun send(ctx: Context, action: String, title: String?, id: String? = null) {
             val i = Intent(ctx, PlayerService::class.java).setAction(action)
             if (title != null) i.putExtra("title", title)
+            if (id != null) i.putExtra("id", id)
             runCatching { ctx.startForegroundService(i) }.onFailure { android.util.Log.w("Tarx", "player service", it) }
         }
     }

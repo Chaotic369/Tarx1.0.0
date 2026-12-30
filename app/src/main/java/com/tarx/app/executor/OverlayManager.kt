@@ -551,6 +551,7 @@ class OverlayManager(internal val ctx: Context) {
             songName.textSize = if (mini) 14f else 12f
             songName.maxLines = 1
         }
+        private var wornAt = 0L
         /** Follows the song that is playing. */
         private val wear: Runnable = object : Runnable {
             override fun run() {
@@ -559,11 +560,13 @@ class OverlayManager(internal val ctx: Context) {
                 val now = track?.let { com.tarx.app.browser.LyricsMatch.display(it.title) }
                 val changed = now != songTitle
                 val art = track?.art
+                if (changed) wornAt = android.os.SystemClock.elapsedRealtime()
                 if (changed || (songArt == null && art != null)) { songTitle = now; songArt = art; relayout() }
                 // New song, or its cover arrived late: colour the card from it. Nothing playing: back to the Settings colour.
                 if (now == null) setSongTint(null)
                 else if (changed || songTint == null) setSongTint(track?.art?.let { ArtColor.of(it) })
-                postDelayed(this, 1000L)
+                // a new song's cover is usually a moment behind: look again soon, but only for a few seconds
+                postDelayed(this, if (track != null && track.art == null && android.os.SystemClock.elapsedRealtime() - wornAt < 4_000L) 250L else 1000L)
             }
         }
         init {

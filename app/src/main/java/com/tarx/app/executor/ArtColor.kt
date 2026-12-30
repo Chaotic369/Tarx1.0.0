@@ -6,7 +6,15 @@ import androidx.core.graphics.ColorUtils
 
 /** The main colour of a song cover, toned so white or dark text stays readable on it. Null if the cover cannot be read. */
 object ArtColor {
-    fun of(src: Bitmap): Int? = runCatching {
+    /** The last few covers' colours: asking again for the same cover costs nothing. */
+    private val known = object : LinkedHashMap<Bitmap, Int>(8, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Bitmap, Int>?) = size > 6
+    }
+
+    fun of(src: Bitmap): Int? = synchronized(known) { known[src] }
+        ?: compute(src)?.also { c -> synchronized(known) { known[src] = c } }
+
+    private fun compute(src: Bitmap): Int? = runCatching {
         val flat = if (src.config == Bitmap.Config.HARDWARE) src.copy(Bitmap.Config.ARGB_8888, false) ?: return null else src
         val small = Bitmap.createScaledBitmap(flat, 24, 24, true)
         var r = 0.0; var g = 0.0; var b = 0.0; var wSum = 0.0

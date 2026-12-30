@@ -16,7 +16,7 @@ import com.tarx.app.executor.ArtColor
 
 /** The playing song's cover, blurred and darkened, as a rounded background; [accent] is the button colour that goes with it. */
 internal class BlurArt(val art: Bitmap, private val radius: Float, private val opacity: Int = 255) : Drawable() {
-    private val soft = runCatching { LyricsPanel.blur(art) }.getOrNull()
+    private val soft = blurred(art)
     private val base = (ArtColor.of(art) ?: Color.DKGRAY) or (0xFF shl 24)
     /** The cover's own colour, lifted until it reads clearly on the dark backdrop. */
     val accent: Int = base.let { from ->
@@ -46,6 +46,16 @@ internal class BlurArt(val art: Bitmap, private val radius: Float, private val o
         }
         c.drawRect(box, shade)
         c.restoreToCount(save)
+    }
+
+    companion object {
+        private val blurs = object : LinkedHashMap<Bitmap, Bitmap>(8, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Bitmap, Bitmap>?) = size > 6
+        }
+        fun blurred(art: Bitmap): Bitmap? = synchronized(blurs) { blurs[art] }
+            ?: runCatching { LyricsPanel.blur(art) }.getOrNull()?.also { b -> synchronized(blurs) { blurs[art] = b } }
+        /** The slow part (blur and colour) done off the main thread, so the card paints at once when the cover is shown. */
+        fun prime(art: Bitmap) { blurred(art); ArtColor.of(art) }
     }
 
     override fun getOutline(outline: Outline) { outline.setRoundRect(bounds, radius); outline.alpha = opacity / 255f }

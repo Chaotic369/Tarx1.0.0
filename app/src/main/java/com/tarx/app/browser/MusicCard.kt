@@ -157,14 +157,15 @@ internal object MusicCard {
         root.addView(player, LinearLayout.LayoutParams(-1, -2).apply { topMargin = k.dp(8) })
 
         // ---- the blurred cover behind the card, with buttons in its colour ----
-        var worn: android.graphics.Bitmap? = null
+        var wornKey = ""   // other apps give a new Bitmap object on every read, so the song's name decides, not the object
         fun icons(v: View, color: Int) {
             if (v is com.tarx.app.executor.SvgIconView) v.setColor(color)
             else if (v is android.view.ViewGroup) for (i in 0 until v.childCount) icons(v.getChildAt(i), color)
         }
-        fun dress(art: android.graphics.Bitmap?) {
-            if (art === worn) return
-            worn = art
+        fun dress(art: android.graphics.Bitmap?, song: String) {
+            val sig = song + if (art != null) "+" else "-"
+            if (sig == wornKey) return
+            wornKey = sig
             val back = art?.let { BlurArt(it, k.dp(com.tarx.app.executor.cornerFor(c, 20)).toFloat()) }
             root.background = back ?: k.panel()
             root.clipToOutline = back != null
@@ -195,23 +196,29 @@ internal object MusicCard {
             name.text = LyricsMatch.display(t.title)
             by.text = t.artist.removeSuffix(" - Topic")
             art.setImageBitmap(t.art)
-            dress(t.art)
+            dress(t.art, t.title + "\n" + t.artist)
             share = if (t.length > 0L) (t.position.toFloat() / t.length).coerceIn(0f, 1f) else 0f
             bar.invalidate()
             play?.setPath(if (t.playing) Icons.PAUSE else Icons.PLAY)
         }
 
         var missing = 0
+        var seenSong = ""
+        var seenAt = 0L
         val tick = object : Runnable {
             override fun run() {
                 val now = NowPlaying.read(c)
                 if (now == null) { if (++missing > 8) { close(); return } } else {
                     missing = 0
                     track = now
+                    val key = now.title + "\n" + now.artist
+                    if (key != seenSong) { seenSong = key; seenAt = android.os.SystemClock.elapsedRealtime() }
                     paint()
                     if (showing && song != now.title + "\n" + now.artist) load(now)
                 }
-                main.postDelayed(this, 500L)
+                // a new song's cover is usually a moment behind: look again soon, but only for a few seconds
+                val waiting = now != null && now.art == null && android.os.SystemClock.elapsedRealtime() - seenAt < 4_000L
+                main.postDelayed(this, if (waiting) 150L else 500L)
             }
         }
         root.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
