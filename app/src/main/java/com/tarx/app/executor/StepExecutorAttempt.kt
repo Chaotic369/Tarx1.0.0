@@ -297,6 +297,7 @@ internal suspend fun StepExecutor.attemptStep(
             }
             null
         } ?: throw StepFailure(ambiguousFields ?: if (barRefused) Guards.AddressBar.REFUSAL else if (hasExplicitTarget && !activatedWrapper) "Could not find editable field ${step.target?.describe()}" else "Text was not accepted by the field")
+        BrowserGuard.remember(driver.currentPackage(), driver.root(), value)
         used?.let { onResolved?.invoke(step, Match(it, it.bounds.cx, it.bounds.cy, "text field")) }
         // The user's keyboard rule, done by the phone so it does not depend on the model remembering it.
         if (com.tarx.app.assistant.RuleGuard.closeKeyboard(ScreenRules.provider()) && driver.keyboardTop() < driver.screenSize().second) {
@@ -320,6 +321,8 @@ internal suspend fun StepExecutor.attemptStep(
         driver.system(k, v)
     }
     StepType.SWIPE -> {
+        if (step.value == "down" && BrowserGuard.isBrowser(driver.currentPackage()) && BrowserGuard.atTop(driver.root()))
+            return "Already at the top of the page: did not swipe down, because that would reload it"
         val before = driver.root()?.signature()
         if (!driver.swipe(step.value ?: "up")) throw StepFailure("Swipe gesture was rejected")
         val changed = waitFor(minOf(step.timeoutMs, 1500L)) { driver.root()?.signature() != before }

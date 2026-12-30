@@ -336,6 +336,9 @@ class StepExecutor(
                 throw StepFailure("Secure screen detected; Fast lane is locked off here", acted = false)
             }
         }
+        if (ScreenReadiness.needsScreen(step.type)) {
+            BrowserGuard.lost(driver.currentPackage(), driver.root())?.let { throw StepFailure(it, acted = true) }   // acted: never retried
+        }
         if (ScreenReadiness.needsScreen(step.type)) ScreenRules.onSight(driver)
         zoomWanted = ScreenRules.zoomAfter(step)
         if (zoomWanted) noteNormalZoom()

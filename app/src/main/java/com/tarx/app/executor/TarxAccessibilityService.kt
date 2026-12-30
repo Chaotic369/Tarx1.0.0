@@ -584,6 +584,11 @@ class TarxAccessibilityService : AccessibilityService() {
         }
 
         override suspend fun swipe(direction: String, gentle: Boolean): Boolean {
+            if (direction == "down" && BrowserGuard.isBrowser(currentPackage())) {
+                val page = root()
+                if (BrowserGuard.atTop(page))
+                    return page?.walk()?.firstOrNull { it.visible && it.scrollable && it.canScrollUp }?.scrollDir("up") == true
+            }
             GestureTeach.findScroll(direction)?.let { return GestureTeach.play(it) }
             val (w, h) = realScreenSize()
             val aUp = if (gentle) .35f else .08f; val aDown = if (gentle) .36f else .20f

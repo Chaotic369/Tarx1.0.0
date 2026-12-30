@@ -87,6 +87,11 @@ internal suspend fun StepExecutor.scrollOnce(dir: String, amount: Float?, fast: 
 }
 
 internal suspend fun StepExecutor.scrollOnceRaw(dir: String, amount: Float?, fast: Boolean, container: com.tarx.app.data.Target? = null, slow: Boolean = false): Boolean {
+    // Scrolling up is a downward finger drag: at the top of a browser page that reloads it.
+    if (dir == "up" && BrowserGuard.isBrowser(driver.currentPackage())) {
+        val page = driver.root()
+        if (BrowserGuard.atTop(page)) return page?.let { mainScrollable(it, dir, container) }?.scrollDir(dir) == true
+    }
     if (container == null) GestureTeach.find("scroll ${dir.lowercase()}")?.let { return GestureTeach.play(it) }
     val root = driver.root()
     val (w, h) = driver.screenSize()
