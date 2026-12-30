@@ -9,7 +9,7 @@ package com.tarx.app.assistant
  */
 object ToolBehavior {
     /** Opt in by name: Extended Thinking refuses "BLOCKING", and 2.5 native audio already blocks by default. */
-    private val MODELS = setOf("gemini-4-live", "gemini-3.8-live")
+    private val MODELS = setOf("gemini-live-1", "gemini-4-live", "gemini-3.8-live")
 
     /** Jobs that can take minutes, or wait for someone else's move. */
     private val SLOW = setOf("git_manage", "chess_play")

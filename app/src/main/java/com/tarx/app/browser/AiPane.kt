@@ -122,7 +122,7 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
         window.height = ViewGroup.LayoutParams.WRAP_CONTENT
         window.isFocusable = true
         window.isOutsideTouchable = true
-        window.elevation = dp(8).toFloat()
+        window.elevation = 0f
         window.setBackgroundDrawable(GradientDrawable().apply { setColor(Color.parseColor(k.panel)); cornerRadius = dp(14).toFloat(); setStroke(dp(1), Color.parseColor(k.line)) })
         popup = window
         window.showAsDropDown(menuButton, 0, -menuButton.height, android.view.Gravity.END)

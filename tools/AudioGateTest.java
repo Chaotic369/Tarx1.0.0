@@ -10,7 +10,7 @@ public class AudioGateTest {
     for(int i=0;i<20;i++){ t+=20; g.played(t); int a=g.onMicFrame(t,0.05f); sent|=has(a,AudioGate.SEND); barge|=has(a,AudioGate.BARGE);} 
     check("quiet echo is held back and does not barge", !sent && !barge);
     // 2 steady voice over Tarx: barge on 4th frame, then sends
-    g=new AudioGate(); g.configure(false,false); t=1000; g.played(t); int bargeAt=-1; boolean sentAfter=false;
+    g=new AudioGate(); g.configure(true,false); t=1000; g.played(t); int bargeAt=-1; boolean sentAfter=false;
     for(int i=1;i<=8;i++){ t+=20; if(bargeAt<0) g.played(t); int a=g.onMicFrame(t,0.2f); if(has(a,AudioGate.BARGE)&&bargeAt<0){bargeAt=i;} if(bargeAt>0&&has(a,AudioGate.SEND)) sentAfter=true; }
     check("steady voice barges on frame 4", bargeAt==4);
     check("voice is sent after the barge", sentAfter);

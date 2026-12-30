@@ -111,7 +111,7 @@ internal class PopCard(private val c: Context, private val type: Int, private va
         card = LinearLayout(c).apply {
             orientation = LinearLayout.VERTICAL
             background = skin()
-            clipToOutline = true; elevation = dp(14).toFloat()
+            clipToOutline = true
             // the fill can be see-through, which would fade the shadow: give the outline its own strength
             outlineProvider = object : android.view.ViewOutlineProvider() {
                 override fun getOutline(view: View, outline: android.graphics.Outline) {
@@ -125,7 +125,6 @@ internal class PopCard(private val c: Context, private val type: Int, private va
         }
         page.setInitialScale(0)
         mark = OrbView(c).apply { this.accent = accent; liveActive = true; onLight = light }
-        mark.elevation = dp(15).toFloat()   // above the card (14dp), or the card covers the orb
         root = object : FrameLayout(c) {
             override fun dispatchTouchEvent(e: MotionEvent): Boolean {
                 if (e.actionMasked == MotionEvent.ACTION_DOWN) keep()

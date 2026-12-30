@@ -126,6 +126,7 @@ class BrowserWorkspace(val activity: ComponentActivity, val top: AiPane, private
     private fun bringUp(pane: AiPane) {
         closeWeb()
         shown = pane
+        pane.view.outlineProvider = null   // raised for draw order only, no shadow
         pane.view.translationZ = 8f
         pane.view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
         fullBars(true)

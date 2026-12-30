@@ -61,7 +61,7 @@ svg{width:18px;height:18px;fill:currentColor;fill-rule:evenodd;clip-rule:evenodd
 .black #orbTile.empty{display:none!important}
 .black.solo #orbTile,.black.solo #hud,.black.solo #tdcard,.black.solo #syscard,.black.solo #m{display:none!important}
 /* soft flat dotted-dial timer card */
-#w{position:relative;width:100%;padding:14px 12px 12px;border-radius:22px;background:var(--card);box-shadow:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;z-index:6;touch-action:none;cursor:grab}
+#w{position:relative;width:100%;padding:14px 12px 12px;border-radius:22px;background:var(--card);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;z-index:6;touch-action:none;cursor:grab}
 .black.notimer #w,.black.hide-timer #w{display:none!important}
 .black.solo #w,.black.has-timer:not(.has-below) #w{padding:20px 12px}
 #tdial{position:relative;width:208px;height:208px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
@@ -86,7 +86,7 @@ body.bdark #bt button[data-a="stop"]{color:#9a5b5b;opacity:.90}
 #edrow button svg{width:13px;height:13px}
 #edrow button[data-a="saveEdit"]{background:transparent;color:var(--on)}
 /* soft flat clock card */
-#hud{position:relative;z-index:5;width:100%;padding:12px 14px;border-radius:18px;background:var(--card);box-shadow:none;display:flex;flex-direction:column;align-items:center;text-align:center;gap:2px;pointer-events:auto;touch-action:none;cursor:grab}
+#hud{position:relative;z-index:5;width:100%;padding:12px 14px;border-radius:18px;background:var(--card);display:flex;flex-direction:column;align-items:center;text-align:center;gap:2px;pointer-events:auto;touch-action:none;cursor:grab}
 .black.hide-hud #hud,.black.has-timer #hud{display:none!important}
 #hclk{font-size:40px;line-height:42px;font-weight:650;letter-spacing:-.035em;font-variant-numeric:tabular-nums;color:var(--on)}
 #hdate{font-size:12.5px;line-height:17px;font-weight:500;color:var(--on2);letter-spacing:.01em}
@@ -100,7 +100,7 @@ body.bdark #bt button[data-a="stop"]{color:#9a5b5b;opacity:.90}
 .black #cap.has{display:block}
 .black.hide-caption #cap{display:none!important}
 /* soft flat To-Do card */
-#tdcard{width:100%;max-height:28vh;overflow-y:auto;display:flex;flex-direction:column;gap:0;padding:10px 12px;border-radius:18px;background:var(--card);box-shadow:none}
+#tdcard{width:100%;max-height:28vh;overflow-y:auto;display:flex;flex-direction:column;gap:0;padding:10px 12px;border-radius:18px;background:var(--card);}
 .black.hide-notes #tdcard{display:none!important}
 .black.hide-task-title #tdcard .tdh{display:none!important}
 .black.hide-task-date #tdcard .tdsub{display:none!important}
@@ -115,11 +115,11 @@ body.bdark #bt button[data-a="stop"]{color:#9a5b5b;opacity:.90}
 .tdi.done .tdt b{color:var(--on3);text-decoration:line-through;font-weight:400}
 .tdt small{display:block;font-size:10.5px;line-height:13px;color:var(--on3);font-variant-numeric:tabular-nums}
 .tdempty{padding:6px 2px;text-align:center;color:var(--on3);font-size:11.5px;line-height:16px}
-.tdchk{width:14px;height:14px;min-width:14px;min-height:14px;border-radius:50%;flex:none;box-shadow:inset 0 0 0 1.3px var(--chk-ring);background:transparent;display:grid;place-items:center;color:transparent}
-.tdi.done .tdchk{background:var(--chk-on-bg);box-shadow:inset 0 0 0 1.3px var(--chk-on-bg);color:var(--chk-on-fg)}
+.tdchk{width:14px;height:14px;min-width:14px;min-height:14px;border-radius:50%;flex:none;background:transparent;display:grid;place-items:center;color:transparent}
+.tdi.done .tdchk{background:var(--chk-on-bg);color:var(--chk-on-fg)}
 .tdchk svg{width:8.5px;height:8.5px;fill:currentColor;stroke:none}
 /* soft flat 4-column Device Stats card */
-#syscard{width:100%;padding:8px 11px;border-radius:16px;background:var(--card);box-shadow:none;display:none;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:8px}
+#syscard{width:100%;padding:8px 11px;border-radius:16px;background:var(--card);display:none;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:8px}
 .black #syscard.has{display:grid}
 .black.hide-stats #syscard,.black #syscard.stats-empty{display:none!important}
 .black #syscard.stats-one{grid-template-columns:1fr}
@@ -147,7 +147,7 @@ body.bdark .sys-tile.warn .sys-sub{color:#9a5b5b;background:transparent}
 .sys-tile.mid .sys-bar i{background:#d97706}
 .sys-tile.warn .sys-bar i{background:#dc2626}
 /* soft flat Music Player card */
-.np{width:100%;flex:none;display:flex;flex-direction:column;padding:0;border-radius:18px;background:var(--card);box-shadow:none;overflow:hidden}
+.np{width:100%;flex:none;display:flex;flex-direction:column;padding:0;border-radius:18px;background:var(--card);overflow:hidden}
 .np.open{border-radius:18px}
 #m:not(.show),body:not(.black) #m,.black.hide-music #m,.black.music-pref-off #m{display:none!important}
 .nphw{display:block}
@@ -174,7 +174,7 @@ body.bdark .sys-tile.warn .sys-sub{color:#9a5b5b;background:transparent}
 .np.open .npxw{display:block}
 .npx{display:flex;flex-direction:column;align-items:stretch;gap:8px;padding:10px 12px}
 .npv-head{display:flex;align-items:center;gap:10px;width:100%;cursor:pointer}
-.npv-artbox{width:42px;height:42px;border-radius:10px;flex:none;display:grid;place-items:center;overflow:hidden;background:var(--art-bg);box-shadow:none}
+.npv-artbox{width:42px;height:42px;border-radius:10px;flex:none;display:grid;place-items:center;overflow:hidden;background:var(--art-bg);}
 .npv-artbox img{width:100%;height:100%;object-fit:cover;display:block}
 .npv-artbox svg.i{width:18px;height:18px;color:var(--on2)}
 .npv-meta{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
@@ -186,7 +186,7 @@ body.bdark .sys-tile.warn .sys-sub{color:#9a5b5b;background:transparent}
 .nsk-tr{position:relative;width:100%;height:4px;border-radius:99px;background:var(--sk-bg);overflow:visible}
 .nsk.drag .nsk-tr{height:6px}
 .nsk-fl{position:absolute;left:0;top:0;bottom:0;width:0;border-radius:99px;background:var(--on)}
-.nsk-kb{position:absolute;top:50%;left:0;width:11px;height:11px;border-radius:50%;background:var(--on);box-shadow:none;transform:translate(-50%,-50%);pointer-events:none}
+.nsk-kb{position:absolute;top:50%;left:0;width:11px;height:11px;border-radius:50%;background:var(--on);transform:translate(-50%,-50%);pointer-events:none}
 .nsk.drag .nsk-kb{width:14px;height:14px}
 .npts{display:flex;align-items:center;justify-content:space-between;width:100%;font-size:10.5px;line-height:13px;color:var(--on2);font-variant-numeric:tabular-nums;margin-top:-6px}
 .npts #tc{color:var(--on);font-weight:600}
@@ -194,7 +194,7 @@ body.bdark .sys-tile.warn .sys-sub{color:#9a5b5b;background:transparent}
 .npr #npl{justify-self:start;opacity:.55}
 .npr #npl.on{opacity:1}
 .npr .npk{width:34px;height:34px;opacity:.82}.npr .npk svg.i{width:17px;height:17px;color:var(--on)}
-.npr #npp2{width:38px;height:38px;background:transparent;opacity:1;box-shadow:none}.npr #npp2 svg.i{width:20px;height:20px;color:var(--on)}
+.npr #npp2{width:38px;height:38px;background:transparent;opacity:1;}.npr #npp2 svg.i{width:20px;height:20px;color:var(--on)}
 .npr button{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:none;padding:0;opacity:.65}
 .npr button.on{opacity:1}.npr svg.i{width:16px;height:16px;color:var(--on)}
 .npxb{justify-self:end;width:32px;height:32px;display:grid;place-items:center;opacity:.6}
@@ -202,7 +202,7 @@ body.bdark .sys-tile.warn .sys-sub{color:#9a5b5b;background:transparent}
 #navh{position:fixed;left:50%;bottom:max(env(safe-area-inset-bottom,0px) + 32px,38px);width:96px;height:24px;margin-left:-48px;display:none;align-items:flex-end;justify-content:center;padding-bottom:4px;z-index:9998;pointer-events:auto}
 #navh i{width:44px;height:4px;border-radius:4px;background:var(--navh)}
 .black #navh{display:flex}
-#nav{position:fixed;left:50%;bottom:max(env(safe-area-inset-bottom,0px) + 52px,58px);transform:translateX(-50%);display:none;align-items:center;gap:16px;padding:8px 20px;border-radius:999px;background:var(--nav-bg);box-shadow:var(--nav-sh);z-index:9999}
+#nav{position:fixed;left:50%;bottom:max(env(safe-area-inset-bottom,0px) + 52px,58px);transform:translateX(-50%);display:none;align-items:center;gap:16px;padding:8px 20px;border-radius:999px;background:var(--nav-bg);z-index:9999}
 #nav.open{display:flex}
 #nav button{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;color:var(--on)}#nav svg{width:19px;height:19px}
 </style><style>

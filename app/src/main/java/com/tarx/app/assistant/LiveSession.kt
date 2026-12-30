@@ -387,6 +387,8 @@ class LiveSession(internal val app: TarxApp) {
     /** The Gemini voice the open connection was set up with, and what to say once a voice switch has reconnected. */
     @Volatile private var sessionVoice = ""
     @Volatile private var voiceHello: String? = null
+    /** A typed message waiting for the switch from Duplex 1 to Live 1. */
+    @Volatile private var typedPending: String? = null
     private var voiceJob: Job? = null
     private var keepJob: Job? = null
     /** Soft check for audio and captions: while the user's words are not known yet, let it through. */
@@ -462,6 +464,13 @@ class LiveSession(internal val app: TarxApp) {
         newTurn()
         if (fireShortcut(t)) return
         lastUserText = t
+        // Duplex 1 takes no typed turns: carry on in Live 1 and send the text as soon as it is ready.
+        if (liveModel == DuplexSocket.MODEL) {
+            liveModel = LiveModels.LIVE_1; resumeHandle = null
+            typedPending = t
+            if (renew()) return
+            liveModel = DuplexSocket.MODEL; typedPending = null
+        }
         ws?.send(buildJsonObject { putJsonObject("realtimeInput") { put("text", RuleGuard.expand(app.settings.userRulesCache, t) ?: t) } }.toString())
     }
 
@@ -676,7 +685,7 @@ class LiveSession(internal val app: TarxApp) {
         val clean = { s: String? -> (s ?: "").replace(key, "…") }
         connT0 = android.os.SystemClock.elapsedRealtime()
         val req = Request.Builder().url("wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=$key").build()
-        ws = http.newWebSocket(req, object : WebSocketListener() {
+        val listener = object : WebSocketListener() {
             @Volatile private var sentHandle = false
             @Volatile private var closeFrame: Pair<Int, String>? = null
             override fun onOpen(webSocket: WebSocket, response: Response) { if (token == epoch) { screenDelta.reset(); Perf.log("live.ws.open", android.os.SystemClock.elapsedRealtime() - connT0, "connect+TLS+upgrade"); sentHandle = resumeHandle != null; val sm = Perf.span("live.setup.build") { setupMessage() }; webSocket.send(sm) } }
@@ -703,16 +712,34 @@ class LiveSession(internal val app: TarxApp) {
                             ws = null
                             connect(key, next)
                         }
-                        LiveReconnect.Action.WITHOUT_FAST_VAD -> {   // setup refused: retry once without the fast-speech-detection fields
+                        LiveReconnect.Action.WITHOUT_FAST_VAD -> if (code == DuplexSocket.REFUSED) {
+                            liveModel = LiveModels.LIVE_1; resumeHandle = null
+                            addEntry("info", "Duplex 1 was refused; using Live 1. ${clean(reason).take(120)}")
+                            val next = ++epoch
+                            ws = null
+                            connect(key, next)
+                        } else {   // setup refused: retry once without the fast-speech-detection fields
                             fastVad = false
                             addEntry("info", "Live setup refused ($code); retrying without fast turn-taking and language hints.")
                             connect(key, token)
                         }
-                        LiveReconnect.Action.END -> if (code != 1000 && (ready || renewing) && renew()) Unit else finish(if (code == 1000) null else clean("Live session closed ($code) $reason"))
+                        LiveReconnect.Action.END -> {
+                            // A model this key cannot use (Duplex 1 and Live 1 need a paid key): step down to the next one.
+                            val fallback = LiveModels.fallback(liveModel)
+                            if (code != 1000 && fallback != null && (code == DuplexSocket.REFUSED || !ready)) {
+                                addEntry("info", "$liveModel was refused; using $fallback. ${clean(reason).take(120)}")
+                                liveModel = fallback; fastVad = true; resumeHandle = null; ready = false
+                                val next = ++epoch
+                                ws = null
+                                connect(key, next)
+                            } else if (code != 1000 && (ready || renewing) && renew()) Unit
+                            else finish(if (code == 1000) null else clean("Live session closed ($code) $reason"))
+                        }
                     }
                 }
             }
-        })
+        }
+        ws = if (liveModel == DuplexSocket.MODEL) DuplexSocket(http, key, listener) else http.newWebSocket(req, listener)
     }
 
     /** System prompt (shared by Gemini Live and Local live) with the saved skills and recent tasks. */
@@ -1053,6 +1080,7 @@ class LiveSession(internal val app: TarxApp) {
         startNodeFeed()
         if (micWanted) startMic()
         voiceHello?.let { h -> voiceHello = null; ws?.send(buildJsonObject { putJsonObject("realtimeInput") { put("text", h) } }.toString()) }
+        typedPending?.let { t -> typedPending = null; ws?.send(buildJsonObject { putJsonObject("realtimeInput") { put("text", RuleGuard.expand(app.settings.userRulesCache, t) ?: t) } }.toString()) }
         pendingText?.let { pendingText = null; sendTyped(it) }
     }
 
@@ -1242,8 +1270,10 @@ class LiveSession(internal val app: TarxApp) {
                 for (c in q) {
                     if (held) continue
                     if (System.currentTimeMillis() - lastWrite > 400L) {   // start of an utterance only: wait for the action chain, then let a little audio pile up so network jitter cannot starve the player
-                        while (chain && System.currentTimeMillis() - chainAt < 150L) delay(15)
-                        delay(20)
+                        if (!InstantControls.noWait(app)) {
+                            while (chain && System.currentTimeMillis() - chainAt < 150L) delay(15)
+                            delay(20)
+                        }
                     }
                     t.write(c, 0, c.size); TurnTimeline.play(); lastWrite = System.currentTimeMillis(); gate.played(lastWrite); val pl = rmsOf(c, c.size); lastPlayRms = pl / 5f; lastPlayAt = lastWrite; OrbAudio.speech(c, rate) { app.overlay.pushLiveLevel(it) }
                 }
@@ -3025,7 +3055,7 @@ class LiveSession(internal val app: TarxApp) {
         val index = com.tarx.app.browser.LastSearch.pick(said) ?: return false
         if (standby || com.tarx.app.browser.LastSearch.address(index) == null) return false
         // a short wait, so "open the link" can still grow into something longer
-        linkJob = scope.launch { delay(250L); com.tarx.app.browser.BrowserVoice.openResult(app, said) }
+        linkJob = scope.launch { if (!InstantControls.noWait(app)) delay(250L); com.tarx.app.browser.BrowserVoice.openResult(app, said) }
         return true
     }
 
@@ -3401,7 +3431,7 @@ class LiveSession(internal val app: TarxApp) {
         MediaFast.parse(said)?.let { m ->
             // Local media command: wait a moment so "stop the timer" is not taken for "stop"; more words cancel this job.
             // A bare "play" is often the start of a song request: more words cancel this job before it resumes anything.
-            if (m == "play") delay(if (InstantControls.noWait(app)) 450 else 900) else if (!InstantControls.noWait(app)) delay(260)
+            if (!InstantControls.noWait(app)) delay(if (m == "play") 900 else 260)
             if (!active.value || fastDone) return false
             fastDone = true
             instantKey = InstantControls.core(said); instantAt = System.currentTimeMillis()
@@ -3662,6 +3692,7 @@ class LiveSession(internal val app: TarxApp) {
         ScreenStream.sink = null
         ready = false; pendingText = null; micOn.value = false
         voiceHello = null
+        typedPending = null
         epoch++
         runCatching { ws?.close(1000, "bye") }; ws = null
         com.tarx.app.data.ExitLog.step("local engine") { local.shutdown() }; localMode = false; localShot = null

@@ -10,7 +10,7 @@ package com.tarx.app.assistant;
 public final class AudioGate {
     public static final int SEND = 1, BARGE = 2;
     public static final float LOUD = 0.13f, VOICE = 0.08f;
-    static final int LOUD_FRAMES = 3, VOICE_FRAMES = 2, BARGE_FRAMES = 8;
+    static final int LOUD_FRAMES = 3, VOICE_FRAMES = 2, BARGE_FRAMES = 8, FAST_BARGE_FRAMES = 4;
     static final long TAIL_MS = 800, SEND_WINDOW_MS = 600, DROP_MS = 900, COOLDOWN_MS = 1500;
     static final long ECHO_VOICE_MS = 800, ECHO_LOUD_MS = 900;
 
@@ -30,7 +30,7 @@ public final class AudioGate {
         if (voice >= VOICE_FRAMES) lastVoiceAt = now;
         int act = 0;
         boolean playing = now < playingUntil;
-        if (loud >= BARGE_FRAMES && playing && now - lastBargeAt > COOLDOWN_MS) {
+        if (loud >= (echoSafe ? FAST_BARGE_FRAMES : BARGE_FRAMES) && playing && now - lastBargeAt > COOLDOWN_MS) {
             lastBargeAt = now; dropUntil = now + DROP_MS; playingUntil = 0; playing = false; act |= BARGE;
         }
         // Without an echo canceller only a loud, close voice goes up while Tarx talks, so its own echo does not cut the reply.

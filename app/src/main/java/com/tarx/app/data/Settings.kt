@@ -41,11 +41,13 @@ object SecretBox {
 }
 
 const val DEFAULT_CHAT_MODEL = "gemini-4-live"
-const val DEFAULT_LIVE_MODEL = "gemini-4-live"
+const val DEFAULT_LIVE_MODEL = "gemini-live-1"
 
 /** Gemini Live models offered in Settings (they are not returned by ListModels, so the list is fixed). */
 val LIVE_MODELS = listOf(
-    "gemini-4-live" to "Gemini 4 Live: newest native-audio voice model",
+    "gemini-live-duplex-1" to "Gemini Live Duplex 1: talks and listens at once, fastest (paid key)",
+    "gemini-live-1" to "Gemini Live 1: voice and typed chat (paid key)",
+    "gemini-4-live" to "Gemini 4 Live: works with a free key",
     "gemini-3.8-live" to "Gemini 3.8 Live",
     "gemini-3.8-live-extended-thinking" to "Gemini 3.8 Live with extended thinking (slower, reasons more)",
     "gemini-2.5-flash-native-audio-preview-12-2025" to "Gemini 2.5 Flash native audio (older, previous default)",
@@ -142,7 +144,7 @@ class SettingsRepo(private val ctx: Context) {
         val volDD = booleanPreferencesKey("voldd"); val volUD = booleanPreferencesKey("volud")
         val float = booleanPreferencesKey("float"); val confirm = booleanPreferencesKey("confirm")
         val gKey = stringPreferencesKey("gemini_key_enc"); val pKey = stringPreferencesKey("pico_key_enc")
-        val liveModel = stringPreferencesKey("live_model_v3")
+        val liveModel = stringPreferencesKey("live_model_v5")
                 val ext = booleanPreferencesKey("ext_triggers")
         val oOpacity = intPreferencesKey("ov_opacity_v2"); val oBg = stringPreferencesKey("ov_bg_v3"); val oText = floatPreferencesKey("ov_text")
         val oRadius = intPreferencesKey("ov_radius"); val oOrb = intPreferencesKey("ov_orb"); val oOutline = booleanPreferencesKey("ov_outline"); val voiceOut = stringPreferencesKey("voice_output"); val autoSave = booleanPreferencesKey("auto_save_tasks"); val accent = stringPreferencesKey("accent_v3")

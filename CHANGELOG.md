@@ -1,5 +1,23 @@
 # Changelog
 
+## CHANGES-quiet-ui
+
+- Hold wheel (Home / Actions / Chat / Settings pop-up) removed, with its "Wheel hold" setting.
+- All shadows removed (app screens, overlay pages, native cards). Selected and focused states use outlines.
+
+Previewed in desktop Chromium with sample data. APK not built.
+
+## CHANGES-live-duplex
+
+- Default voice model: Gemini Live 1 (minimal thinking, takes app notes and typed text). Refused: Gemini 4 Live.
+- Duplex 1 is selectable in Settings (`DuplexSocket.kt`); if refused it falls back to Live 1.
+- Typed messages during a Duplex session switch it to Live 1.
+- Duplex takes no mid-session text: app notes ride on the next tool result; with no tool call they are not delivered.
+- Instant mode: media words, link opening and reply playback no longer wait; speech padding left at 200 ms so first words are not clipped.
+- Barge-in after 80 ms of voice with echo canceller or headphones (160 ms without).
+
+Protocol taken from google-genai 3.12.0. DuplexSocket type-checked against stubs only. APK not built, not run on a phone, not tried against the API.
+
 ## UI polish
 
 UI polish (style block `polish` in assets/ui/index.html).
