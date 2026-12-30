@@ -83,7 +83,7 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
             val strip = LinearLayout(a)
             header.forEach { h ->
                 strip.addView(tint(iconButton(h.icon, h.name) { window.dismiss(); h.tap() },
-                    if (h.checked == true) k.accent else k.ink), LinearLayout.LayoutParams(0, dp(38), 1f))
+                    if (h.checked == true) k.accent else k.ink), LinearLayout.LayoutParams(0, dp(46), 1f))
             }
             list.addView(strip)
             divider()
@@ -109,13 +109,13 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
             }, LinearLayout.LayoutParams(0, -2, 1f))
             item.checked?.let { on ->
                 line.addView(TextView(a).apply {
-                    text = if (on) "\u2611" else "\u2610"
+                    text = if (on) "\u2713" else ""
                     textSize = 18f
                     setTextColor(Color.parseColor(if (on) k.accent else k.mute))
                 })
                 line.contentDescription = item.name + if (on) ", on" else ", off"
             }
-            list.addView(line, LinearLayout.LayoutParams(-1, dp(38)))
+            list.addView(line, LinearLayout.LayoutParams(-1, dp(46)))
         }
         window.contentView = ScrollView(a).apply { addView(list) }
         window.width = dp(224)
@@ -159,7 +159,6 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
             Item(R.drawable.ic_br_back, "Back") { webs[key()]?.goBack() },
             Item(R.drawable.ic_br_forward, "Forward") { forward() },
             Item(R.drawable.ic_br_star, "Bookmark", marked) { bookmark() },
-            Item(R.drawable.ic_br_download, "Downloads") { showDownloads() },
             Item(R.drawable.ic_br_reload, "Reload") { reload() },
         ))
     }
@@ -309,7 +308,7 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
         setHintTextColor(Color.parseColor("#7A7A7A"))
         background = null
         setPadding(dp(4), 0, dp(2), 0)
-        textSize = 11.5f
+        textSize = 14f
         includeFontPadding = false
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
         imeOptions = EditorInfo.IME_ACTION_GO
@@ -330,7 +329,7 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
         includeFontPadding = false
         setTextColor(Color.parseColor("#ECECEC"))
         setTypeface(typeface, android.graphics.Typeface.BOLD)
-        background = InsetDrawable(GradientDrawable().apply { setStroke(dp(2), Color.parseColor("#ECECEC")); cornerRadius = dp(4).toFloat() }, dp(6), dp(9), dp(6), dp(9))
+        background = InsetDrawable(GradientDrawable().apply { setStroke(dp(2), Color.parseColor("#ECECEC")); cornerRadius = dp(4).toFloat() }, dp(8), dp(14), dp(8), dp(14))
         contentDescription = "Tabs"
         setOnClickListener { showTabs() }
     }
@@ -382,6 +381,7 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
         isSingleLine = true
         textSize = 12f
         hint = "Find on page"
+        includeFontPadding = false
         setTextColor(Color.parseColor("#ECECEC"))
         setHintTextColor(Color.parseColor("#7A7A7A"))
         background = pillShape("#141414")
@@ -397,11 +397,11 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
     private val findBar = LinearLayout(a).apply {
         visibility = View.GONE
         setPadding(dp(8), 0, dp(2), 0)
-        addView(findInput, LinearLayout.LayoutParams(0, dp(30), 1f).apply { gravity = android.view.Gravity.CENTER_VERTICAL })
+        addView(findInput, LinearLayout.LayoutParams(0, dp(36), 1f).apply { gravity = android.view.Gravity.CENTER_VERTICAL })
         addView(findCount, LinearLayout.LayoutParams(dp(44), -1))
-        addView(iconButton(R.drawable.ic_br_up, "Previous match") { webs[key()]?.findNext(false) }, LinearLayout.LayoutParams(dp(32), -1))
-        addView(iconButton(R.drawable.ic_br_down, "Next match") { findNext() }, LinearLayout.LayoutParams(dp(32), -1))
-        addView(iconButton(R.drawable.ic_br_stop, "Close find") { clearFind() }, LinearLayout.LayoutParams(dp(32), -1))
+        addView(iconButton(R.drawable.ic_br_up, "Previous match") { webs[key()]?.findNext(false) }, LinearLayout.LayoutParams(dp(44), -1))
+        addView(iconButton(R.drawable.ic_br_down, "Next match") { findNext() }, LinearLayout.LayoutParams(dp(44), -1))
+        addView(iconButton(R.drawable.ic_br_close, "Close find") { clearFind() }, LinearLayout.LayoutParams(dp(44), -1))
     }
 
     var onFull: (() -> Unit)? = null
@@ -409,6 +409,17 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
     private val menuButton = iconButton(R.drawable.ic_br_more, "Menu") { menu() }
 
     private val stage = FrameLayout(a)
+
+    private val backButton = iconButton(R.drawable.ic_br_back, "Back") { webs[key()]?.goBack() }
+    private val forwardButton = iconButton(R.drawable.ic_br_forward, "Forward") { forward() }
+
+    /** Address as shown when not typing: the search words, or just the site. */
+    private fun short(u: String): String {
+        if (!u.startsWith("http")) return u
+        val x = Uri.parse(u)
+        val host = x.host?.removePrefix("www.") ?: return u
+        return if (host.startsWith("google.") && x.path == "/search") x.getQueryParameter("q") ?: host else host
+    }
 
     /** Docked Chrome-style top bar: home, address, new tab, tab switcher, menu. */
     private val toolbar = LinearLayout(a).apply {
@@ -419,22 +430,22 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
             background = pillShape("#141414")
             gravity = android.view.Gravity.CENTER_VERTICAL
             setPadding(dp(8), 0, 0, 0)
-            addView(lock, LinearLayout.LayoutParams(dp(9), dp(9)))
+            addView(lock, LinearLayout.LayoutParams(dp(12), dp(12)))
             addView(address, LinearLayout.LayoutParams(0, -1, 1f))
-            addView(reloadButton, LinearLayout.LayoutParams(dp(22), -1))
+            addView(reloadButton, LinearLayout.LayoutParams(dp(36), -1))
         }
-        reloadButton.setPadding(dp(4), dp(5), dp(4), dp(5))
-        addView(iconButton(R.drawable.ic_br_home, "Home") { newChat() }, LinearLayout.LayoutParams(dp(28), dp(34)))
-        listOf(iconButton(R.drawable.ic_br_back, "Back") { webs[key()]?.goBack() },
-            iconButton(R.drawable.ic_br_forward, "Forward") { forward() }).forEach {
-            it.setPadding(dp(6), dp(9), dp(6), dp(9))
-            addView(it, LinearLayout.LayoutParams(dp(28), dp(34)))
+        reloadButton.setPadding(dp(9), dp(9), dp(9), dp(9))
+        addView(iconButton(R.drawable.ic_br_home, "Home") { newChat() }.apply { setPadding(dp(9), dp(15), dp(9), dp(15)) }, LinearLayout.LayoutParams(dp(36), dp(48)))
+        listOf(backButton, forwardButton).forEach {
+            it.setPadding(dp(9), dp(15), dp(9), dp(15))
+            addView(it, LinearLayout.LayoutParams(dp(36), dp(48)))
         }
-        addView(field, LinearLayout.LayoutParams(0, dp(24), 1f).apply { leftMargin = dp(2); rightMargin = dp(2) })
+        addView(field, LinearLayout.LayoutParams(0, dp(36), 1f).apply { leftMargin = dp(2); rightMargin = dp(2) })
         addView(accountButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(28)))
         tabButton.setOnLongClickListener { newTab(); true }
-        addView(tabButton, LinearLayout.LayoutParams(dp(28), dp(34)))
-        addView(menuButton, LinearLayout.LayoutParams(dp(26), dp(34)))
+        addView(tabButton, LinearLayout.LayoutParams(dp(36), dp(48)))
+        menuButton.setPadding(dp(9), dp(15), dp(9), dp(15))
+        addView(menuButton, LinearLayout.LayoutParams(dp(36), dp(48)))
     }
 
     /** Compact icon-only site switcher + quick account cycle button under the toolbar. */
@@ -450,10 +461,10 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
                 else -> R.drawable.ic_br_web
             }
             val tab = iconButton(res, name) { show(name) }.apply {
-                setPadding(0, dp(5), 0, dp(5))
+                setPadding(0, dp(9), 0, dp(9))
             }
             siteTabs[name] = tab
-            addView(tab, LinearLayout.LayoutParams(0, dp(26), 1f))
+            addView(tab, LinearLayout.LayoutParams(0, dp(36), 1f))
         }
     }
 
@@ -466,11 +477,11 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
         orientation = LinearLayout.VERTICAL
         setBackgroundColor(Color.BLACK)
         visibility = View.GONE
-        addView(toolbar, LinearLayout.LayoutParams(-1, dp(34)))
+        addView(toolbar, LinearLayout.LayoutParams(-1, dp(48)))
         siteBar.visibility = if (prefs.getBoolean("sitebar", false)) View.VISIBLE else View.GONE
-        addView(siteBar, LinearLayout.LayoutParams(-1, dp(28)))
-        addView(findBar, LinearLayout.LayoutParams(-1, dp(34)))
-        addView(progress, LinearLayout.LayoutParams(-1, dp(1)))
+        addView(siteBar, LinearLayout.LayoutParams(-1, dp(40)))
+        addView(findBar, LinearLayout.LayoutParams(-1, dp(48)))
+        addView(progress, LinearLayout.LayoutParams(-1, dp(2)))
         stage.addView(host, FrameLayout.LayoutParams(-1, -1))
         addView(stage, LinearLayout.LayoutParams(-1, 0, 1f))
     }
@@ -512,7 +523,7 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
         }
         inkIcons(toolbar); inkIcons(findBar)
         tabButton.setTextColor(ink)
-        tabButton.background = InsetDrawable(GradientDrawable().apply { setStroke(dp(2), ink); cornerRadius = dp(4).toFloat() }, dp(6), dp(9), dp(6), dp(9))
+        tabButton.background = InsetDrawable(GradientDrawable().apply { setStroke(dp(2), ink); cornerRadius = dp(4).toFloat() }, dp(8), dp(14), dp(8), dp(14))
         accountButton.setTextColor(ink)
         accountButton.compoundDrawables[0]?.setTint(ink)
         accountButton.background = InsetDrawable(pillShape(k.pill), dp(2), dp(2), dp(2), dp(2))
@@ -527,7 +538,7 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
         tab.background = if (on) InsetDrawable(pillShape(k.pill), dp(4), dp(2), dp(4), dp(2)) else null
         val color = Color.parseColor(if (on) k.ink else k.mute)
         tab.setColorFilter(color)
-        tab.setPadding(0, dp(5), 0, dp(5))   // setting a background resets the padding
+        tab.setPadding(0, dp(9), 0, dp(9))   // setting a background resets the padding
     }
 
     init {
@@ -539,6 +550,13 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
         }
         tabCount = tabStore.getInt("count", 0)
         retheme()
+        address.setOnFocusChangeListener { _, typing ->
+            val field = address.parent as View
+            for (i in 0 until toolbar.childCount) toolbar.getChildAt(i).let { if (it !== field) it.visibility = if (typing) View.GONE else View.VISIBLE }
+            val full = url
+            if (full.isNotEmpty()) address.setText(if (typing) full else short(full))
+            if (typing) address.post { address.selectAll() } else updateChrome()
+        }
     }
 
     private fun persistTabs() {
@@ -555,6 +573,11 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
         lock.visibility = if (web?.url?.startsWith("https://") != false) View.VISIBLE else View.GONE
         tabButton.text = tabs.size.toString()
         accountButton.text = accounts.label
+        backButton.alpha = if (web?.canGoBack() == true) 1f else 0.35f
+        if (!address.hasFocus()) {
+            forwardButton.visibility = if (web?.canGoForward() == true) View.VISIBLE else View.GONE
+            accountButton.visibility = if (accounts.single) View.GONE else View.VISIBLE
+        }
     }
 
     /** Opens an address, or searches for the text if it is not one. */
@@ -621,13 +644,13 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
             webs.remove(old)?.let { it.url?.let { u -> saved[old] = u }; desktop.remove(it); LoginWebView.flush(it); host.removeView(it); it.destroy() }
         }
         address.clearFocus()
-        address.setText(web.url ?: saved[key(name)] ?: home(name))
+        address.setText(short(web.url ?: saved[key(name)] ?: home(name)))
     }
 
     private fun client(id: String) = object : LoginWebView.Client() {
         override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
             if (view === webs[key()]) {
-                if (!address.hasFocus()) address.setText(url)
+                if (!address.hasFocus()) address.setText(short(url))
                 updateChrome()
             }
             if (id.substringAfter(':') in tabs) persistTabs()

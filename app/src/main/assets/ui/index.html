@@ -1432,7 +1432,7 @@ var NICE={'Gemini':'AI key and model','Live mode':'How Tarx listens','Voice':'Co
 function sec(title,icon,inner,val){
   const nm=NICE[title]||title;
   const q=(S.sq||'').trim().toLowerCase();
-  if(q){const plain=(title+' '+nm+' '+inner.replace(/<[^>]+>/g,' ')).toLowerCase();if(!plain.includes(q))return SEC[title]=''}
+  if(q){const plain=(title+' '+nm+' '+inner.replace(/<[^>]+>/g,' ')).toLowerCase();if(!(window.fxMatch?fxMatch(plain,q):plain.includes(q)))return SEC[title]=''}
   const o=q?true:S.sec.has(title);
   return SEC[title]='<div class="card acc '+(o?'open':'')+'" data-k="'+icon+'"><button class="acch" data-a="sec" data-s="'+esc(title)+'"><span class="acci">'+ic(icon)+'</span><b>'+nm+'</b>'+(val?'<span class="accv">'+val+'</span>':'')+'<span class="accc">'+ic('chev')+'</span></button><div class="accw"><div class="accb">'+inner+'</div></div></div>';
 }
@@ -1770,7 +1770,7 @@ function renderSettings(){
     +'</div>'
     +trow('Offline only','Run only saved actions, app launches, and calls without calling Gemini.','localOffline',!!p.localOffline)
     +'<div class="mut">Say “stop” anytime to cancel a running task.</div>',engVal);
-  g1+=sec('Voice','mic','<div class="row"><div class="sp"><div>Continuous listening</div><div class="mut">Gemini Live only. Executes commands back-to-back and replies after a short pause.</div></div><button class="sw'+(INS.chain?' on':'')+'" role="switch" aria-checked="'+!!INS.chain+'" data-a="insChain"></button></div>'+trow('Allow fast lane','Proven actions run with shorter waits (also speeds up Live steps). Off: every saved action runs Slow.','turboSteps',p.turboSteps)+'<button class="chip" data-a="resetLanes">Reset all lanes to Slow</button>'+trow('Require “Tarx” prefix','Only act when a spoken command starts with “Tarx”.','tarxFirst',p.tarxFirst)+trow('Timing logs in chat','Small grey lines in the chat showing how long every action, toggle and background step takes.','perfLog',p.perfLog)+trow('Live screen stream','Sends your screen to Gemini up to 3 times a second while it changes. Android asks permission each time and shows a sharing notice.','screenStream',p.screenStream)+'<div class="row"><span class="sp">Silence timeout</span><span class="mut" id="silv">'+(p.silenceSec<0.05?'Instant':Number(p.silenceSec).toFixed(1)+' s')+'</span></div><input type="range" min="0" max="10" step="0.1" value="'+p.silenceSec+'" data-in="sil" aria-label="Silence before action in seconds" style="width:100%"><div class="mut">Wait time after you finish speaking before acting. Slide all the way left for Instant.</div>',silVal);
+  g1+=sec('Listening','mic','<div class="row"><div class="sp"><div>Continuous listening</div><div class="mut">Gemini Live only. Executes commands back-to-back and replies after a short pause.</div></div><button class="sw'+(INS.chain?' on':'')+'" role="switch" aria-checked="'+!!INS.chain+'" data-a="insChain"></button></div>'+trow('Allow fast lane','Proven actions run with shorter waits (also speeds up Live steps). Off: every saved action runs Slow.','turboSteps',p.turboSteps)+'<button class="chip" data-a="resetLanes">Reset all lanes to Slow</button>'+trow('Require “Tarx” prefix','Only act when a spoken command starts with “Tarx”.','tarxFirst',p.tarxFirst)+trow('Timing logs in chat','Small grey lines in the chat showing how long every action, toggle and background step takes.','perfLog',p.perfLog)+trow('Live screen stream','Sends your screen to Gemini up to 3 times a second while it changes. Android asks permission each time and shows a sharing notice.','screenStream',p.screenStream)+'<div class="row"><span class="sp">Silence timeout</span><span class="mut" id="silv">'+(p.silenceSec<0.05?'Instant':Number(p.silenceSec).toFixed(1)+' s')+'</span></div><input type="range" min="0" max="10" step="0.1" value="'+p.silenceSec+'" data-in="sil" aria-label="Silence before action in seconds" style="width:100%"><div class="mut">Wait time after you finish speaking before acting. Slide all the way left for Instant.</div>',silVal);
   g1+=sec('Voice','user','<div class="chips">'+(p.voices||[]).map(v=>'<button class="chip'+(p.liveVoice===v?' p':'')+'" data-a="gvoice" data-id="'+v+'">'+v+'</button>').join('')+'</div><div class="mut">Or just say “change your voice” during a live session. On Gemini 4 Live you can also ask by accent or gender.</div>',esc(p.liveVoice||''));
   g1+=sec('Humour','smile','<div class="row"><span class="sp">Humour setting</span><span class="mut" id="humv">'+HP(p)+'%</span></div><input type="range" min="0" max="100" step="5" value="'+HP(p)+'" data-in="hum" aria-label="Humour setting" style="width:100%"><div class="chips">'+[['0','Off'],['25','Mild'],['50','Funny'],['75','Very funny'],['100','Extreme']].map(h=>'<button class="chip'+(String(HP(p))===h[0]?' p':'')+'" data-a="humour" data-id="'+h[0]+'">'+h[1]+'</button>').join('')+'</div><div class="mut">Like TARS in Interstellar: set it from 0 to 100%. Say “humour 75 percent”, “humour extreme”, “more humour” or “be serious” any time. Messages Tarx sends for you stay in your own tone.</div>',HP(p)+'%');
   g1+=sec('Voice output','vol','<span class="albl">Audio route</span><div class="chips"><button class="chip'+(p.voiceOutput==='earpiece'?'':' p')+'" data-a="vout" data-id="speaker">Speaker</button><button class="chip'+(p.voiceOutput==='earpiece'?' p':'')+'" data-a="vout" data-id="earpiece">Earpiece</button></div><div class="mut">Switch to Earpiece if Tarx hears its own replies. Connected headphones or Bluetooth are used automatically.</div>',p.voiceOutput==='earpiece'?'Earpiece':'Speaker');
@@ -1840,14 +1840,15 @@ function renderSettings(){
   const q=(S.sq||'').trim().toLowerCase(),pick=(...t)=>t.map(k=>SEC[k]||'').join('');
   const sick=S.health&&S.health.show,need=core.filter(x=>!x.granted);
   const setup=!q&&(!p.hasGeminiKey||need.length)?'<div class="card" style="gap:10px"><h3>Finish setup</h3>'+(p.hasGeminiKey?'':'<button class="btn" data-a="jump" data-s="Gemini">Add your API key</button>')+(need.length?'<button class="btn g" data-a="perm" data-id="'+esc(need[0].id)+'">Allow '+esc(need[0].title)+' ('+need.length+' left)</button>':'')+'</div>':'';
+  window.fxSec&&fxSec();
   sec('Sound triggers','wave',soundCard(),SND&&SND.on?'On':'');
   sec('Human touch','zap',touchCard(),TG.length?String(TG.length):'');
   const adv=pick(...ADV.filter(k=>!(sick&&k==='Service health'))),showAdv=S.adv||ADV.some(k=>S.sec.has(k)&&!(sick&&k==='Service health'));
   const sm=p.speedMode||'custom';
   const modes='<div class="card" style="gap:8px"><h3>Mode</h3><div class="chips">'+[['fastest','Fastest'],['balanced','Balanced'],['accuracy','Accuracy'],['custom','Custom']].map(x=>'<button class="chip'+(sm===x[0]?' p':'')+'" data-a="speedMode" data-id="'+x[0]+'">'+x[1]+'</button>').join('')+'</div><div class="mut">'+({fastest:'No pause after you speak and shortest waits. More mistakes are possible.',balanced:'Good speed with screen checks.',accuracy:'Waits longer and checks carefully. Slower.',custom:'Your own settings. Change any of them below.'})[sm]+'</div></div>';
-  const body=(q?'':modes)+grp('Basics',pick(sick?'Service health':'','Gemini','Permissions'))
-    +grp('Talking with Tarx',pick('Live mode','Voice','Voice output','Personality','Humour','Tarx check-ins')+(!q||'play songs in youtube brave music exo instant jiosaavn spotify source quality voice commands'.includes(q)?songs:''))
-    +grp('Starting Tarx',pick('Wake word','Triggers','Sound triggers','Human touch'))
+  const body=(q?'':(window.fxQuick?fxQuick():'')+modes)+grp('Basics',pick(sick?'Service health':'','Gemini','Permissions'))
+    +grp('Talking with Tarx',pick('Live mode','Listening','Voice','Voice output','Personality','Humour','Tarx check-ins')+(!q||'play songs in youtube brave music exo instant jiosaavn spotify source quality voice commands'.includes(q)?songs:''))
+    +grp('Starting Tarx',pick('Wake word','Triggers','Sound triggers','Human touch','Gestures'))
     +grp('Look',g3)+grp('Privacy and data',pick('Safety','Sending and speed','Cloud backup','Data'));
   const out=body||adv?setup+body+(q?adv:'<button class="chip" data-a="advToggle" aria-expanded="'+!!showAdv+'">'+(showAdv?'Hide':'Show')+' advanced settings</button>'+(showAdv?grp('Advanced',adv):'')):'';
   $('setb').innerHTML=S.ovPage?'<button class="chip" data-a="ovBack">← Settings</button>'+ovGallery()+ov:out||'<div class="card mut">No settings match “'+esc(S.sq)+'”.</div>';
@@ -2052,7 +2053,7 @@ const ACT={
     const v=d.v==='true';
     if(el&&el.classList.contains('sw')){el.classList.toggle('on',v);el.setAttribute('aria-checked',String(v));el.dataset.v=String(!v)}
     try{
-      S.prefs=await native('setPref',{key:d.k,value:v});
+      await sp(d.k,v);
       renderHome();
       renderSettings();
     }catch(e){fail(e);renderSettings()}
@@ -2098,7 +2099,7 @@ let ctT=0;
 const INP={
   cemail(t){S.cemail=t.value},
   cpass(t){S.cpass=t.value},
-  setq(t){S.sq=t.value;renderSettings()},
+  setq(t){S.sq=t.value;clearTimeout(S.sqt);S.sqt=setTimeout(renderSettings,90)},
   insSay(t){const i=+t.dataset.i;INS.list[i].say=t.value;syncInsRow(i);saveInsSoon()},
   insName(t){const i=+t.dataset.i;INS.list[i].name=t.value;syncInsRow(i);saveInsSoon()},
   insRun(t){const i=+t.dataset.i;INS.list[i].run=t.value.toLowerCase();syncInsRow(i);saveInsSoon()},
@@ -3038,11 +3039,15 @@ t=(t+dt*spd)%628.318;l=sw*1.1;
 avg+=(a-avg)*Math.min(1,dt*2.5);kick=Math.max(a-avg,kick*Math.exp(-dt*8));
 c.style.transform='scale('+(1+Math.min(.06,Math.max(0,kick)*.25)).toFixed(3)+')';
 /* colour: drifts slowly (one full turn a minute) while there is sound, then eases back to the theme colour */
-var music=false;try{music=!!window.TarxNative.audioMusic()}catch(e){}
+if(!(now-f.at<250)){f.at=now;try{f.m=!!window.TarxNative.audioMusic()}catch(e){}}var music=f.m;
 quiet=music?0:quiet+dt;
 if(quiet<.3)hue=(hue+dt*(8+Math.max(0,kick)*120))%360;else hue+=((hue>180?360:0)-hue)*Math.min(1,dt*.6);
 if(Math.round(hue)!==shown){shown=Math.round(hue);c.style.filter='hue-rotate(calc(var(--orbhue,0deg) + '+shown+'deg))'}
 g.uniform1f(uS,s);g.uniform1f(uT,t);g.uniform1f(uL,l);g.uniform1f(uF,window.orbFine||0);
 g.drawArrays(g.TRIANGLES,0,3)})(0);
 })();</script>
+<link rel="stylesheet" href="fx.css">
+<script src="fx.js"></script>
+<script src="set.js"></script>
+<script src="pv.js"></script>
 </body></html>
