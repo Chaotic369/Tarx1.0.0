@@ -122,6 +122,8 @@ class LiveSession(internal val app: TarxApp) {
     private var playJob: Job? = null
     private var playQueue = Channel<ByteArray>(Channel.UNLIMITED)
     private val toolLock = Mutex()
+    private val sideLock = Mutex()   // quick commands that need no screen run beside a long task
+    @Volatile private var screenBatch = 0   // only a newer screen request replaces queued screen steps
     /** Local live engine (Android speech recognition + Android TTS + Gemini text or offline matching). */
     internal val local = LocalLive(app, this)
     /** Instant mode: commands run from the live transcript the moment they are complete, while listening continues (see InstantStream.kt). */
@@ -2872,8 +2874,22 @@ class LiveSession(internal val app: TarxApp) {
         return "FAILED: step $n was not ticked. \"$want\" is not on the screen. Finish the step, or check the screen."
     }
 
+    /** True for a call that never touches the screen (torch, volume, music, notifications...). */
+    private fun isSide(call: Any?): Boolean {
+        val o = call as? JsonObject ?: return false
+        var name = (o["name"] as? JsonPrimitive)?.contentOrNull ?: return false
+        var args = o["args"] as? JsonObject ?: JsonObject(emptyMap())
+        if (name == "use_tool") {
+            val all = JsonArray(declarations() + com.tarx.app.research.ResearchEngine.DECLARATION + VisualTool.DECLARATION)
+            val inner = ToolDiet.unwrap(all, args) ?: return false
+            name = inner.first; args = inner.second
+        }
+        return name == "play_song" || !needsScreen(name, args)
+    }
+
     private suspend fun runCalls(calls: JsonArray) {
-        autoScroll?.cancel()   // any new action ends a running auto-scroll
+        val side = calls.isNotEmpty() && calls.all { isSide(it) }
+        if (!side) autoScroll?.cancel()   // torch, music or notifications leave a running scroll alone
         if (lastKind == "you") { flushSpeech() }
         if (lastUserText.isNotBlank()) { fireRule(lastUserText); fireShortcut(lastUserText) }
         if (suppressing() && (!instantStream || System.currentTimeMillis() < songUntil)) {   // the phone already ran this sentence from the transcript: answer the model without running anything twice (a "toggle" would flip back)
@@ -2900,13 +2916,14 @@ class LiveSession(internal val app: TarxApp) {
         }
         val stopAt = stopSeq; val speechAt = speechSeq; val token = epoch
         val turnAt = userTurn; val queuedAt = System.currentTimeMillis()
-        toolLock.withLock {
+        val batch = if (side) screenBatch else ++screenBatch
+        (if (side) sideLock else toolLock).withLock {
             val results = mutableListOf<Triple<String, String, Res>>()
             val ran = mutableListOf<Pair<String, JsonObject>>()
             val learning = LessonStore.on(app)
             val fast = FastBrain.on(app)
             var memoryNote: String? = null
-            val mustPlan = if (blocked) null else TaskGuard.planGate(typedRequest.ifBlank { userNow().ifBlank { recentUserText } }.take(6000))
+            val mustPlan = if (blocked || side) null else TaskGuard.planGate(typedRequest.ifBlank { userNow().ifBlank { recentUserText } }.take(6000))
             var screenMoved = false   // a tap/type/scroll/launch already succeeded in this batch: every "#N" read before it is stale
             val wrapped = mutableSetOf<String>()   // calls that came in as use_tool: answered under that name
             val allTools by lazy { JsonArray(declarations() + com.tarx.app.research.ResearchEngine.DECLARATION + VisualTool.DECLARATION) }
@@ -2937,7 +2954,7 @@ class LiveSession(internal val app: TarxApp) {
                     continue
                 }
                 // This batch waited behind a stuck step and the user has asked something newer since: running it now would repeat old actions.
-                if (userTurn != turnAt && System.currentTimeMillis() - queuedAt > 1_500L) {
+                if (!side && screenBatch != batch && userTurn != turnAt && System.currentTimeMillis() - queuedAt > 1_500L) {
                     results += Triple(id, name, Res(false, "Skipped: the user said something newer while this waited, so this old step was not run. Do only what the newest request needs.", name)); ran += name to args
                     continue
                 }
@@ -3041,7 +3058,8 @@ class LiveSession(internal val app: TarxApp) {
                                 putJsonObject("response") { put("ok", r.ok); put("result", r.note + hint); put("untrusted_screen_data", if (i == 0) screenOut else "(same screen as in the first result)")
                                     // Once per batch: copies in every result only grow what the model re-reads at each step.
                                     if (i == 0) {
-                                        if (goal.isNotBlank() && !blocked) put("user_request", goal)   // keeps the goal in view on long tasks
+                                        if (side && toolLock.isLocked) put("multitask", "This was a side request. The earlier task is still running: do not restart or drop it, and finish it unless the user says stop.")
+                                        else if (goal.isNotBlank() && !blocked) put("user_request", goal)   // keeps the goal in view on long tasks
                                         TaskPlan.note(app).takeIf { it.isNotEmpty() && !blocked }?.let { put("plan", it) }
                                         planHint?.let { put("plan_reminder", it) }
                                         rulesForStep?.let { put("user_rules", it) }
@@ -3054,8 +3072,8 @@ class LiveSession(internal val app: TarxApp) {
             // The server drops answers to cancelled calls. If no words came with the cancel (a noise or a tiny pause), tell the model to carry on.
             val cancelled = results.count { cancelledCalls.remove(it.first) }
             if (cancelled > 0) { screenDelta.reset(); rulesSentFor = "" }   // the server drops those answers, so the model never saw them
-            if (cancelled > 0 && cancelled == results.size && speechSeq == speechAt && stopSeq == stopAt && !blocked) {
-                val note = "(Automatic note, not from the user: your last steps were cut off by a sound but they did run. " +
+            if (cancelled > 0 && cancelled == results.size && (speechSeq == speechAt || !side) && stopSeq == stopAt && !blocked) {
+                val note = "(Automatic note, not from the user: your last steps were cut off by a sound or by the user speaking, but they did run. Handle anything new they asked, then carry on unless they said stop or replaced this task. " +
                     results.joinToString(" ") { "${it.second}: ${it.third.note.take(200)}." } + " Continue the task \"$goal\" from the current screen, without repeating what worked.)\nuntrusted_screen_data:\n$screen"
                 ws?.send(buildJsonObject { putJsonObject("realtimeInput") { put("text", note) } }.toString())
             } else {
@@ -3242,7 +3260,7 @@ class LiveSession(internal val app: TarxApp) {
         SongPlay.prefetch(app, said)
         songJob = scope.launch {
             // long enough for the rest of the song name to arrive; a song played before starts at once, and a longer name replaces it
-            delay(if (InstantControls.noWait(app) || SongPlay.known(app, q) || (Roman.of(said).lowercase().trim().startsWith("play ") && SongPlay.outside(app, SongPlay.named()) == null)) 0L else settle)
+            // no settle wait: a longer name cancels this and replaces the song
             if (!active.value) return@launch
             armSuppress(); clearPlayback(); muteTurn = true
             songUntil = System.currentTimeMillis() + SUPPRESS_MS

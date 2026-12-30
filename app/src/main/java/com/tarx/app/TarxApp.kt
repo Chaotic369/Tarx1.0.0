@@ -70,6 +70,7 @@ class TarxApp : Application() {
                         // Keep Tarx always listening (also with the screen off) when the wake word is enabled.
                     }
                 }
+        com.tarx.app.browser.LyricsPrefetch.start(this)
         CoroutineScope(SupervisorJob() + Dispatchers.Default).launch { com.tarx.app.assistant.Understand.warmUp() }   // Hindi / Hinglish vocabulary + regexes, started first so no spoken command waits for it
         // Rewrite tarx_memory.json whenever a rule or saved action changes (and once at start).
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {

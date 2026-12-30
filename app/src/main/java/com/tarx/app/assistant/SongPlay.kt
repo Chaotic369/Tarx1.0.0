@@ -144,7 +144,7 @@ object SongPlay {
         if (q.length < 3) return
         latest = q
         keepWarm()
-        if (outside(ctx, askedPlayer) == null && com.tarx.app.browser.TarxPlayer.saavn(ctx) && !refused(com.tarx.app.browser.FastPlayer.saavnId(q))) { com.tarx.app.browser.TarxPlayer.prepare(ctx, com.tarx.app.browser.FastPlayer.saavnId(q)); return }
+        if (outside(ctx, askedPlayer) == null && com.tarx.app.browser.TarxPlayer.saavn(ctx) && !refused(com.tarx.app.browser.FastPlayer.saavnId(q))) { com.tarx.app.browser.TarxPlayer.prepare(ctx, com.tarx.app.browser.FastPlayer.saavnId(q)); if (cached(ctx, q) == null) lookup(ctx, q); return }
         val hit = cached(ctx, q)
         if (hit != null) { com.tarx.app.browser.TarxPlayer.prepare(ctx, hit); return }
         val search = lookup(ctx, q)
@@ -185,9 +185,19 @@ object SongPlay {
         var hit: String? = null
         val other = outside(ctx, named)
         val id = try {
-            val saavn = if (other == null && com.tarx.app.browser.TarxPlayer.saavn(ctx)) com.tarx.app.browser.FastPlayer.findSaavn(ctx, q)?.takeUnless { refused(it) } else null
-            hit = saavn ?: cached(ctx, q)
-            hit ?: lookup(ctx, q).await()
+            // JioSaavn and YouTube are asked together; a slow JioSaavn must not hold the song back.
+            val saavn = if (other == null && com.tarx.app.browser.TarxPlayer.saavn(ctx))
+                scope.async { runCatching { com.tarx.app.browser.FastPlayer.findSaavn(ctx, q)?.takeUnless { refused(it) } }.getOrNull() } else null
+            val known = cached(ctx, q)
+            val youtube = if (known == null) lookup(ctx, q) else null
+            // YouTube mode never waits on JioSaavn. JioSaavn mode asks JioSaavn first; YouTube, already searching, is the fallback.
+            if (saavn == null) {
+                hit = known
+                known ?: youtube?.await()
+            } else {
+                hit = withTimeoutOrNull(2_000L) { saavn.await() } ?: known
+                hit ?: youtube?.await() ?: saavn.await()
+            }
         } finally { loading-- }
         if (stopped != stops) return true   // "stop" was said while searching
         lastQuery = q; lastId = id; lastNamed = named; lastAt = System.currentTimeMillis()
@@ -240,10 +250,7 @@ object SongPlay {
         }
         // The API reads several results and picks; the bare results page only steps in if that is slow or finds nothing.
         val api = source(0L) { search((if (skippedFor == songKey(q)) identify(q) else null) ?: q, slow) }
-        scope.launch {
-            withTimeoutOrNull(2_500L) { api.join() }
-            source(0L) { searchHtml(q) }
-        }
+        source(0L) { searchHtml(q) }   // both searches start together
         return out
     }
 

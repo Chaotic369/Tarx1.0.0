@@ -197,7 +197,7 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
         val q = SongPlay.query(words) ?: return
         SongPlay.prefetch(app, words)
         songSettle = live.scope.launch(Dispatchers.Default) {
-            kotlinx.coroutines.delay(songWait(q))
+            kotlinx.coroutines.delay(if (com.tarx.app.browser.TarxPlayer.saavn(app)) songWait(q) else 0L)   // YouTube: no settle wait
             engine.flush()
         }
     }

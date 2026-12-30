@@ -6,7 +6,7 @@ import java.net.URLEncoder
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Lyrics for one song, fetched only when the person asks: lrclib.net first, then YouTube Music. Always in Latin letters. */
+/** Lyrics for one song, fetched ahead while a song plays: lrclib.net first, then YouTube Music. Always in Latin letters. */
 object Lyrics {
     private val STAMP = Regex("\\[\\d+:\\d+(\\.\\d+)?\\]")
 
@@ -28,8 +28,19 @@ object Lyrics {
     /** [latin] is what English mode shows. [hindi] is set only for Hindi or Bhojpuri songs whose source already had Devanagari. */
     class Found(val latin: String, val isHindi: Boolean, val hindi: String?)
 
-    /** The lyrics, or null when no source has this song. [video] is its YouTube id, if known. Blocking. */
+    private val cache = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.FutureTask<Found?>>()
+
+    /** The lyrics, or null when no source has this song. [video] is its YouTube id, if known. Blocking.
+     *  A song is fetched once: a tap during the prefetch joins it, a later tap answers from memory. */
     fun find(title: String, artist: String, seconds: Long, video: String = ""): Found? {
+        val key = "$title\n$artist"
+        val mine = java.util.concurrent.FutureTask<Found?> { fetch(title, artist, seconds, video) }
+        if (cache.size > 40) cache.clear()
+        val task = cache.putIfAbsent(key, mine) ?: mine.also { it.run() }
+        return try { task.get() } catch (e: java.util.concurrent.ExecutionException) { cache.remove(key, task); throw e.cause ?: e }
+    }
+
+    private fun fetch(title: String, artist: String, seconds: Long, video: String = ""): Found? {
         val singer = artist.removeSuffix(" - Topic").takeIf { it != "YouTube" }.orEmpty()
         val names = LyricsMatch.names(title).take(3)
         val queries = names.flatMap { name ->
