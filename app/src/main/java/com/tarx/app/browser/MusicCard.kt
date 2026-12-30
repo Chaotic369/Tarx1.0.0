@@ -1,6 +1,5 @@
 package com.tarx.app.browser
 
-import kotlinx.coroutines.launch
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.os.Handler
@@ -154,17 +153,7 @@ internal object MusicCard {
             addView(playButton, LinearLayout.LayoutParams(k.dp(48), k.dp(32)))
             addView(k.button(Icons.NEXT, "Next", k.ink, 14, true) { track?.let { NowPlaying.next(it) } }, LinearLayout.LayoutParams(k.dp(48), k.dp(32)))
         }
-        val notThis = k.text("Not this song", 12f, k.ink, true).apply {
-            gravity = Gravity.CENTER; minHeight = k.dp(44)
-            setOnClickListener {
-                text = "Finding another..."
-                kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
-                    val ok = com.tarx.app.assistant.SongPlay.another(c.applicationContext)
-                    text = if (ok == true) "Not this song" else "Couldn't find another"
-                }
-            }
-        }
-        val player = k.column().apply { k.put(this, bar, 0, k.dp(10)); k.put(this, controls, 4); k.put(this, notThis, 4) }
+        val player = k.column().apply { k.put(this, bar, 0, k.dp(10)); k.put(this, controls, 4) }
         root.addView(player, LinearLayout.LayoutParams(-1, -2).apply { topMargin = k.dp(8) })
 
         // ---- the blurred cover behind the card, with buttons in its colour ----

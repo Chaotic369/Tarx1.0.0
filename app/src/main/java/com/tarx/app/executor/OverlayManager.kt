@@ -520,12 +520,10 @@ class OverlayManager(internal val ctx: Context) {
             override fun run() {
                 if (lastLiveMode == ORB_SPEAKING) { postDelayed(this, 500L); return }
                 talking = false; relayout()
-                animate().alpha(0.3f).setStartDelay(3000L).setDuration(400L).start()
             }
         }
         /** Someone is speaking: the song name steps aside and returns once it has been quiet. */
         fun talk() {
-            animate().cancel(); alpha = 1f
             removeCallbacks(quietAgain); postDelayed(quietAgain, 3000L)
             if (!talking) { talking = true; if (songTitle != null || mini) relayout() }
         }
@@ -848,7 +846,12 @@ class OverlayManager(internal val ctx: Context) {
             lastTapMs = now
             when {
                 tapCount >= TAPS_FOR_BLACKOUT -> { tapCount = 0; BlackoutOverlay.enterBlackoutFromMain() }
-                else -> { tappedOrb = onOrb(); postDelayed(tapAction, DOUBLE_TAP_MS) }
+                else -> {
+                    tappedOrb = onOrb()
+                    // With a song, a tap away from the cover opens the music card at once, with no double-tap wait.
+                    if (tapCount == 1 && !tappedOrb && !timerFaceShowing() && com.tarx.app.browser.NowPlaying.read(ctx) != null) singleTap(false)
+                    else postDelayed(tapAction, DOUBLE_TAP_MS)
+                }
             }
         }
 
