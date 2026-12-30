@@ -1574,6 +1574,10 @@ class LiveSession(internal val app: TarxApp) {
         }
 
         internal suspend fun execRaw(name: String, a: JsonObject): Res {
+        askedBrowser()?.let { other ->
+            if (name == "web_fetch" || name == "browser" || name == "play_song")
+                return Res(false, "NOT DONE: the user asked for $other, so Tarx's own browser, player and cards are not used. Call open_url with a direct link (it opens in $other), for example https://www.youtube.com/results?search_query=WORDS, then tap on its screen.", name)
+        }
         if (name !in setOf("remember_rule", "forget_rule", "list_rules")) {
             RuleGuard.blocked(app.settings.userRulesCache, "$name $a")?.let { return Res(false, "BLOCKED by the user's rule \"$it\". Do not try another way.", name) }
         }
@@ -2061,15 +2065,15 @@ class LiveSession(internal val app: TarxApp) {
                         else painter.draw(Canvases.shapes(s("shapes"), color, screen), blindOnSecure = given.size != 4)
                     } catch (e: IllegalArgumentException) { throw StepFailure("FAILED: ${e.message}") }
                 }
-                "open_url" -> if (playRequest() != null && s("url").contains("youtube.com/results")) {
+                "open_url" -> if (askedBrowser() == null && playRequest() != null && s("url").contains("youtube.com/results")) {
                     val song = playRequest()!!; desc = "Play $song"
                     Defaults.question(app, song, SongPlay.named())?.let { throw StepFailure("NOT PLAYED YET. Ask the user: $it") }
                     if (SongPlay.play(app, song)) "VERIFIED: \"$song\" was opened to play directly. Do not search or tap anything." else throw StepFailure("FAILED: the player could not be opened.")
                 } else {
                     val url = s("url").trim(); desc = "Open $url"
                     // "... in chrome / brave": the user asked for that browser, so it does not go to the one inside Tarx.
-                    val outside = Regex("(?i)\\b(?:in|on) (?:the |my )?(chrome|brave)\\b").find(userNow())?.groupValues?.get(1)?.lowercase()
-                    if (outside != null && url.startsWith("http") && !(SongPlay.direct(app) && url.contains("youtu"))) {
+                    val outside = askedBrowser()
+                    if (outside != null && url.startsWith("http")) {
                         val pkg = SongPlay.packages(outside).first()
                         app.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)).setPackage(pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                         return Res(true, "VERIFIED: opened in $outside.", desc)
@@ -2085,7 +2089,7 @@ class LiveSession(internal val app: TarxApp) {
                         r
                     }
                 }
-                "web_search" -> if (playRequest() != null) {
+                "web_search" -> if (askedBrowser() == null && playRequest() != null) {
                     val song = playRequest()!!; desc = "Play $song"
                     Defaults.question(app, song, SongPlay.named())?.let { throw StepFailure("NOT PLAYED YET. Ask the user: $it") }
                     if (SongPlay.play(app, song)) "VERIFIED: \"$song\" was opened to play directly. Do not search or tap anything." else throw StepFailure("FAILED: the player could not be opened.")
@@ -2094,6 +2098,16 @@ class LiveSession(internal val app: TarxApp) {
                     if (q.isBlank()) throw StepFailure("Search query is empty.")
                     // Only when the user said "search" (google / look up). A bare word or topic is not a search request.
                     if (!SearchGate.allowed(userNow(), q)) throw StepFailure("Not searched: \"$q\" was not asked: a bare \"Google\" or \"search\" with nothing to look up is not a search. If they did ask for it, call web_search again with their own words; otherwise do nothing.")
+                    askedBrowser()?.let { other ->
+                        val base = when {
+                            Regex("(?i)youtube|यूट्यूब").containsMatchIn(userNow()) -> "https://www.youtube.com/results?search_query="
+                            other == "brave" -> "https://search.brave.com/search?q="
+                            else -> "https://www.google.com/search?q="
+                        }
+                        app.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(base + java.net.URLEncoder.encode(q, "UTF-8")))
+                            .setPackage(SongPlay.packages(other).first()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        return Res(true, "VERIFIED: searched in $other. Now read its screen and tap what the user asked for.", desc)
+                    }
                     val nq = normQuery(q)
                     if (nq.isNotEmpty() && (lastNavKey == "web:$nq" || lastNavKey == "img:$nq") && System.currentTimeMillis() - lastNavAt < 25_000L && isBrowserPkg(drv.currentPackage())) {
                         "VERIFIED: the search for \"$q\" is already open in the browser. Do NOT search again; inspect the attached screen/screenshot and tap the result or image."
@@ -3305,7 +3319,19 @@ class LiveSession(internal val app: TarxApp) {
     }
 
     /** Gemini Live sends no "final" for user speech: play once the transcript has stopped growing. */
+    @Volatile private var browserName: String? = null
+    @Volatile private var browserAt = 0L
+
+    /** The outside browser this request is for: named now, or named in the last 2 minutes and still in front. */
+    private fun askedBrowser(): String? {
+        val now = System.currentTimeMillis()
+        OutsideBrowser.named(userNow())?.let { browserName = it; browserAt = now; return it }
+        val name = browserName ?: return null
+        return name.takeIf { now - browserAt < 120_000L && SearchRoute.frontPackage()?.lowercase()?.contains(it) == true }
+    }
+
     private fun songFromLive(heard: String, settle: Long = 100L, fromCaption: Boolean = false): Boolean {
+        if (OutsideBrowser.named(heard) != null) return false
         if (gating() && !addressed(heard)) return false
         // Choosing the player is saved in every mode, accuracy too.
         DefaultsTalk.newDefault(Roman.of(heard))?.let { saveMusic(it, Roman.of(heard)); return false }

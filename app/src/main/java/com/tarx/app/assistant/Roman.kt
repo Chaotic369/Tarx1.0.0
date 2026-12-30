@@ -23,7 +23,7 @@ object Roman {
         "नीचे" to "neeche", "ऊपर" to "upar", "होम" to "home", "बैक" to "back", "जाओ" to "jao", "टैप" to "tap",
         "क्लिक" to "click", "दबाओ" to "dabao", "भेज" to "send", "भेजो" to "send", "भेजना" to "send", "सेंड" to "send",
         "मैसेज" to "message", "लिखो" to "write", "टाइप" to "type", "बोलो" to "say", "कहो" to "say", "बताओ" to "tell",
-        "मत" to "mat", "नहीं" to "nahi",
+        "मत" to "mat", "नहीं" to "nahi", "टैब" to "tab", "नया" to "naya",
     ).mapKeys { nfc(it.key) }
 
     fun of(s: String): String {

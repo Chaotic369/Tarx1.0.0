@@ -246,6 +246,8 @@ class InstantGrammar(private val lexicon: () -> Lexicon) : Grammar<InstantStep> 
             val whole = said.joinToString(" ")
             com.tarx.app.executor.ScreenItems.parse(whole)?.let { return if (flushed) Look.Found(InstantStep.Tap(whole, -2, 0, 0, whole), s, n) else Look.Wait }
         }
+        // a long sentence about a browser tab is a multi-step job: the model does it in order
+        if (said.size > 3 && "tab" in said) return Look.Halt
         var i = 0
         while (i < n) {
             val w = words[i]
@@ -465,6 +467,7 @@ class InstantGrammar(private val lexicon: () -> Lexicon) : Grammar<InstantStep> 
         if (named != null) { k += used; if (k < n && words[k] == "for") k++ }
         else { k = from; if (k < n && words[k] == "for") k++ }
         if (k >= n) return Look.Wait
+        if (named != null && words[k] == "com") return Look.Halt   // "youtube.com" is an address, not a search for "com"
         // "play next song", "play it again": not a query, leave the sentence to the normal path
         if (named == null && words[k] in NOT_QUERY_START) return Look.Wait
         var j = k

@@ -211,6 +211,7 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
      * True when this text was a song request and has been dealt with.
      */
     private fun songNow(words: String): Boolean {
+        if (OutsideBrowser.named(words) != null) return false
         if (com.tarx.app.executor.ScreenItems.parse(words) != null) return false
         val said = Roman.of(TarxGate.strip(words) ?: words).lowercase().trim().trimEnd('.', '!', '?')
         if (!SONG_WORDING.containsMatchIn(said)) return false
