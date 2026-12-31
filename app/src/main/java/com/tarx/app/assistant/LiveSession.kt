@@ -1574,7 +1574,7 @@ class LiveSession(internal val app: TarxApp) {
         private suspend fun runSteps(a: JsonObject): Res {
             val lines = (a["steps"] as? JsonPrimitive)?.contentOrNull.orEmpty().lines().map { it.trim() }.filter { it.isNotEmpty() }
             val desc = "Run ${lines.size} steps"
-            if (lines.isEmpty() || lines.size > 8) return Res(false, "FAILED: give 1 to 8 steps, one per line. Nothing was done.", desc)
+            if (lines.isEmpty() || lines.size > 15) return Res(false, "FAILED: give 1 to 15 steps, one per line. Nothing was done.", desc)
             fun args(vararg p: Pair<String, String>) = buildJsonObject { p.forEach { (k, v) -> put(k, v) } }
             // Parse everything first, so a bad line never leaves a plan half done.
             val plan = lines.map { line ->
@@ -2870,6 +2870,7 @@ class LiveSession(internal val app: TarxApp) {
     @Volatile private var turnSpoiled = false
     @Volatile private var userTurn = 0
     private var shortcutTurn = -1
+    @Volatile private var turnBeganAt = 0L
     private var shortcutJob: kotlinx.coroutines.Job? = null
     @Volatile private var lastShortcut = ""
 
@@ -2878,6 +2879,7 @@ class LiveSession(internal val app: TarxApp) {
         torchSwitched = false
         torchMuted = false
         userTurn++
+        turnBeganAt = System.currentTimeMillis()
         synchronized(turnSteps) { turnSteps.clear() }
         turnSpoiled = toolsRunning > 0   // words over a running task: do not save a half task
     }
@@ -2891,7 +2893,8 @@ class LiveSession(internal val app: TarxApp) {
     }
 
     private fun learnShortcut(said: String) {
-        if (!Shortcuts.aiFirst(app) || toolsRunning > 0) return
+        if (com.tarx.app.data.SpeedMode.accurate(app) || toolsRunning > 0) return
+        if (phoneRanThisTurn()) { synchronized(turnSteps) { turnSteps.clear() }; return }   // part ran outside the model: the steps would be incomplete
         val steps = synchronized(turnSteps) { turnSteps.toList().also { turnSteps.clear() } }
         if (turnSpoiled || said.isBlank() || steps.isEmpty()) return
         if (SongPlay.query(said) != null) return   // "play <song>" must search each time, not replay what ran once
@@ -2900,9 +2903,19 @@ class LiveSession(internal val app: TarxApp) {
         }
     }
 
+    private fun phoneRanThisTurn() = synchronized(chainRan) { chainRan.any { it.third >= turnBeganAt } }
+
+    /** Local mode: remembers the steps the model just used for [said], so next time the phone runs them itself. */
+    internal fun learnLocal(said: String, steps: List<Shortcuts.Step>) {
+        if (com.tarx.app.data.SpeedMode.accurate(app) || said.isBlank() || steps.isEmpty() || SongPlay.query(said) != null) return
+        scope.launch(Dispatchers.IO) {
+            if (Shortcuts.save(app, said, steps)) addEntry("info", "Saved how to do this. Next time the phone does it directly.")
+        }
+    }
+
     /** Runs the saved steps. False = none saved, or one failed (then it is forgotten so the AI redoes it). */
     internal suspend fun tryShortcut(said: String): Boolean {
-        if (!Shortcuts.aiFirst(app)) return false
+        if (com.tarx.app.data.SpeedMode.accurate(app)) return false
         val steps = Shortcuts.find(app, said) ?: return false
         lastShortcut = said
         val stopAt = stopSeq
@@ -2918,10 +2931,10 @@ class LiveSession(internal val app: TarxApp) {
 
     /** Cloud mode: starts the replay and keeps the model from doing the same thing twice. */
     private fun fireShortcut(said: String): Boolean {
-        if (trace.teaching || com.tarx.app.data.SpeedMode.accurate(app) || !Shortcuts.aiFirst(app) || said.isBlank()) return false
+        if (trace.teaching || com.tarx.app.data.SpeedMode.accurate(app) || said.isBlank()) return false
         if (shortcutTurn == userTurn) return true
         // the instant path already tapped for this sentence: replaying a saved shortcut would tap twice
-        if (synchronized(chainRan) { chainRan.any { it.first == "tap_element" && System.currentTimeMillis() - it.third < 3_000L } }) return false
+        if (phoneRanThisTurn() || toolsRunning > 0) return false
         if (gating() && !addressed(said)) return false
         if (synchronized(turnSteps) { turnSteps.isNotEmpty() } || Shortcuts.find(app, said) == null) return false
         shortcutTurn = userTurn
@@ -3118,7 +3131,7 @@ class LiveSession(internal val app: TarxApp) {
                 val r0 = chainDone(name, args) ?: unseen.remove(key)?.takeIf { System.currentTimeMillis() - it.second < 15_000L }?.first ?: run {
                     suppressUntil = 0L
                     // A stuck step must not freeze the whole task.
-                    withTimeoutOrNull(45_000L) { withContext(Dispatchers.Default) { exec(name, args) } }
+                    withTimeoutOrNull(if (name == "run_steps") 120_000L else 45_000L) { withContext(Dispatchers.Default) { exec(name, args) } }
                         ?: Res(false, "FAILED: this step timed out and may have partly run. Look at the screen before repeating it.", name)
                 }
                 val r1 = if (name == "read_screen" || name == "look_screen" || name == "ai_step") r0 else decided(name, args, r0)
@@ -3267,10 +3280,10 @@ class LiveSession(internal val app: TarxApp) {
         if (kind == "you" && !localMode && standbyCommand(buf.toString())) return
         if (kind == "you" && addressed(buf.toString())) askedAt = System.currentTimeMillis()
         val aiFirst = Shortcuts.aiFirst(app)
-        if (!song && kind == "you" && !localMode && aiFirst) {
+        if (!song && kind == "you" && !localMode) {
             val heard = buf.toString()
             shortcutJob?.cancel()
-            shortcutJob = scope.launch { delay(if (InstantControls.noWait(app)) 0L else 700L); if (SongPlay.query(heard) == null) fireShortcut(heard) }
+            shortcutJob = scope.launch { delay(if (!aiFirst) 500L else if (InstantControls.noWait(app)) 0L else 700L); if (SongPlay.query(heard) == null) fireShortcut(heard) }
         }
         if (!song && kind == "you" && instantStream && !trace.teaching) feedInstant(t)
         else if (!song && kind == "you" && chain && !trace.teaching) chainFeed(t)

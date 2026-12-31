@@ -1198,6 +1198,8 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
         try {
             var step = 0
             var lastCallKey = ""
+            val learned = ArrayList<Shortcuts.Step>()
+            var learnable = !skillFailed && prior == null
             var repeatCount = 0
             var unchangedCount = 0
             var failStreak = 0
@@ -1240,6 +1242,7 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
                         app.overlay.setLiveMode(OverlayManager.ORB_LISTENING)
                         scheduleListen(120L)
                     }
+                    if (learnable && allOk && ReplyGuard.cleanRun()) live.learnLocal(userText, learned)
                     if (allOk && step > 1 && ReplyGuard.cleanRun()) withContext(Dispatchers.IO) { runCatching { live.learnRepeat(userText) } }
                     if (allOk || step > 1) task = null
                     return
@@ -1257,6 +1260,10 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
                     if (seen != null) { outs += Triple(c, true, "ALREADY DONE: this exact call already ran and nothing changed since. Do not call it again; use this result: " + seen.second); continue }
                     val (ok, note) = live.runLocalTool(c.name, c.args)
                     if (readOnly) { if (ok) seenReads[key] = writes to note } else if (c.name != "read_screen" && c.name != "ai_step") writes++
+                    if (c.name !in Shortcuts.LOOKING) {
+                        val a = c.args
+                        if (ok && !com.tarx.app.executor.Outcome.bad(note) && Shortcuts.replayable(c.name, a)) learned += Shortcuts.Step(c.name, a) else learnable = false
+                    }
                     outs += Triple(c, ok, note)
                 }
                 allOk = outs.all { it.second }

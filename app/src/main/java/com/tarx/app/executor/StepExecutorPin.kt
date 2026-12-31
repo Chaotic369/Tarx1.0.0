@@ -87,18 +87,17 @@ internal suspend fun StepExecutor.enterPinStep(step: Step): String {
         if (secret.any { ch -> keys == null || findKeypadDigit(keys, ch, size) == null } && driver.visionBlocked())
             throw HandOver("Some keypad keys have no label. Nothing was typed.")
         StepExecutor.lastPinAt = System.currentTimeMillis()
-        for (ch in secret) {
-            val root = driver.root()
-            val key = root?.let { findKeypadDigit(it, ch, size) }
-            val tapped = if (key != null) {
-                val c = key.bounds.clip(size.first, size.second)
-                driver.tapAt(c.cx, c.cy) || key.click()
-            } else {
-                driver.ocrFind(ch.toString())?.let { (x, y) -> driver.tapAt(x, y) } ?: false
-            }
+        // Locate every digit from the one read above, then tap without re-reading the screen.
+        val pinKeys = secret.map { ch -> keys?.let { findKeypadDigit(it, ch, size) } }
+        val pinPkg = driver.currentPackage()
+        for ((i, ch) in secret.withIndex()) {
+            if (driver.currentPackage() != pinPkg) throw StepFailure("The keypad closed while typing. The PIN is only partly entered.", true)
+            val tapped = pinKeys[i]?.let { key ->
+                key.bounds.clip(size.first, size.second).let { c -> driver.tapAt(c.cx, c.cy) } || key.click()
+            } ?: (driver.ocrFind(ch.toString())?.let { (x, y) -> driver.tapAt(x, y) } ?: false)
             // acted = true: a half-typed PIN must never be retried from the start
             if (!tapped) throw StepFailure("Could not tap a PIN keypad digit. The PIN is only partly entered.", true)
-            driver.pause(110)
+            driver.pause(40)
         }
         if (!wantNoSubmit) {
             driver.pause(400)
