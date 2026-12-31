@@ -1748,7 +1748,7 @@ function renderSettings(){
   const p=S.prefs,mdl=S.models.length?S.models:[{id:p.model,desc:'Save your API key to load available models.'}];
   const lmdl=(p.liveModels||[]).some(m=>m.id===p.liveModel)?(p.liveModels||[]):[{id:p.liveModel,desc:'Custom'}].concat(p.liveModels||[]);
   const core=S.perms.filter(x=>x.group==='core'),od=S.perms.filter(x=>x.group!=='core');
-  const prow=x=>'<div class="pm"><div><b>'+esc(x.title)+'</b><small>'+esc(x.why)+'</small></div><button class="chip '+(x.granted?'ok':'p')+'" data-a="perm" data-id="'+x.id+'">'+(x.granted?'Granted':'Allow')+'</button></div>';
+  const prow=x=>'<div class="pm"><div><b>'+esc(x.title)+'</b><small>'+esc(x.why)+'</small></div><button class="sw'+(x.granted?' on':'')+'" role="switch" aria-checked="'+!!x.granted+'" aria-label="'+esc(x.title)+'" data-a="perm" data-id="'+x.id+'"></button></div>';
   const GID={'Basics':'basics','Talking with Tarx':'talk','Starting Tarx':'start','Look':'look','Privacy and data':'privacy','Advanced':'advanced'};
   const grp=(t,body)=>body?'<div class="sgrp" data-g="'+GID[t]+'"><div class="sgrph">'+t+'</div><div class="slist">'+body+'</div></div>':'';
   const mdlVal=p.hasGeminiKey?'Key saved':'Add key';
@@ -3011,4 +3011,10 @@ g.drawArrays(g.TRIANGLES,0,3)})(0);
 <script src="fx.js"></script>
 <script src="set.js"></script>
 <script src="pv.js"></script>
+<link rel="stylesheet" href="tour.css">
+<link rel="stylesheet" href="polish.css">
+<script src="tour.js"></script>
+<script src="polish.js"></script>
+<link rel="stylesheet" href="guide.css">
+<script src="guide.js"></script>
 </body></html>
