@@ -9,7 +9,7 @@ import org.json.JSONObject
 import kotlinx.coroutines.launch
 
 /** Every fetch card: a one-line header and a small body. Used by the floating window and the in-app card. */
-internal class CardUi(private val k: Kit, private val open: (String) -> Unit, private val close: () -> Unit, private val keep: (Int) -> Unit = {}) {
+internal class CardUi(private val k: Kit, private val open: (String) -> Unit, private val close: () -> Unit, private val keep: (Int) -> Unit = {}, private val full: (String) -> Unit = open) {
     private val c = k.c
     private val host = Host(open, { q ->
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch { WebData.fetch(c.applicationContext, q) }
@@ -73,7 +73,7 @@ internal class CardUi(private val k: Kit, private val open: (String) -> Unit, pr
             c.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Tarx", copy))
             it.setPath(Solid.CHECK)
         }, LinearLayout.LayoutParams(k.dp(32), k.dp(36)))
-        if (!link.isNullOrBlank()) head.addView(k.button(Solid.OUT, "Open in browser", size = 15, filled = true) { open(link) }, LinearLayout.LayoutParams(k.dp(32), k.dp(36)))
+        if (!link.isNullOrBlank()) head.addView(k.button(Solid.OUT, "Open in full browser", size = 15, filled = true) { full(link) }, LinearLayout.LayoutParams(k.dp(32), k.dp(36)))
         head.addView(k.button(Solid.CLOSE, "Close", size = 16, filled = true) { close() }, LinearLayout.LayoutParams(k.dp(30), k.dp(36)))
         root.addView(head, -1, -2)
         val body = k.column()

@@ -37,6 +37,10 @@ object FloatingBrowser {
     var url = ""; private set
 
     val showing get() = root != null
+    private var mini: MiniPage? = null
+    private var params: WindowManager.LayoutParams? = null
+    /** The card window's place before a mini page resized it: width, x, y, gravity, padding. */
+    private var home: IntArray? = null
 
     private var lastBusy = 0L
     private val dismiss: Runnable = Runnable { expire() }
@@ -53,6 +57,7 @@ object FloatingBrowser {
     private fun arm(ms: Long = if (ready) IDLE else LOADING) {
         val r = root ?: return
         r.removeCallbacks(dismiss)
+        if (mini != null) return   // a page being read stays until it is closed
         r.postDelayed(dismiss, maxOf(ms, keepUntil - SystemClock.uptimeMillis()))
         r.removeCallbacks(watch); r.post(watch)
     }
@@ -103,7 +108,79 @@ object FloatingBrowser {
         return build(c, type, atPill)
     }
 
-    private fun ui() = CardUi(kit!!, { link -> open(link) }, { hide() }, { seconds -> hold(seconds) })
+    private fun ui() = CardUi(kit!!, { link -> browse(link) }, { hide() }, { seconds -> hold(seconds) }, { link -> open(link) })
+
+    /** A tapped link loads inside the card, at the size the card already has. */
+    private fun browse(link: String) {
+        val s = slot ?: return
+        val k = kit ?: return
+        if (!link.startsWith("http")) { open(link); return }
+        val height = maxOf(s.height, k.dp(300))
+        closeMini()
+        home = params?.let { intArrayOf(it.width, it.x, it.y, it.gravity, root?.paddingLeft ?: 0) }
+        val page = MiniPage(k, link, { open(it) }, { hide() }, sizer(k))
+        mini = page
+        s.removeAllViews()
+        s.addView(page.view, FrameLayout.LayoutParams(-1, height))
+        root?.removeCallbacks(dismiss)
+        focusable(true)   // so that search boxes on the page can be typed in
+    }
+
+    private fun sizer(k: Kit) = object : MiniBox {
+        private val metrics = k.c.resources.displayMetrics
+        private val bar = k.c.resources.getIdentifier("status_bar_height", "dimen", "android")
+            .let { if (it != 0) k.c.resources.getDimensionPixelSize(it) else k.dp(32) }
+        private var startWidth = 0
+        private var startX = 0
+        private var startY = 0
+
+        override fun size() = intArrayOf(slot?.width ?: 0, slot?.height ?: 0)
+        override fun max() = intArrayOf(metrics.widthPixels, metrics.heightPixels - bar)
+
+        override fun begin() {
+            val p = params ?: return
+            val r = root ?: return
+            val at = IntArray(2); r.getLocationOnScreen(at)
+            // held from the top, so that dragging down always makes it taller
+            p.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            p.y = at[1]
+            startWidth = slot?.width ?: 0; startX = p.x; startY = at[1]
+        }
+
+        override fun resize(width: Int, height: Int, full: Boolean) {
+            val p = params ?: return
+            val r = root ?: return
+            val page = mini ?: return
+            val pad = if (full) 0 else k.dp(8)
+            r.setPadding(pad, pad, pad, pad)
+            p.width = width + pad * 2
+            p.x = if (full) 0 else startX + (width - startWidth) / 2   // the left edge stays put
+            p.y = if (full) bar else startY.coerceAtMost(metrics.heightPixels - height - pad * 2).coerceAtLeast(0)
+            page.view.layoutParams = FrameLayout.LayoutParams(-1, height)
+            runCatching { wm?.updateViewLayout(r, p) }
+        }
+    }
+
+    private fun closeMini() {
+        val page = mini ?: return
+        mini = null
+        page.destroy()
+        val h = home; val p = params
+        if (h != null && p != null) {
+            p.width = h[0]; p.x = h[1]; p.y = h[2]; p.gravity = h[3]
+            root?.setPadding(h[4], h[4], h[4], h[4])
+        }
+        focusable(false)
+    }
+
+    private fun focusable(on: Boolean) {
+        val p = params ?: return
+        val r = root ?: return
+        p.flags = if (on) p.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv() else p.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        @Suppress("DEPRECATION")
+        p.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN
+        runCatching { wm?.updateViewLayout(r, p) }
+    }
 
     private fun open(link: String) {
         val c = root?.context?.applicationContext ?: return
@@ -113,6 +190,7 @@ object FloatingBrowser {
 
     private fun put(card: View) {
         val s = slot ?: return
+        closeMini()
         s.removeAllViews()
         s.addView(card, FrameLayout.LayoutParams(-1, -2))
     }
@@ -161,7 +239,7 @@ object FloatingBrowser {
             override fun onInterceptTouchEvent(e: MotionEvent): Boolean {
                 val p = lp ?: return false
                 if (e.actionMasked == MotionEvent.ACTION_DOWN) {
-                    dragging = false; fromHead = e.y <= pad + k.dp(52)
+                    dragging = false; fromHead = e.y <= pad + k.dp(if (mini != null) 30 else 52)
                     downX = e.rawX; downY = e.rawY; startX = p.x; startY = p.y
                 }
                 if (e.actionMasked == MotionEvent.ACTION_MOVE && fromHead && Math.hypot((e.rawX - downX).toDouble(), (e.rawY - downY).toDouble()) > slop) dragging = true
@@ -182,11 +260,16 @@ object FloatingBrowser {
             private fun inside(e: MotionEvent) = e.x >= s.left && e.x <= s.right && e.y >= s.top && e.y <= s.bottom
             override fun dispatchTouchEvent(e: MotionEvent): Boolean {
                 when (e.actionMasked) {
-                    MotionEvent.ACTION_OUTSIDE -> { if (ready || music) this@FloatingBrowser.hide(); return true }
-                    MotionEvent.ACTION_DOWN -> if (!inside(e)) { if (ready || music) this@FloatingBrowser.hide(); return true } else removeCallbacks(dismiss)
+                    MotionEvent.ACTION_OUTSIDE -> { if (mini == null && (ready || music)) this@FloatingBrowser.hide(); return true }
+                    MotionEvent.ACTION_DOWN -> if (!inside(e)) { if (mini == null && (ready || music)) this@FloatingBrowser.hide(); return true } else removeCallbacks(dismiss)
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> this@FloatingBrowser.arm()
                 }
                 return super.dispatchTouchEvent(e)
+            }
+            override fun dispatchKeyEvent(e: android.view.KeyEvent): Boolean {
+                if (e.keyCode != android.view.KeyEvent.KEYCODE_BACK || mini == null) return super.dispatchKeyEvent(e)
+                if (e.action == android.view.KeyEvent.ACTION_UP && mini?.back() != true) this@FloatingBrowser.hide()
+                return true
             }
         }.apply {
             setPadding(pad, pad, pad, pad)
@@ -209,7 +292,7 @@ object FloatingBrowser {
             }
         }
         manager.addView(frame, p)
-        lp = p
+        lp = p; params = p
         s.alpha = 0f; s.translationY = -k.dp(8).toFloat()
         s.animate().alpha(1f).translationY(0f).setDuration(200L).start()
         root = frame; slot = s; kit = k; wm = manager; web = w; agent = a
@@ -242,6 +325,7 @@ object FloatingBrowser {
             musicClosedAt = SystemClock.uptimeMillis()
             runCatching { TarxApp.get(r.context).overlay.restorePill() }
         }
+        mini?.destroy(); mini = null; params = null
         root = null
         CardCommands.clear()
         r.removeCallbacks(dismiss); r.removeCallbacks(watch); lastBusy = 0L

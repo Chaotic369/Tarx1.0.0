@@ -308,7 +308,7 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
         setHintTextColor(Color.parseColor("#7A7A7A"))
         background = null
         setPadding(dp(4), 0, dp(2), 0)
-        textSize = 14f
+        textSize = 12f
         includeFontPadding = false
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
         imeOptions = EditorInfo.IME_ACTION_GO
@@ -329,29 +329,41 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
         includeFontPadding = false
         setTextColor(Color.parseColor("#ECECEC"))
         setTypeface(typeface, android.graphics.Typeface.BOLD)
-        background = InsetDrawable(GradientDrawable().apply { setStroke(dp(2), Color.parseColor("#ECECEC")); cornerRadius = dp(4).toFloat() }, dp(8), dp(14), dp(8), dp(14))
+        background = InsetDrawable(GradientDrawable().apply { setStroke(dp(2), Color.parseColor("#ECECEC")); cornerRadius = dp(4).toFloat() }, dp(7), dp(11), dp(7), dp(11))
         contentDescription = "Tabs"
         setOnClickListener { showTabs() }
     }
-    private val accountButton = TextView(a).apply {
-        textSize = 10f
-        maxLines = 1
-        gravity = android.view.Gravity.CENTER
-        includeFontPadding = false
-        setTextColor(Color.parseColor("#ECECEC"))
-        val icon = a.getDrawable(R.drawable.ic_br_user)!!.mutate().apply {
-            setBounds(0, 0, dp(13), dp(13))
-            setTint(Color.parseColor("#ECECEC"))
+    private val limits = AccountPopup(a, accounts)
+    private val accountButton: ImageView = iconButton(R.drawable.ic_br_user, "Accounts") { showAccounts() }
+    private val plusButton = iconButton(R.drawable.ic_br_plus, "New tab") { newTab() }
+
+    private fun showAccounts() {
+        scanLimit()
+        limits.show(accountButton, { id, site ->
+            if (id != accounts.active && !accounts.supported) noProfiles()
+            else {
+                accounts.site = current
+                if (site.isEmpty()) { accounts.use(id); show() } else { accounts.site = site; accounts.use(id); show(site) }
+            }
+        }, { if (!addAccount()) noProfiles() }, { accountMenu() })
+    }
+
+    /** Looks for a "limit reached" notice on the AI page in front. */
+    private fun scanLimit() {
+        val web = webs[key()] ?: return
+        val host = web.url?.let { Uri.parse(it).host } ?: return
+        val site = sites.firstOrNull { it.first != "Web" && Uri.parse(it.second).host == host }?.first ?: return
+        val id = accounts.active
+        web.evaluateJavascript(LimitWords.SCAN) { raw ->
+            val notice = runCatching { JSONArray("[$raw]").getString(0) }.getOrDefault("")
+            LimitWords.resetAt(notice, System.currentTimeMillis())?.let { limits.note(id, site, it) }
         }
-        setCompoundDrawables(icon, null, null, null)
-        compoundDrawablePadding = dp(3)
-        setPadding(dp(6), 0, dp(6), 0)
-        background = InsetDrawable(pillShape("#141414"), dp(2), dp(2), dp(2), dp(2))
-        contentDescription = "Switch account"
-        maxWidth = dp(64)
-        ellipsize = android.text.TextUtils.TruncateAt.END
-        setOnClickListener { if (accounts.single) accountMenu() else nextAccount() }
-        setOnLongClickListener { accountMenu(); true }
+    }
+    private val scanTick: Runnable = object : Runnable {
+        override fun run() {
+            if (host.isShown) scanLimit()
+            host.postDelayed(this, 5_000L)
+        }
     }
     private val progress = ProgressBar(a, null, android.R.attr.progressBarStyleHorizontal).apply {
         max = 100
@@ -432,20 +444,19 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
             setPadding(dp(8), 0, 0, 0)
             addView(lock, LinearLayout.LayoutParams(dp(12), dp(12)))
             addView(address, LinearLayout.LayoutParams(0, -1, 1f))
-            addView(reloadButton, LinearLayout.LayoutParams(dp(36), -1))
+            addView(reloadButton, LinearLayout.LayoutParams(dp(30), -1))
         }
-        reloadButton.setPadding(dp(9), dp(9), dp(9), dp(9))
-        addView(iconButton(R.drawable.ic_br_home, "Home") { newChat() }.apply { setPadding(dp(9), dp(15), dp(9), dp(15)) }, LinearLayout.LayoutParams(dp(36), dp(48)))
-        listOf(backButton, forwardButton).forEach {
-            it.setPadding(dp(9), dp(15), dp(9), dp(15))
-            addView(it, LinearLayout.LayoutParams(dp(36), dp(48)))
-        }
-        addView(field, LinearLayout.LayoutParams(0, dp(36), 1f).apply { leftMargin = dp(2); rightMargin = dp(2) })
-        addView(accountButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(28)))
+        reloadButton.setPadding(dp(7), dp(7), dp(7), dp(7))
+        fun slim(v: View) { v.setPadding(dp(8), dp(12), dp(8), dp(12)); addView(v, LinearLayout.LayoutParams(dp(32), dp(40))) }
+        slim(iconButton(R.drawable.ic_br_home, "Home") { newChat() })
+        slim(backButton)
+        slim(forwardButton)
+        addView(field, LinearLayout.LayoutParams(0, dp(28), 1f).apply { leftMargin = dp(2); rightMargin = dp(2) })
+        slim(plusButton)
+        slim(accountButton)
         tabButton.setOnLongClickListener { newTab(); true }
-        addView(tabButton, LinearLayout.LayoutParams(dp(36), dp(48)))
-        menuButton.setPadding(dp(9), dp(15), dp(9), dp(15))
-        addView(menuButton, LinearLayout.LayoutParams(dp(36), dp(48)))
+        addView(tabButton, LinearLayout.LayoutParams(dp(32), dp(40)))
+        slim(menuButton)
     }
 
     /** Compact icon-only site switcher + quick account cycle button under the toolbar. */
@@ -477,7 +488,7 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
         orientation = LinearLayout.VERTICAL
         setBackgroundColor(Color.BLACK)
         visibility = View.GONE
-        addView(toolbar, LinearLayout.LayoutParams(-1, dp(48)))
+        addView(toolbar, LinearLayout.LayoutParams(-1, dp(40)))
         siteBar.visibility = if (prefs.getBoolean("sitebar", false)) View.VISIBLE else View.GONE
         addView(siteBar, LinearLayout.LayoutParams(-1, dp(40)))
         addView(findBar, LinearLayout.LayoutParams(-1, dp(48)))
@@ -523,11 +534,7 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
         }
         inkIcons(toolbar); inkIcons(findBar)
         tabButton.setTextColor(ink)
-        tabButton.background = InsetDrawable(GradientDrawable().apply { setStroke(dp(2), ink); cornerRadius = dp(4).toFloat() }, dp(8), dp(14), dp(8), dp(14))
-        accountButton.setTextColor(ink)
-        accountButton.compoundDrawables[0]?.setTint(ink)
-        accountButton.background = InsetDrawable(pillShape(k.pill), dp(2), dp(2), dp(2), dp(2))
-        accountButton.setPadding(dp(6), 0, dp(6), 0)   // an inset background replaces the padding
+        tabButton.background = InsetDrawable(GradientDrawable().apply { setStroke(dp(2), ink); cornerRadius = dp(4).toFloat() }, dp(7), dp(11), dp(7), dp(11))
         progress.progressTintList = ColorStateList.valueOf(Color.parseColor(k.accent))
         markSite()
     }
@@ -550,6 +557,7 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
         }
         tabCount = tabStore.getInt("count", 0)
         retheme()
+        host.postDelayed(scanTick, 5_000L)
         address.setOnFocusChangeListener { _, typing ->
             val field = address.parent as View
             for (i in 0 until toolbar.childCount) toolbar.getChildAt(i).let { if (it !== field) it.visibility = if (typing) View.GONE else View.VISIBLE }
@@ -572,11 +580,9 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
         val web = webs[key()]
         lock.visibility = if (web?.url?.startsWith("https://") != false) View.VISIBLE else View.GONE
         tabButton.text = tabs.size.toString()
-        accountButton.text = accounts.label
         backButton.alpha = if (web?.canGoBack() == true) 1f else 0.35f
         if (!address.hasFocus()) {
             forwardButton.visibility = if (web?.canGoForward() == true) View.VISIBLE else View.GONE
-            accountButton.visibility = if (accounts.single) View.GONE else View.VISIBLE
         }
     }
 
@@ -809,6 +815,7 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
     }
 
     fun destroy() {
+        host.removeCallbacks(scanTick)
         flush()
         webs.values.forEach { host.removeView(it); it.destroy() }
         webs.clear()

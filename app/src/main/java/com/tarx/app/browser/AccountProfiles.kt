@@ -28,6 +28,10 @@ class AccountProfiles(c: Context) {
         if (supported) deleted.forEach { runCatching { ProfileStore.getInstance().deleteProfile("tarx_p$it") } }
     }
 
+    fun all(): List<Pair<Int, String>> = ids.map { it to nameOf(it) }
+
+    fun use(id: Int) { if (id in ids) active = id }
+
     fun next() { active = ids[(ids.indexOf(active) + 1) % ids.size] }
 
     private fun nameOf(id: Int) = prefs.getString("name_$id", null) ?: "${id + 1}"

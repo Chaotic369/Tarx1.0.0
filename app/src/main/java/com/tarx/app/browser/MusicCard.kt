@@ -10,7 +10,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 
-/** The small music card. The lyrics button shows the words inside it; a long press on them opens [LyricsPanel]. */
+/** The small music card. The lyrics button shows the words inside it; a long press on them opens [LyricsPanel] full screen. */
 internal object MusicCard {
     private const val EXPAND = "M4 9V4H9 M15 4H20V9 M20 15V20H15 M9 20H4V15"
 
@@ -111,13 +111,23 @@ internal object MusicCard {
             }.start()
         }
         var flip: () -> Unit = {}
+        val repeats = ArrayList<Pair<FrameLayout, Int>>()
+        fun paintRepeat() = repeats.forEach { (b, m) ->
+            val on = Repeat.mode == m
+            (b.getChildAt(0) as com.tarx.app.executor.SvgIconView).setColor(if (on) k.accent else androidx.core.graphics.ColorUtils.setAlphaComponent(name.currentTextColor, 130))
+            b.isSelected = on
+        }
+        fun repeatButton(m: Int) = k.button(if (m == Repeat.LOOP) Repeat.LOOP_ICON else Repeat.ONCE_ICON,
+            if (m == Repeat.LOOP) "Loop song" else "Repeat once", k.ink, 15) { Repeat.tap(c, m); paintRepeat() }.also { repeats.add(it to m) }
         val mode = k.button(Icons.LYRICS, "Lyrics", k.ink, 17) { flip() }
-        words.setOnLongClickListener { if (LyricsPanel.show(c)) close(); true }
+        words.setOnLongClickListener { LyricsPanel.show(c, true, showHindi); true }
         val shut = k.button(Icons.CLOSE, "Close", size = 13) { close() }
         val expand = k.button(EXPAND, "Full screen lyrics", k.ink, 10) { LyricsPanel.show(c, true, showHindi) }   // the card stays underneath
         // language and full screen, on their own line so the song name keeps its room
         val tools = k.row().apply {
             visibility = View.GONE
+            addView(repeatButton(Repeat.LOOP), LinearLayout.LayoutParams(k.dp(32), k.dp(22)))
+            addView(repeatButton(Repeat.ONCE), LinearLayout.LayoutParams(k.dp(32), k.dp(22)))
             addView(View(c), LinearLayout.LayoutParams(0, 1, 1f))
             addView(expand, LinearLayout.LayoutParams(k.dp(24), k.dp(22)))
         }
@@ -149,9 +159,11 @@ internal object MusicCard {
         play = playButton.getChildAt(0) as com.tarx.app.executor.SvgIconView
         val controls = k.row().apply {
             gravity = Gravity.CENTER
-            addView(k.button(Icons.PREV, "Previous", k.ink, 14, true) { track?.let { NowPlaying.previous(it) } }, LinearLayout.LayoutParams(k.dp(48), k.dp(32)))
-            addView(playButton, LinearLayout.LayoutParams(k.dp(48), k.dp(32)))
-            addView(k.button(Icons.NEXT, "Next", k.ink, 14, true) { track?.let { NowPlaying.next(it) } }, LinearLayout.LayoutParams(k.dp(48), k.dp(32)))
+            addView(repeatButton(Repeat.LOOP), LinearLayout.LayoutParams(k.dp(40), k.dp(32)))
+            addView(k.button(Icons.PREV, "Previous", k.ink, 14, true) { track?.let { NowPlaying.previous(it) } }, LinearLayout.LayoutParams(k.dp(40), k.dp(32)))
+            addView(playButton, LinearLayout.LayoutParams(k.dp(40), k.dp(32)))
+            addView(k.button(Icons.NEXT, "Next", k.ink, 14, true) { track?.let { NowPlaying.next(it) } }, LinearLayout.LayoutParams(k.dp(40), k.dp(32)))
+            addView(repeatButton(Repeat.ONCE), LinearLayout.LayoutParams(k.dp(40), k.dp(32)))
         }
         val player = k.column().apply { k.put(this, bar, 0, k.dp(10)); k.put(this, controls, 4) }
         root.addView(player, LinearLayout.LayoutParams(-1, -2).apply { topMargin = k.dp(8) })
@@ -197,6 +209,7 @@ internal object MusicCard {
             by.text = t.artist.removeSuffix(" - Topic")
             art.setImageBitmap(t.art)
             dress(t.art, t.title + "\n" + t.artist)
+            paintRepeat()
             share = if (t.length > 0L) (t.position.toFloat() / t.length).coerceIn(0f, 1f) else 0f
             bar.invalidate()
             play?.setPath(if (t.playing) Icons.PAUSE else Icons.PLAY)

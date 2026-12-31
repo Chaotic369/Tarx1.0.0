@@ -46,7 +46,7 @@ internal object LyricsPanel {
     private var wm: WindowManager? = null
     private val PLAIN = Color.parseColor("#2B2F3A")
 
-    fun show(context: Context, full: Boolean = false, startHindi: Boolean = false): Boolean {
+    fun show(context: Context, full: Boolean = true, startHindi: Boolean = false): Boolean {
         val (c, type) = TarxApp.get(context).overlay.floatingHost() ?: return false
         var track = NowPlaying.read(c) ?: return false
         hide()
@@ -240,11 +240,20 @@ internal object LyricsPanel {
         // the same icons and sizes as the small music card
         val playButton = k.button(Icons.PLAY, "Play or pause", white, 18, true) { NowPlaying.toggle(track) }
         val play = playButton.getChildAt(0) as SvgIconView
+        val loopButton = k.button(Repeat.LOOP_ICON, "Loop song", white, 18) { Repeat.tap(c, Repeat.LOOP) }
+        val onceButton = k.button(Repeat.ONCE_ICON, "Repeat once", white, 18) { Repeat.tap(c, Repeat.ONCE) }
+        fun paintRepeat() = listOf(loopButton to Repeat.LOOP, onceButton to Repeat.ONCE).forEach { (b, m) ->
+            (b.getChildAt(0) as SvgIconView).setColor(if (Repeat.mode == m) k.accent else Color.parseColor("#80FFFFFF"))
+            b.isSelected = Repeat.mode == m
+        }
+        paintRepeat()
         val controls = k.row().apply {
             gravity = Gravity.CENTER
+            addView(loopButton, LinearLayout.LayoutParams(dp(48), dp(32)))
             addView(k.button(Icons.PREV, "Previous", white, 14, true) { NowPlaying.previous(track) }, LinearLayout.LayoutParams(dp(48), dp(32)))
             addView(playButton, LinearLayout.LayoutParams(dp(48), dp(32)))
             addView(k.button(Icons.NEXT, "Next", white, 14, true) { NowPlaying.next(track) }, LinearLayout.LayoutParams(dp(48), dp(32)))
+            addView(onceButton, LinearLayout.LayoutParams(dp(48), dp(32)))
         }
 
         // ---------- the card ----------
@@ -342,6 +351,7 @@ internal object LyricsPanel {
                     if (fresh || (cover != null && lastArt?.let { !cover.sameAs(it) } != false)) dress(cover)
                     bar.follow(if (now.length > 0L) (now.position.toFloat() / now.length).coerceIn(0f, 1f) else 0f)
                     play.setPath(if (now.playing) Icons.PAUSE else Icons.PLAY)
+                    paintRepeat()
                 }
                 if (place() && box.isAttachedToWindow) runCatching { manager.updateViewLayout(box, p) }
                 main.postDelayed(this, 500L)
