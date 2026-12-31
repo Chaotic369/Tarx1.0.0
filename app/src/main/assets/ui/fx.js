@@ -62,8 +62,7 @@ window.fxSec=()=>{const sh=get('shapes',[]);
     +'<button class="chip" data-a="fxReset">Forget learned habits</button>',cfg.on?'On':'Off')};
 Object.assign(ACT,{fxT(d){cfg[d.id]=!cfg[d.id];keep()},fxV(d){set('k',+d.v);keep()},fxEd(d){teach(null,+d.i)},
   fxReset(d,b){if(b.dataset.sure){set('habit',{});set('use',{});set('k',.28);renderSettings()}else{b.dataset.sure=1;b.textContent='Tap again to forget'}}});
-window.fxQuick=()=>{const u=get('use',{}),top=Object.keys(u).filter(k=>u[k]>1&&k!=='Overlay'&&k!=='Widgets').sort((a,b)=>u[b]-u[a]).slice(0,4);
-  return top.length?'<div class="chips">'+top.map(k=>'<button class="chip" data-a="jump" data-s="'+k+'">★ '+(NICE[k]||k)+'</button>').join('')+'</div>':''};
+window.fxQuick=()=>'';
 addEventListener('click',e=>{const b=e.target.closest('[data-a=sec],[data-a=jump]');if(!b)return;const u=get('use',{});u[b.dataset.s]=(u[b.dataset.s]||0)+1;set('use',u)},true);
 const SYN={dark:'theme',light:'theme',colour:'color accent',color:'colour accent',mic:'voice',sound:'audio',fast:'speed instant',password:'pin',money:'pay',backup:'export cloud',swipe:'gesture',key:'gemini',talk:'voice live'};
 const near=(a,b)=>{let i=0;while(i<a.length&&a[i]===b[i])i++;return[[1,1],[0,1],[1,0]].some(([x,y])=>a.slice(i+x)===b.slice(i+y))||(a[i]===b[i+1]&&a[i+1]===b[i]&&a.slice(i+2)===b.slice(i+2))};

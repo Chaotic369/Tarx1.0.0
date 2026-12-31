@@ -222,6 +222,8 @@ object FloatingBrowser {
         val a = DomAgent(w)
         w.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView, u: String) { url = u; a.onPageFinished() }
+            override fun shouldInterceptRequest(view: WebView, request: android.webkit.WebResourceRequest): android.webkit.WebResourceResponse? =
+                AdBlock.intercept(view.context, request) ?: super.shouldInterceptRequest(view, request)
             override fun doUpdateVisitedHistory(view: WebView, u: String, reload: Boolean) { url = u }
             override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean { FloatingBrowser.hide(); return true }
         }

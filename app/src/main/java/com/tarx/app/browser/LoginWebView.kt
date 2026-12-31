@@ -77,8 +77,12 @@ object LoginWebView {
         // other schemes (intent:, mailto:) are blocked.
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             val scheme = request.url.scheme?.lowercase()
-            return scheme != "http" && scheme != "https"
+            if (scheme != "http" && scheme != "https") return true
+            return AdBlock.blocksNav(view.context, request)   // a page sending the tab to an ad host on its own
         }
+
+        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): android.webkit.WebResourceResponse? =
+            AdBlock.intercept(view.context, request) ?: super.shouldInterceptRequest(view, request)
 
         override fun onPageFinished(view: WebView, url: String?) {
             super.onPageFinished(view, url)

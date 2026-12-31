@@ -489,12 +489,12 @@ html body #set#set .accb>.sndrec{background:color-mix(in srgb,var(--ac) 14%,tran
 .gpt small{font-size:.75em;opacity:.65}
 .gpb{padding:4px 10px;border-radius:99px;background:rgba(239,68,68,.2);color:#ef4444;font-size:.78em;font-weight:700}
 /* theme picker */
-.themes{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
-.themes button{display:flex;flex-direction:column;align-items:center;gap:8px;padding:8px 8px 10px;border-radius:16px;background:var(--sf2);font-size:12.5px;font-weight:600;color:var(--tx2)}
+.themes{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.themes button{display:flex;flex-direction:column;align-items:center;gap:5px;padding:6px 6px 7px;border-radius:12px;background:var(--sf2);font-size:11.5px;font-weight:600;color:var(--tx2)}
 .themes button[aria-pressed=true]{color:var(--tx);outline:2px solid var(--ac);outline-offset:-2px}
-.themes i{display:block;width:100%;height:56px;border-radius:10px;border:1px solid var(--line2)}
-.themes .tdk{background:linear-gradient(#131722,#131722) 9px 11px/62% 9px no-repeat,linear-gradient(#252c3e,#252c3e) 9px 27px/80% 18px no-repeat,#090B11}
-.themes .tlt{background:linear-gradient(#fff,#fff) 9px 11px/62% 9px no-repeat,linear-gradient(#fff,#fff) 9px 27px/80% 18px no-repeat,#E4E7F1}
+.themes i{display:block;width:100%;height:30px;border-radius:8px;border:1px solid var(--line2)}
+.themes .tdk{background:linear-gradient(#131722,#131722) 6px 6px/62% 5px no-repeat,linear-gradient(#252c3e,#252c3e) 6px 15px/80% 10px no-repeat,#090B11}
+.themes .tlt{background:linear-gradient(#fff,#fff) 6px 6px/62% 5px no-repeat,linear-gradient(#fff,#fff) 6px 15px/80% 10px no-repeat,#E4E7F1}
 .themes .tsy{background:linear-gradient(115deg,#090B11 0 50%,#E4E7F1 50%)}
 /* accent picker */
 .accpv{display:flex;align-items:center;gap:14px;padding:14px;border-radius:16px;background:var(--sf2)}
@@ -939,13 +939,8 @@ html body #ph #nv#nv .lgs{transition:transform .22s var(--ease),width .2s var(--
    <div class="bar"><h1>Chat</h1><span id="chsub" class="hsub"></span><button id="cclr" class="chip icbtn" data-a="chatClear" aria-label="Clear chat"><i data-ic="trash"></i></button><button class="chip icbtn" data-a="repMenu" aria-label="More options"><svg class="i" viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><circle cx="12" cy="5.5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="18.5" r="1.8"/></svg></button></div>
    <div id="repm" hidden style="padding:0 14px 6px;display:none;gap:6px;justify-content:flex-end;flex-wrap:wrap"><button class="chip" data-a="rep" data-m="copy">Copy report</button><button class="chip" data-a="rep" data-m="save">Save file</button><button class="chip" data-a="rep" data-m="share">Share</button></div>
    <div id="msgs" aria-live="polite"></div>
-   <div class="chips" style="padding:6px 14px">
-    <button class="chip" data-a="sug" data-t="Search the web for the weather today"><i data-ic="search"></i> Weather</button>
-    <button class="chip" data-a="sug" data-t="Teach me a new task: message someone on WhatsApp"><i data-ic="chat"></i> WhatsApp</button>
-    <button class="chip" data-a="sug" data-t="Save this as an action"><i data-ic="spark"></i> Save</button>
-    <button class="chip" data-a="sug" data-t="What did I do earlier?"><i data-ic="book"></i> Recent</button>
-   </div>
-   <div id="lstat" class="workbar" hidden role="status" aria-live="polite"><span class="wbar" aria-hidden="true"></span><span id="lstxt"></span></div>
+   <div class="chips" id="sugs"></div>
+   <div id="lstat" class="workbar" hidden role="status" aria-live="polite" data-a="lsOpen"><span class="wbar" aria-hidden="true"></span><b id="lswho"></b><span id="lstxt"></span></div>
    <div class="inp"><button class="btn g" id="cmic" data-a="chatMic" aria-label="Microphone"><i data-ic="mic"></i></button><input id="ci" placeholder="Tell Tarx anything…" aria-label="Message Tarx" enterkeyhint="send"><button class="btn" data-a="chatSend" aria-label="Send"><i data-ic="send"></i></button></div>
   </section>
   <section class="scr" id="set">
@@ -1132,7 +1127,7 @@ function syncFab(){
 function syncStatusBg(t){const ph=$('ph');if(ph)ph.dataset.tab=t;const dark=document.documentElement.dataset.theme==='dark';const m=getComputedStyle(document.body).backgroundColor.match(/\d+/g);const c=m?'#'+m.slice(0,3).map(n=>(+n).toString(16).padStart(2,'0')).join(''):(dark?'#000000':'#f7f7f8');if(HAS&&typeof TarxNative.setStatusBarBg==='function')try{TarxNative.setStatusBarBg(c)}catch(e){}}
 function resyncBars(){const ph=$('ph');syncStatusBg(ph&&ph.dataset.tab)}
 new MutationObserver(resyncBars).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});setTimeout(resyncBars,0);
-function tab(t){const cur=document.querySelector('.scr.on');if(cur&&cur.id===t)return;document.querySelectorAll('.scr').forEach(s=>s.classList.toggle('on',s.id===t));document.querySelectorAll('#nv button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));syncStatusBg(t);syncFab();if(t==='set')setTimeout(refreshPerms,0)}
+function tab(t){const cur=document.querySelector('.scr.on');if(cur&&cur.id===t)return;document.querySelectorAll('.scr').forEach(s=>s.classList.toggle('on',s.id===t));document.querySelectorAll('#nv button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));{const ph=$('ph');if(ph)ph.dataset.tab=t}setTimeout(()=>{syncStatusBg(t);syncFab()},180);if(t==='set')setTimeout(refreshPerms,420)}
 document.querySelectorAll('#nv button').forEach(b=>b.onclick=()=>tab(b.dataset.t));
 /* bounce on every tap of the nav bar and the mic button (scales the contents, so the sliding pill is unaffected) */
 function navBounce(el){if(!el.animate||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
@@ -1423,10 +1418,29 @@ function renderChat(soft){
   const mb=$('cmic');if(mb)mb.style.opacity=S.liveMic?'1':'.6';
 }
 const nowT=()=>new Date().toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
-async function sendChat(t){
+async function sendChat(t,chip){
   t=(t||$('ci').value).trim();if(!t)return;$('ci').value='';
+  if(!chip)rememberCmd(t);
   try{await native('liveSend',{text:t})}catch(e){fail(e)}
+  renderSug()
 }
+/* chat suggestions: what you said lately, plus what fits right now */
+function recentCmds(){try{return JSON.parse(localStorage.getItem('tarx.recent')||'[]')}catch(e){return[]}}
+function rememberCmd(t){try{t=t.replace(/\s+/g,' ').trim();if(t.length<3||t.length>60||/^(stop|ok|okay|haan|nahi|yes|no)$/i.test(t))return;
+  const a=recentCmds().filter(x=>x.toLowerCase()!==t.toLowerCase());a.unshift(t);localStorage.setItem('tarx.recent',JSON.stringify(a.slice(0,8)))}catch(e){}}
+function renderSug(){const box=$('sugs');if(!box)return;
+  const list=[],add=(label,text,icon)=>{if(list.length<8&&!list.some(x=>x[1].toLowerCase()===text.toLowerCase()))list.push([label,text,IC[icon]?icon:'spark'])};
+  const working=!!(S.live&&S.lstat&&!/^(Tarx|You):/.test(S.lstat));
+  if(working)add('Stop','stop','stop');
+  recentCmds().slice(0,3).forEach(t=>add(t.length>24?t.slice(0,23)+'…':t,t,'clock'));
+  add('Weather','Search the web for the weather today','search');
+  add('Next song','Play the next song','wave');
+  add('WhatsApp','Teach me a new task: message someone on WhatsApp','chat');
+  add('Save','Save this as an action','spark');
+  add('Recent','What did I do earlier?','book');
+  const key=JSON.stringify(list);if(box.dataset.k===key)return;box.dataset.k=key;
+  box.innerHTML=list.map(x=>'<button class="chip" data-a="sug" data-t="'+esc(x[1])+'">'+ic(x[2])+'<span>'+esc(x[0])+'</span></button>').join('')}
+renderSug();setInterval(renderSug,3000);
 
 /* ---------- SETTINGS ---------- */
 var SEC={},ADV=['Instant mode model','Learning','Speed report','Service health','Control blocks','About &amp; UI'];
@@ -1561,14 +1575,7 @@ function ovOrbInner(dark){
     +'<circle cx="55" cy="55" r="18" fill="'+sat+'" opacity="'+(dark?'.24':'.34')+'"/>'
     +'<ellipse cx="41" cy="39" rx="9" ry="5.2" transform="rotate(-32 41 39)" fill="'+sheen+'" opacity="'+(dark?'.55':'.30')+'"/>';
 }
-function ovGallery(){
-  const pick=(...n)=>ic(n.find(k=>IC[k])||'box');
-  const item=(name,icon,title,sub,btn)=>'<span class="albl">'+name+'</span><div class="gp"><i class="gpi">'+icon+'</i><div class="gpt"><b>'+title+'</b><small>'+sub+'</small></div>'+(btn?'<span class="gpb">'+btn+'</span>':'')+'</div>';
-  return '<div class="card">'
-    +item('Status pill',pick('spark','mic'),'Opening YouTube','Working','Stop')
-    +item('Recorder bubble',pick('mic','power'),'Recording','3 steps','Stop')
-    +'</div>';
-}
+function ovGallery(){return ''}
 function galleryPrev(){const p=S.prefs,bg=ovBg(),h=bg.replace('#',''),lum=parseInt(h.slice(0,2),16)*.3+parseInt(h.slice(2,4),16)*.6+parseInt(h.slice(4,6),16)*.1;
   document.querySelectorAll('.gp').forEach(e=>{e.style.setProperty('--gpbg',bg);e.style.setProperty('--gpfg',lum<140?'#f2f4f8':'#111827');Object.assign(e.style,{background:bg,color:lum<140?'#fff':'#111827',opacity:(p.overlayOpacity==null?96:p.overlayOpacity)/100,borderRadius:(p.overlayRadius==null?20:p.overlayRadius)+'px',fontSize:(p.overlayText||14.5)+'px',border:p.overlayOutline?'2px solid '+(p.accent||'#18181b'):'none'})});}
 function ovPrev(){galleryPrev();const p=S.prefs,e=$('ovc'),o=$('ovo');if(!e||!o)return;
@@ -1744,15 +1751,13 @@ function renderSettings(){
   const prow=x=>'<div class="pm"><div><b>'+esc(x.title)+'</b><small>'+esc(x.why)+'</small></div><button class="chip '+(x.granted?'ok':'p')+'" data-a="perm" data-id="'+x.id+'">'+(x.granted?'Granted':'Allow')+'</button></div>';
   const GID={'Basics':'basics','Talking with Tarx':'talk','Starting Tarx':'start','Look':'look','Privacy and data':'privacy','Advanced':'advanced'};
   const grp=(t,body)=>body?'<div class="sgrp" data-g="'+GID[t]+'"><div class="sgrph">'+t+'</div><div class="slist">'+body+'</div></div>':'';
-  const mdlVal=p.hasGeminiKey?esc(String(p.model||'').replace(/^gemini-/,'').slice(0,22)):'Add key';
+  const mdlVal=p.hasGeminiKey?'Key saved':'Add key';
   const engVal=p.liveEngine==='local'||p.liveEngine==='system'?'Android':'Cloud';
   const silVal=p.silenceSec<0.05?'Instant':Number(p.silenceSec).toFixed(1)+'s';
   const trigVal=[p.volumeDoubleDown&&'Vol− ×2',p.volumeUpDown&&'Vol ±',p.floatingButton&&'Float'].filter(Boolean).join(', ')||'Default';
   const permVal=S.perms.filter(x=>x.granted).length+'/'+S.perms.length;
   let g1='',g2='',g3='',g4='';
   g1+=sec('Gemini','spark','<input class="f" id="gkey" type="password" data-in="gkey" placeholder="'+(p.hasGeminiKey?'API key saved (encrypted) · Paste to replace':'Paste Gemini API key')+'" value="'+esc(S.keyDraft)+'"><div class="row"><span class="mut sp">'+esc(S.keyStatus)+'</span><button class="chip p" data-a="saveKey">Save &amp; test</button></div>'
-    +'<span class="albl">Text model</span><button class="dd" data-a="dd" aria-expanded="'+S.dd+'"><span>'+esc(p.model)+'</span>'+ic('chev')+'</button>'
-    +'<div class="ddl '+(S.dd?'on':'')+'">'+mdl.map(m=>'<button class="ddo" data-a="model" data-id="'+esc(m.id)+'" aria-selected="'+(m.id===p.model)+'"><span>'+esc(m.id)+'<small>'+esc((m.desc||'').slice(0,140))+'</small></span>'+ic('check')+'</button>').join('')+'</div>'
     +'<span class="albl">Live voice model</span><button class="dd" data-a="dd2" aria-expanded="'+S.dd2+'"><span>'+esc(p.liveModel)+'</span>'+ic('chev')+'</button>'
     +'<div class="ddl '+(S.dd2?'on':'')+'">'+lmdl.map(m=>'<button class="ddo" data-a="liveModel" data-id="'+esc(m.id)+'" aria-selected="'+(m.id===p.liveModel)+'"><span>'+esc(m.id)+'<small>'+esc((m.desc||'').slice(0,140))+'</small></span>'+ic('check')+'</button>').join('')+'</div>'
     +'<div class="mut">Live model changes apply on your next session. Rate limits vary by model and tier.</div>',mdlVal);
@@ -1844,6 +1849,9 @@ function renderSettings(){
   const setup=!q&&(!p.hasGeminiKey||need.length)?'<div class="card" style="gap:10px"><h3>Finish setup</h3>'+(p.hasGeminiKey?'':'<button class="btn" data-a="jump" data-s="Gemini">Add your API key</button>')+(need.length?'<button class="btn g" data-a="perm" data-id="'+esc(need[0].id)+'">Allow '+esc(need[0].title)+' ('+need.length+' left)</button>':'')+'</div>':'';
   window.fxSec&&fxSec();
   sec('Sound triggers','wave',soundCard(),SND&&SND.on?'On':'');
+  sec('Ads and popups','shield',trow('Block ads and trackers','Drops known ad and tracker requests in Tarx’s browser, hides ad boxes and skips YouTube ads.','adBlock',p.adBlock!==false)
+    +trow('Block popups','Stops pop-up windows, pop-unders and automatic redirects to ad sites. A link you tap still opens. Applies to pages opened after you change it.','popupBlock',p.popupBlock!==false)
+    +'<div class="mut">Blocked since Tarx started: '+(p.adBlocked||0)+' requests. If a site breaks, switch these off and reload it.</div>',p.adBlock!==false||p.popupBlock!==false?'On':'Off');
   sec('Human touch','zap',touchCard(),TG.length?String(TG.length):'');
   const adv=pick(...ADV.filter(k=>!(sick&&k==='Service health'))),showAdv=S.adv||ADV.some(k=>S.sec.has(k)&&!(sick&&k==='Service health'));
   const sm=p.speedMode||'custom';
@@ -1851,13 +1859,13 @@ function renderSettings(){
   const body=(q?'':(window.fxQuick?fxQuick():'')+modes)+grp('Basics',pick(sick?'Service health':'','Gemini','Permissions'))
     +grp('Talking with Tarx',pick('Live mode','Listening','Voice','Voice output','Personality','Humour','Tarx check-ins')+(!q||'play songs in youtube brave music exo instant jiosaavn spotify source quality voice commands'.includes(q)?songs:''))
     +grp('Starting Tarx',pick('Wake word','Triggers','Sound triggers','Human touch','Gestures'))
-    +grp('Look',g3)+grp('Privacy and data',pick('Safety','Sending and speed','Cloud backup','Data'));
+    +grp('Look',g3)+grp('Privacy and data',pick('Ads and popups','Safety','Sending and speed','Cloud backup','Data'));
   const out=body||adv?setup+body+(q?adv:'<button class="chip" data-a="advToggle" aria-expanded="'+!!showAdv+'">'+(showAdv?'Hide':'Show')+' advanced settings</button>'+(showAdv?grp('Advanced',adv):'')):'';
   $('setb').innerHTML=S.ovPage?'<button class="chip" data-a="ovBack">← Settings</button>'+ovGallery()+ov:out||'<div class="card mut">No settings match “'+esc(S.sq)+'”.</div>';
   const fb=$('setFold');if(fb)fb.hidden=!(S.sec.size||S.sq);
   document.querySelectorAll('#setb input[type=range]').forEach(sliderFill);ovPrev();wdgPrev();
 }
-async function refreshPerms(){try{S.perms=await native('perms');S.health=await native('health').catch(()=>S.health);S.prefs=await native('prefs');renderSettings();renderHome()}catch(e){}}
+async function refreshPerms(){try{const was=JSON.stringify([S.perms,S.health,S.prefs]);const p=await native('perms'),h=await native('health').catch(()=>S.health),f=await native('prefs');S.perms=p;S.health=h;S.prefs=f;if(JSON.stringify([p,h,f])===was)return;renderSettings();renderHome()}catch(e){}}
 EV.resume=()=>{refreshPerms();applyTheme();reload()};
 EV.theme=m=>{if(!S.prefs)return;S.prefs.theme=String(m);applyTheme();renderSettings()};
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{if(themeMode()==='system'){applyTheme();renderSettings()}});
@@ -2024,7 +2032,7 @@ const ACT={
   async delAlias(d){await native('deleteAlias',{alias:d.al}).catch(fail);reload()},
   async ctPick(d,el){const card=el.closest('.abody'),al=card.querySelector('[data-in=cta]').value.trim()||d.n;await native('saveAlias',{alias:{alias:al.toLowerCase(),contactName:d.n,number:d.num}}).catch(fail);reload()},
   async ctPerm(){native('requestPerm',{id:'contacts'})},
-  sug(d){sendChat(d.t)},chatSend(){sendChat()},repMenu(){const m=$('repm'),open=m.style.display==='none';m.hidden=!open;m.style.display=open?'flex':'none'},
+  sug(d){sendChat(d.t,true)},lsOpen(d,b){b.classList.toggle('open')},chatSend(){sendChat()},repMenu(){const m=$('repm'),open=m.style.display==='none';m.hidden=!open;m.style.display=open?'flex':'none'},
   rep(d){ACT.repMenu();toast('Preparing report…');native('diagReport',{mode:d.m}).then(toast).catch(fail)},chatClear(){native('clearLive').catch(fail);S.lchat=[];renderChat()},chatMic(){native(S.live?'liveMic':'liveStart').catch(fail)},
   sec(d,el){
     const open=!S.sec.has(d.s);
@@ -2228,7 +2236,9 @@ EV.liveMode=d=>{S.liveMode=Number(d)||0;const rep=S.live&&S.liveMode===2;if(rep)
 EV.liveMic=d=>{S.liveMic=!!d;renderChat()};
 EV.liveChat=d=>{d=d||[];tarxGlow(d);S.lchat=d;syncHomeCap(d);renderChat()};
 EV.perf=d=>{S.perf=d||[];renderChat(true)};
-EV.liveStatus=d=>{S.lstat=d||'';const w=$('lstat');if(w){w.hidden=!(S.live&&S.lstat);const t=$('lstxt');if(t)t.textContent=S.lstat}};
+EV.liveStatus=d=>{S.lstat=d||'';const w=$('lstat');if(w){const t=String(S.lstat),m=t.match(/^(Tarx|You):\s*/),has=!!(S.live&&t);w.hidden=!has;
+  if(has){w.classList.toggle('done',!!m);const x=$('lstxt'),l=$('lswho');if(x)x.textContent=m?t.slice(m[0].length):t;if(l)l.textContent=m?m[1]:'Working'}}
+  renderSug()};
 ACT.live=async()=>{try{await native(S.live?'liveStop':'liveStart')}catch(e){fail(e)}};
 ACT.clearLive=async()=>{try{await native('clearLive')}catch(e){fail(e)}loadLive()};
 /* ---------- voice control of the app: native AppVoice queues commands, the page runs them ---------- */

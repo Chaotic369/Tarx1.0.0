@@ -19,3 +19,24 @@ button{touch-action:manipulation}
 .pv-Thinking{animation:pvT 1.1s linear infinite}
 @keyframes pvP{to{scale:1.14}}
 @keyframes pvT{50%{opacity:.55;scale:.9}to{rotate:360deg}}
+
+/* ---- smooth navigation: one compositor-only slide (fx.js), no layout work in the tap frame ---- */
+html body .scr.on{animation:none!important}
+#nv .lgs,#actTabs .lgs{will-change:transform}
+#set .sgrp{content-visibility:auto;contain-intrinsic-size:auto 280px}
+/* ---- settings group titles: black on light, white on dark ---- */
+html[data-theme=light] body #set .sgrph{color:#000!important;font-weight:700}
+html[data-theme=dark] body #set .sgrph{color:#fff!important;font-weight:700}
+/* ---- chat suggestions: one scrolling row ---- */
+#sugs{display:flex;flex-wrap:nowrap;gap:8px;padding:6px 14px;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
+#sugs::-webkit-scrollbar{display:none}
+#sugs .chip{flex:none;white-space:nowrap}
+#sugs .chip svg.i{width:15px;height:15px}
+#sugs:empty{display:none}
+/* ---- live feed under the suggestions ---- */
+#lstat{align-items:flex-start;gap:9px;padding:9px 12px;border-radius:14px}
+#lstat .wbar{margin-top:7px}
+#lstat.done .wbar{animation:none;width:6px;height:6px;border-radius:50%;background:var(--ac);margin:6px 2px 0}
+#lswho{flex:none;margin-top:1px;font-size:11px;font-weight:750;letter-spacing:.04em;text-transform:uppercase;color:var(--tx3)}
+#lstxt{flex:1;min-width:0;font-size:13px;line-height:1.4;color:var(--tx);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;word-break:break-word}
+#lstat.open #lstxt{-webkit-line-clamp:unset}
