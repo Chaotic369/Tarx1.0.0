@@ -47,8 +47,6 @@ object HotCache {
         val snap = ScreenIndex.snapshot
         // Unchanged screen: the read answers alone. Changed: only the element's own name counts, and the app is asked about twins.
         val current = current(snap)
-        // Accuracy mode: the cache answers only while nothing at all has changed since a full read.
-        if (!current && com.tarx.app.data.SpeedMode.accurate(svc)) return null
         if (!current && snap.names.isNumbered(name)) return null
         val sameApp = current || svc.rootInActiveWindow?.packageName?.toString() == snap.pkg
         val at = if (sameApp) snap.names.find(name, sameNameOnly = !current) else ElementIndex.NONE

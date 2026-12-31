@@ -1548,8 +1548,8 @@ class LiveSession(internal val app: TarxApp) {
                     seen = ev
                     seenText = ScreenIndex.ocr
                     val there = try {
-                        drv.root()?.let { com.tarx.app.executor.NodeFinder.find(it, target, drv.screenSize(), allowPosition = false) } != null ||
-                            com.tarx.app.executor.HotCache.has(svc, q) || run {
+                        com.tarx.app.executor.HotCache.has(svc, q) ||
+                            drv.root()?.let { com.tarx.app.executor.NodeFinder.find(it, target, drv.screenSize(), allowPosition = false) } != null || run {
                                 if (ScreenIndex.dirty) svc.refreshNow()
                                 (ScreenIndex.findLocal(q) != null).also { found ->
                                     if (!found && eye?.isActive != true) eye = scope.launch(Dispatchers.Default) { runCatching { com.tarx.app.executor.HotFrame.capture(svc) } }
@@ -1698,6 +1698,37 @@ class LiveSession(internal val app: TarxApp) {
         fun d(k: String) = (a[k] as? JsonPrimitive)?.doubleOrNull
         fun b(k: String) = (a[k] as? JsonPrimitive)?.let { it.booleanOrNull ?: it.content.equals("true", true) } == true
         var desc = name
+
+        /**
+         * Balance checks with auto PIN on: types the saved PIN as soon as the keypad appears, without another
+         * round trip to the model. Payments are left to the normal path.
+         */
+        suspend fun pinAfterTap(): String {
+            if (!(app.settings.autoPinPayNow || app.latestPrefs.autoPinPay) || !app.latestPrefs.hasSavedPin) return ""
+            val said = userNow().ifBlank { trace.hint }
+            if (!Regex("(?i)\\bbalance\\b|बैलेंस").containsMatchIn(said) ||
+                Regex("(?i)\\b(pay|send|transfer|recharge|bhej\\w*)\\b|भेज").containsMatchIn(said)) return ""
+            val began = System.currentTimeMillis()
+            val stopAt = stopSeq
+            while (stopSeq == stopAt) {
+                val nodes = drv.root()?.walk()?.toList().orEmpty()
+                val digits = nodes.mapNotNull { n -> (n.text ?: n.contentDesc)?.trim()?.takeIf { it.length == 1 && it[0].isDigit() } }.toSet().size
+                if (digits >= 5 && isPinScreen(drv)) {
+                    com.tarx.app.assistant.Perf.log("pin.screen_seen", System.currentTimeMillis() - began)
+                    val pinStep = Step(StepType.ENTER_PIN, null, mode = "submit", timeoutMs = 4500, retries = 0)
+                    return try {
+                        val done = ex.runStep(pinStep)
+                        trace.add(pinStep, drv.currentPackage())
+                        " $done. Do not call type_password again; read the screen for the result."
+                    } catch (e: StepFailure) { " ${e.message}" }
+                }
+                val now = System.currentTimeMillis()
+                val still = !ScreenIndex.hasLoader && now - drv.lastUiEventMs() >= 600L
+                if (now - began >= 6_000L || (now - began >= 1_200L && still)) break
+                delay(50)
+            }
+            return ""
+        }
         com.tarx.app.executor.HumanGesture.pace = when (s("speed").lowercase()) { "slow" -> 2.5f; "fast" -> 0.6f; else -> 1f }
 
         /** Runs a step and, when it worked and changed something, remembers it for save_skill. */
@@ -1735,7 +1766,7 @@ class LiveSession(internal val app: TarxApp) {
             if (chk != null) ToggleState.skipNote(chk, wantNow)?.let { keepDone(step.copy(toggleOn = chk.on), drv.currentPackage()); return it }
             if (wordBefore != null) ToggleState.skipNote(wordBefore)?.let { if (it.startsWith("ALREADY")) keepDone(step, drv.currentPackage()); return it }
             // Instant: one quick node check, then the model takes over. The learned step keeps its normal timeout.
-            val run = if (InstantControls.instantOn(app) && step.type in setOf(StepType.TAP, StepType.LONG_PRESS, StepType.HOLD, StepType.SET_TEXT)) step.copy(timeoutMs = minOf(step.timeoutMs, 600L)) else step
+            val run = if (InstantControls.instantOn(app) && step.type in setOf(StepType.TAP, StepType.LONG_PRESS, StepType.HOLD)) step.copy(timeoutMs = minOf(step.timeoutMs, 600L)) else step
             val note = try { ex.runStep(run) } catch (e: StepFailure) { exploreGate.result(false); if (e.acted) dupKey?.let { dupGuard.record(it) }; throw e }
             if (!note.startsWith(com.tarx.app.executor.AlreadyDone.PREFIX)) dupKey?.let { dupGuard.record(it) }
             if (checkable) com.tarx.app.executor.MistakeBook.tapped(tapPkg, tapName, beforeTexts)
@@ -1929,7 +1960,7 @@ class LiveSession(internal val app: TarxApp) {
                                     val chosen = if (ref) cached else mapped
                                     val pkgBefore = ScreenIndex.snapshot.pkg
                                     act(Step(StepType.TAP, if (chosen != null) posTarget(chosen.idx) else Target(text = q, contentDesc = q), mode = if (dbl) "double" else null, timeoutMs = 6000, retries = 0))
-                                        .also { com.tarx.app.executor.TapRecall.note(pkgBefore, chosen ?: cached) } }
+                                        .let { note -> com.tarx.app.executor.TapRecall.note(pkgBefore, chosen ?: cached); note + pinAfterTap() } }
                                 "tap_node" -> { var i = d("index")?.toInt() ?: throw StepFailure("tap_node needs index"); val dbl = b("doubleTap"); desc = (if (dbl) "Double-tap " else "Tap ") + "#$i"
                                     var tapLabel = ScreenIndex.get(i)?.label.orEmpty()
                                     if (com.tarx.app.data.SpeedMode.accurate(app) && (ScreenIndex.dirty || !ScreenIndex.snapshot.complete)) {
@@ -1956,7 +1987,7 @@ class LiveSession(internal val app: TarxApp) {
                                     }
                                     val again = tapLabel.trim().length >= 12 && !tappedLabels.add(tapLabel.trim().lowercase())
                                     val tapNote = act(Step(StepType.TAP, posTarget(i), mode = if (dbl) "double" else null, timeoutMs = 3000, retries = 0), tapLabel)
-                                    if (again) tapNote + " REPEAT: you already tapped this same title earlier in this request. If the user asked for the next or second result, this is NOT it: go back, read_screen and tap a different title." else tapNote }
+                                    (if (again) tapNote + " REPEAT: you already tapped this same title earlier in this request. If the user asked for the next or second result, this is NOT it: go back, read_screen and tap a different title." else tapNote) + pinAfterTap() }
                                 "tap_coordinates", "tap_coord" -> {
                                     val x = (d("xNorm") ?: 0.5).coerceIn(0.0, 1.0); val y = (d("yNorm") ?: 0.5).coerceIn(0.0, 1.0)
                                     val dbl = b("doubleTap")
@@ -1974,7 +2005,7 @@ class LiveSession(internal val app: TarxApp) {
                 "type_text" -> {
                     val t = s("text"); desc = "Type text (${t.length} chars)"
                     val target = d("index")?.let { posTarget(it.toInt()) } ?: queryTarget(s("field"))
-                    var r = act(Step(StepType.SET_TEXT, target, value = t, mode = s("mode").lowercase().ifBlank { null }, timeoutMs = 5000, retries = 0))
+                    var r = act(Step(StepType.SET_TEXT, target, value = t, mode = s("mode").lowercase().ifBlank { null }, timeoutMs = 8000, retries = 0))
                     if (b("submit")) r += "; " + act(Step(StepType.SUBMIT, timeoutMs = 3000, retries = 0))
                     r
                 }

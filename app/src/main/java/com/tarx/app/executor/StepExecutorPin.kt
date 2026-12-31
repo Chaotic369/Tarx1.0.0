@@ -62,6 +62,9 @@ internal suspend fun StepExecutor.enterPinStep(step: Step): String {
         return byId.minWithOrNull(compareBy({ if (it.bounds.cy >= (h * 0.45).toInt()) 0 else 1 }, { if (it.clickable) 0 else 1 }, { it.bounds.area }))
     }
 
+    val started = System.currentTimeMillis()
+    fun mark(what: String) = com.tarx.app.assistant.Perf.log("pin.$what", System.currentTimeMillis() - started)
+    mark("called")
     val emptyReads = ScreenReadiness.NullStreak()
     val ready = waitFor(maxOf(step.timeoutMs, 4500)) {
         val root = driver.root().also { if (emptyReads.seen(it != null, clock())) throw unreadableError() } ?: return@waitFor null
@@ -80,6 +83,8 @@ internal suspend fun StepExecutor.enterPinStep(step: Step): String {
     if (System.currentTimeMillis() - StepExecutor.lastPinAt < StepExecutor.PIN_GAP_MS)
         throw StepFailure("The PIN was entered a moment ago, so it was not typed again. Read the screen to see the result.", true)
 
+    mark("ready")
+
     if (ready == "keypad") {
         val size = driver.screenSize()
         // F24: check every digit BEFORE the first tap, so a secure keypad is never left half typed.
@@ -90,18 +95,22 @@ internal suspend fun StepExecutor.enterPinStep(step: Step): String {
         // Locate every digit from the one read above, then tap without re-reading the screen.
         val pinKeys = secret.map { ch -> keys?.let { findKeypadDigit(it, ch, size) } }
         val pinPkg = driver.currentPackage()
-        for ((i, ch) in secret.withIndex()) {
+        driver.holdPassThrough(true)
+        try { for ((i, ch) in secret.withIndex()) {
             if (driver.currentPackage() != pinPkg) throw StepFailure("The keypad closed while typing. The PIN is only partly entered.", true)
             val tapped = pinKeys[i]?.let { key ->
                 key.bounds.clip(size.first, size.second).let { c -> driver.tapAt(c.cx, c.cy) } || key.click()
             } ?: (driver.ocrFind(ch.toString())?.let { (x, y) -> driver.tapAt(x, y) } ?: false)
             // acted = true: a half-typed PIN must never be retried from the start
             if (!tapped) throw StepFailure("Could not tap a PIN keypad digit. The PIN is only partly entered.", true)
-            driver.pause(40)
-        }
+            mark("key${i + 1}")
+            driver.pause(25)
+        } } finally { driver.holdPassThrough(false) }
         if (!wantNoSubmit) {
-            driver.pause(400)
-            val r = driver.root()
+            // Leave as soon as the app submits by itself, instead of always waiting the full time.
+            var r = driver.root()
+            var waited = 0
+            while (waited < 400 && r != null && hasKeypad(r, size)) { driver.pause(50); waited += 50; r = driver.root() }
             // Apps that auto-submit have already left the keypad: tapping a "confirm" now would hit the next screen.
             if (r != null && hasKeypad(r, size)) {
                 val okBtn = findConfirmKey(r, size)

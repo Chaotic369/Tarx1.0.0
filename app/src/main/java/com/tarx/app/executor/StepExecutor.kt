@@ -708,7 +708,9 @@ class StepExecutor(
         val snap = ScreenIndex.snapshot
         // A ticking clock only makes the read "dirty"; a scroll or a new window makes it unusable.
         val dirty = ScreenIndex.dirty
-        if (!snap.complete || ScreenIndex.stamp.moved(snap.mark) || (dirty && System.currentTimeMillis() - snap.updatedAt > 2_500L) || snap.pkg != driver.currentPackage()) return null
+        // Movement elsewhere (a ticker, a banner) does not reject the element: it is re-read and re-checked below.
+        val changed = dirty || ScreenIndex.stamp.moved(snap.mark)
+        if (!snap.complete || snap.pkg != driver.currentPackage()) return null
         // By name ("tap Send"): the RAM name index built with the snapshot answers without walking the tree. It says
         // AMBIGUOUS (negative) when two different elements fit, and the hit must really carry the words that were asked.
         val said = t.text?.takeIf { it.isNotBlank() } ?: t.contentDesc?.takeIf { it.isNotBlank() }
@@ -724,7 +726,11 @@ class StepExecutor(
                     (!t.contentDesc.isNullOrBlank() && (o.target.contentDesc.equals(t.contentDesc, true) || o.target.text.equals(t.contentDesc, true)))
             } > 1) return null
         if (LabelMatch.risky(n.label)) return null
-        val node = n.handle?.fresh()?.takeIf { it.visible && it.enabled && (!dirty || ScreenReader.labelOf(it).first == n.label) } ?: return null
+        if (changed) {
+            val svc = TarxAccessibilityService.instance ?: return null
+            if (said == null || LiveTap.ambiguous(svc, said)) return null
+        }
+        val node = n.handle?.fresh()?.takeIf { it.visible && it.enabled && (!changed || ScreenReader.labelOf(it).first == n.label) } ?: return null
         return Match(node, node.bounds.cx, node.bounds.cy, "hot cache")
     }
 

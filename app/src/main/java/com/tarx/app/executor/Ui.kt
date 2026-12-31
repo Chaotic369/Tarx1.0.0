@@ -72,6 +72,8 @@ interface ScreenDriver {
     suspend fun screenCovered(): Boolean = false
     suspend fun screenSize(): Pair<Int, Int>
     suspend fun tapAt(x: Int, y: Int): Boolean
+    /** Keeps Tarx's overlays out of the way across a run of taps; every true needs a matching false. */
+    suspend fun holdPassThrough(hold: Boolean) {}
         suspend fun doubleTapAt(x: Int, y: Int): Boolean = tapAt(x, y) && tapAt(x, y)
         suspend fun longPressAt(x: Int, y: Int): Boolean
         suspend fun holdAt(x: Int, y: Int, durationMs: Long = 700): Boolean = longPressAt(x, y)

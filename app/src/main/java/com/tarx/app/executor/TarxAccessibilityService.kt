@@ -543,6 +543,11 @@ class TarxAccessibilityService : AccessibilityService() {
             return !SafeArea.blocked(x.toInt(), y.toInt())
         }
 
+        override suspend fun holdPassThrough(hold: Boolean) {
+            val ov = runCatching { TarxApp.get(this@TarxAccessibilityService).overlay }.getOrNull()
+            if (ov?.setGesturePassThrough(hold) == true && hold) delay(80)
+        }
+
         override suspend fun tapAt(x: Int, y: Int): Boolean {
             val (w, h) = realScreenSize()
             val seed = HumanTap.freshSeed()
