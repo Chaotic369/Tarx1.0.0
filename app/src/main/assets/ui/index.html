@@ -889,6 +889,11 @@ html[data-theme] body #ph #home#home #sysBox :is(.sys-bar,.sys-sub){display:none
 button,[data-a]{touch-action:manipulation}
 #ph :is(.btn,.chip,#nv button,.slist>*){transition-duration:.08s!important}
 #ph :is(.scr.on,.sheet,.sheet .sh,.sgrp,#msgs .m){animation-duration:.12s!important;animation-delay:0s!important}
+/* nav colour flips on the tap itself: no colour fade, and the pill keeps pace */
+html body #ph #nv#nv button,html body #ph #nv#nv button :is(.ni,.ni *,.nl){transition:none!important}
+html body #ph #nv#nv button .ni{color:var(--tx2)}
+html body #ph #nv#nv button.on .ni{color:var(--ac)}
+html body #ph #nv#nv .lgs{transition:transform .22s var(--ease),width .2s var(--ease)!important}
 </style>
 </head><body>
 <div id="ph" data-tab="home">
@@ -1132,7 +1137,7 @@ document.querySelectorAll('#nv button').forEach(b=>b.onclick=()=>tab(b.dataset.t
 /* bounce on every tap of the nav bar and the mic button (scales the contents, so the sliding pill is unaffected) */
 function navBounce(el){if(!el.animate||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
   el.animate([{transform:'scale(1)'},{transform:'scale(.72)',offset:.18},{transform:'scale(1.22) translateY(-4px)',offset:.45},{transform:'scale(.92)',offset:.68},{transform:'scale(1.06) translateY(-1px)',offset:.84},{transform:'scale(1)'}],{duration:520,easing:'ease-out'})}
-document.querySelectorAll('#nv button,#nvfab').forEach(b=>b.addEventListener('click',()=>b.querySelectorAll(b.id==='nvfab'?'i':'.ni,.nl').forEach(navBounce)));
+document.querySelectorAll('#nv button,#nvfab').forEach(b=>b.addEventListener('click',()=>requestAnimationFrame(()=>requestAnimationFrame(()=>b.querySelectorAll(b.id==='nvfab'?'i':'.ni,.nl').forEach(navBounce)))));   /* after the new colour has painted */
 const sheetOpen=()=>$('sheet').classList.contains('on');
 function openSheet(h){const sh=$('sheet');sh.classList.remove('closing');$('shb').innerHTML=h;sh.classList.add('on')}
 function closeSheet(){const sh=$('sheet');sh.classList.remove('on','closing');$('shb').innerHTML='';ED=null}
@@ -2970,23 +2975,26 @@ var lost=false;c.addEventListener('webglcontextlost',function(e){e.preventDefaul
 var t=0,l=0,last=0,lv=0,sw=0,spd=.7,avg=0,kick=0,hue=0,shown=0,quiet=9;
 (function f(now){if(lost)return;requestAnimationFrame(f);
 /* 30 fps at rest, 60 while active; nothing while hidden. The old every-frame, full-density draw was the lag. */
-if(document.hidden||now-last<32)return;var dt=Math.min(.05,(now-last)/1000||0);last=now;
+if(document.hidden||now-last<(quiet<.3?15:32))return;var dt=Math.min(.05,(now-last)/1000||0);last=now;
 if(!c.offsetWidth)return;var s=Math.min(300,Math.round(c.offsetWidth*devicePixelRatio));if(c.width!==s||c.height!==s){c.width=c.height=s;g.viewport(0,0,s,s)}
 /* same speed, voice swell and shake as the floating overlay orb (OrbView.kt) */
 var m=ph.dataset.orb,sp=m==='speaking'||ph.classList.contains('speaking');
 spd+=((sp?1.7:m==='thinking'?3:m==='listening'?1.3:.7)-spd)*Math.min(1,dt*3);
-var a=Math.max(0,Math.min(1,window.orbAmp||0));
+if(!(now-f.at<250)){f.at=now;try{f.m=!!window.TarxNative.audioMusic()}catch(e){}}var music=f.m;
+var a=Math.max(0,Math.min(1,(window.orbAmp||0)*(music?2.4:1)));
 lv=Math.max(a,lv*Math.exp(-dt*7));sw+=(lv-sw)*Math.min(1,dt*(lv>sw?22:9));
 t=(t+dt*spd)%628.318;l=sw*1.1;
 /* beat: a sudden rise above the recent average makes the orb jump, then settle */
 avg+=(a-avg)*Math.min(1,dt*2.5);kick=Math.max(a-avg,kick*Math.exp(-dt*8));
-c.style.transform='scale('+(1+Math.min(.06,Math.max(0,kick)*.25)).toFixed(3)+')';
+/* music: a bigger jump and a twist on every beat; the glow itself is not made heavier, so the top is not cut */
+var punch=music?Math.min(.11,Math.max(0,kick)*.8):Math.min(.06,Math.max(0,kick)*.25);
+if(music)t=(t+dt*Math.max(0,kick)*7)%628.318;
+c.style.transform='scale('+(1+punch).toFixed(3)+')';
 /* colour: drifts slowly (one full turn a minute) while there is sound, then eases back to the theme colour */
-if(!(now-f.at<250)){f.at=now;try{f.m=!!window.TarxNative.audioMusic()}catch(e){}}var music=f.m;
 quiet=music?0:quiet+dt;
 if(quiet<.3)hue=(hue+dt*(8+Math.max(0,kick)*120))%360;else hue+=((hue>180?360:0)-hue)*Math.min(1,dt*.6);
 if(Math.round(hue)!==shown){shown=Math.round(hue);c.style.filter='hue-rotate(calc(var(--orbhue,0deg) + '+shown+'deg))'}
-g.uniform1f(uS,s);g.uniform1f(uT,t);g.uniform1f(uL,l);g.uniform1f(uF,window.orbFine||0);
+g.uniform1f(uS,s);g.uniform1f(uT,t);g.uniform1f(uL,l);g.uniform1f(uF,(window.orbFine||0)*(music?1.8:1));
 g.drawArrays(g.TRIANGLES,0,3)})(0);
 })();</script>
 <link rel="stylesheet" href="fx.css">

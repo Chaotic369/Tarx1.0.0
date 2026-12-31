@@ -126,7 +126,9 @@ object FloatingBrowser {
         val screen = if (android.os.Build.VERSION.SDK_INT >= 30) manager.maximumWindowMetrics.bounds.height() else dm.heightPixels
         // below the main overlay, or above it when the overlay sits low, so the two never cover each other
         val overlay: Rect? = TarxApp.get(c).overlay.surfaceBounds()
-        val top = overlay?.let { it.bottom + k.dp(6) - pad } ?: k.dp(72)
+        val id = c.resources.getIdentifier("status_bar_height", "dimen", "android")
+        val bar = if (id != 0) c.resources.getDimensionPixelSize(id) else k.dp(32)
+        val top = maxOf(bar, overlay?.let { it.bottom + k.dp(6) - pad } ?: k.dp(72))
         val above = overlay != null && overlay.top > screen / 2
         val room = if (atPill && overlay != null) (if (above) overlay.bottom - k.dp(48) else screen - overlay.top - k.dp(64))
             else if (above) overlay!!.top - k.dp(48) else screen - top - k.dp(64)
@@ -172,7 +174,7 @@ object FloatingBrowser {
                     val side = maxOf(0, (dm.widthPixels - p.width) / 2)
                     val up = if (p.gravity and Gravity.VERTICAL_GRAVITY_MASK == Gravity.BOTTOM) -1 else 1
                     p.x = (startX + e.rawX - downX).toInt().coerceIn(-side, side)
-                    p.y = (startY + up * (e.rawY - downY)).toInt().coerceIn(0, screen - k.dp(96))
+                    p.y = (startY + up * (e.rawY - downY)).toInt().coerceIn(if (up > 0) c.resources.getIdentifier("status_bar_height", "dimen", "android").let { if (it != 0) c.resources.getDimensionPixelSize(it) else k.dp(32) } else 0, screen - k.dp(96))
                     runCatching { manager.updateViewLayout(this, p) }
                 }
                 return true

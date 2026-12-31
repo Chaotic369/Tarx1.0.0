@@ -45,8 +45,8 @@ const val DEFAULT_LIVE_MODEL = "gemini-live-1"
 
 /** Gemini Live models offered in Settings (they are not returned by ListModels, so the list is fixed). */
 val LIVE_MODELS = listOf(
-    "gemini-live-duplex-1" to "Gemini Live Duplex 1: talks and listens at once, fastest (paid key)",
-    "gemini-live-1" to "Gemini Live 1: voice and typed chat (paid key)",
+    "gemini-live-duplex-1" to "Gemini Live Duplex 1: talks and listens at once (English works best)",
+    "gemini-live-1" to "Gemini Live 1: voice and typed chat",
     "gemini-4-live" to "Gemini 4 Live: works with a free key",
     "gemini-3.8-live" to "Gemini 3.8 Live",
     "gemini-3.8-live-extended-thinking" to "Gemini 3.8 Live with extended thinking (slower, reasons more)",

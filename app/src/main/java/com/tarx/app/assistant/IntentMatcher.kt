@@ -114,6 +114,8 @@ class IntentMatcher(
         SAVE_NUM_B.find(teachRaw)?.let { m -> return LocalIntent.Control("save_contact", mapOf("name" to m.groupValues[2].trim(), "number" to m.groupValues[1].replace(DIGIT_SEP, "")), "") }
         SAVE_APP_A.find(teachRaw)?.let { m -> return LocalIntent.Control("save_app_name", mapOf("alias" to m.groupValues[1].trim(), "appName" to m.groupValues[2].trim()), "") }
         SAVE_APP_B.find(teachRaw)?.let { m -> return LocalIntent.Control("save_app_name", mapOf("alias" to m.groupValues[1].trim(), "appName" to m.groupValues[2].trim()), "") }
+        HotLinkRules.lesson(teachRaw)?.let { (n, u) -> return LocalIntent.Control("save_link", mapOf("name" to n, "url" to u), "") }
+        HotLinkRules.forgetName(teachRaw)?.let { return LocalIntent.Control("forget_link", mapOf("name" to it), "") }
         SAVE_PIN_RX.find(teachRaw)?.let { m -> return LocalIntent.Control("save_password", mapOf("password" to m.groupValues[1].trim()), "") }
         // "If X appears tap Y" / "when I say X open Y" is a rule even without the word "remember".
         if (RuleGuard.compile(teachRaw) != null) return LocalIntent.Control("remember_rule", mapOf("rule" to teachRaw), "")

@@ -253,6 +253,7 @@ object ContactBook {
             sb.append("Saved app names:\n")
             b.apps.take(40).forEach { sb.append("- \"${it.alias}\" = ${it.packageName}\n") }
         }
+        sb.append(HotLinks.note(c))
         return sb.toString()
     }
 }

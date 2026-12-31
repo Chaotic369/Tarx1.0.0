@@ -1,5 +1,22 @@
 # Changelog
 
+## CHANGES-split-send-header
+
+- Split screen: a working split is no longer reported as failed and the second app is not launched again (panes with side margins were read as floating windows). Asking for a split already on screen does nothing.
+- Messages are sent only with the Send button. Enter is used for search / address boxes and password unlock only (phone and in-app browser).
+- Browser head stays below the status bar (full screen hides only the navigation bar; floating card cannot be dragged over the status bar).
+
+Search-box test run on a JVM. APK not built, not run on a phone.
+
+## CHANGES-hot-links
+
+- Deep links fire from the hot path: taught links, YouTube / Instagram / X / Gmail pages, WhatsApp and Telegram chats by contact name.
+- "<app> <shortcut>" fires without "open"; new app shortcuts are picked up as they appear.
+- Teach: "save link <url> as <name>", "teach <name> = <url>", "when I say <name> open <url>", "forget link <name>" ({q} = search words). Voice model has save_link / forget_link and is told to take the fastest route.
+- Nav icon colour changes on the tap. Home orb jumps and ripples harder with music. App text 10% smaller (textZoom).
+
+Link rules run on a JVM; nav checked in desktop Chromium. APK not built, not run on a phone.
+
 ## CHANGES-quiet-ui
 
 - Hold wheel (Home / Actions / Chat / Settings pop-up) removed, with its "Wheel hold" setting.

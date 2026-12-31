@@ -148,12 +148,14 @@ class BrowserWorkspace(val activity: ComponentActivity, val top: AiPane, private
         set("hidden")
     }
 
-    /** Full screen also hides the status and navigation bars; a swipe from the edge shows them for a moment. */
+    /** Full screen hides the navigation bar only: the browser head stays below the status bar. */
     private fun fullBars(full: Boolean) {
         val bars = androidx.core.view.WindowCompat.getInsetsController(activity.window, view)
         bars.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        val types = androidx.core.view.WindowInsetsCompat.Type.systemBars()
-        if (full) bars.hide(types) else bars.show(types)
+        bars.show(androidx.core.view.WindowInsetsCompat.Type.statusBars())
+        val nav = androidx.core.view.WindowInsetsCompat.Type.navigationBars()
+        if (full) bars.hide(nav) else bars.show(nav)
+        view.requestApplyInsets()
     }
 
     fun set(m: String) {

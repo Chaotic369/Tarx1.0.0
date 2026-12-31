@@ -37,6 +37,7 @@ class DuplexSocket(
     private val http: OkHttpClient,
     private val key: String,
     private val listener: WebSocketListener,
+    private val onNotice: (String) -> Unit = {},
 ) : WebSocket {
     companion object {
         const val MODEL = "gemini-live-duplex-1"
@@ -172,7 +173,10 @@ class DuplexSocket(
             val (code, reply) = http.newCall(request).execute().use { it.code to it.body?.string().orEmpty() }
             if (code !in 200..299) {
                 if (code == 400 && withSearch && reply.contains("search", ignoreCase = true)) create(setup, withVoice, false)
-                else if (code == 400 && withVoice && reply.contains("voice", ignoreCase = true)) create(setup, false, withSearch)
+                else if (code == 400 && withVoice && reply.contains("voice", ignoreCase = true)) {
+                    onNotice("Duplex 1 refused the voice $voice, so its default voice is used. ${reply.take(120)}")
+                    create(setup, false, withSearch)
+                }
                 else fail(REFUSED, "HTTP $code ${reply.take(160)}")
                 return
             }
@@ -285,6 +289,7 @@ class DuplexSocket(
                 val why = (e?.str("code").orEmpty() + " " + e?.str("message").orEmpty()).trim()
                 android.util.Log.w("Tarx", "duplex error: " + why.take(200))
                 if (!confirmed) fail(REFUSED, why.take(160))
+                else onNotice("Duplex 1 error: " + why.take(160))
             }
         }
     }

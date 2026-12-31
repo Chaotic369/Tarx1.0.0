@@ -796,12 +796,21 @@ class TarxAccessibilityService : AccessibilityService() {
         override val turbo: Boolean get() = TarxApp.get(this@TarxAccessibilityService).latestPrefs.turboSteps
         override suspend fun settle(ms: Long) = if (turbo) delay((ms / 5).coerceAtLeast(20)) else delay((ms * 7 / 10).coerceAtLeast(20))
 
+        /** Enter is for search (and password unlock) only. A message always goes by its Send button. */
         override suspend fun submit(): Boolean {
-            val root = rootInActiveWindow ?: return tapKeyboardAction()
-            val field = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
-            if (field != null && RealNode(field, this@TarxAccessibilityService).imeEnter()) return true
-            val labels = listOf("Search", "Go", "Done")
-            for (l in labels) {
+            val root = rootInActiveWindow
+            val field = root?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+            val enterOk = enterAllowed(field)
+            if (enterOk) {
+                if (field != null && RealNode(field, this@TarxAccessibilityService).imeEnter()) return true
+            } else if (root != null) {
+                val send = ChatVerifier.sendButton(RealNode(root, this@TarxAccessibilityService))
+                if (send != null) {
+                    val c = send.bounds
+                    return tapAt(c.cx, c.cy) || send.click()
+                }
+            }
+            if (root != null) for (l in listOf("Search", "Go", "Done")) {
                 val hit = root.findAccessibilityNodeInfosByText(l)?.firstOrNull {
                     !it.isEditable && it.parent?.isEditable != true &&
                         (it.isClickable || it.parent?.isClickable == true) &&
@@ -809,10 +818,26 @@ class TarxAccessibilityService : AccessibilityService() {
                 }
                 if (hit != null && RealNode(hit, this@TarxAccessibilityService).click()) return true
             }
-            return tapKeyboardAction()
+            return enterOk && tapKeyboardAction()
         }
 
-        override suspend fun submitFallback(): Boolean = tapKeyboardAction()
+        private fun enterAllowed(field: AccessibilityNodeInfo?): Boolean {
+            if (getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == true) return true
+            if (field == null) return false
+            if (field.isPassword) return true
+            var n: AccessibilityNodeInfo? = field
+            repeat(3) {
+                val at = n ?: return false
+                val names = listOf(at.viewIdResourceName?.substringAfter('/'), at.contentDescription, at.className?.toString()?.substringAfterLast('.'),
+                    if (Build.VERSION.SDK_INT >= 26) at.hintText else null)
+                if (SearchField.matches(names.map { v -> v?.toString().orEmpty() })) return true
+                n = at.parent
+            }
+            return false
+        }
+
+        override suspend fun submitFallback(): Boolean =
+            enterAllowed(rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)) && tapKeyboardAction()
         override suspend fun openUrl(url: String, packageName: String?) = IntentBypass.openUrl(this@TarxAccessibilityService, url, packageName).also { if (it) ScreenIndex.invalidate() }
         override suspend fun webSearch(query: String, packageName: String?) = IntentBypass.searchWeb(this@TarxAccessibilityService, query, packageName).also { if (it) ScreenIndex.invalidate() }
         override suspend fun ocrFind(label: String) = ScreenOcr.find(this@TarxAccessibilityService, label)

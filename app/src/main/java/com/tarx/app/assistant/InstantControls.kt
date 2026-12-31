@@ -583,6 +583,7 @@ object InstantControls {
             if (m != null) return Hit.Ctl(m, w)
             appFor(ctx, run, apps)?.let { return Hit.Open(it, w) }
         }
+        HotLinks.find(ctx, c)?.let { return Hit.Open(it, 0L) }   // deep links: taught ones, app pages, contact chats
         if (openApps) {
             val bare = c.split(' ').dropWhile { it in OPEN_LEAD }.dropLastWhile { it in OPEN_TAIL }.joinToString(" ")
             val keys = listOf(norm(said), c, bare).map { squash(it) }.filter { it.isNotEmpty() }
@@ -610,6 +611,9 @@ object InstantControls {
                 }
                 shortcutApp(bare)?.let { return Hit.Open(it, 0L) }   // only after every app name has missed
             }
+            // "youtube subscriptions": an app name plus its shortcut fires without saying "open"
+            if (!verb && bare.contains(' ') && installed(ctx).any { val n = norm(it.label); bare.startsWith("$n ") || bare.endsWith(" $n") })
+                shortcutApp(bare)?.let { return Hit.Open(it, 0L) }
         }
         val disabledPhrases = rules.filter { !it.on }.flatMap { r -> (r.say.split(',') + r.name).map { core(it) } }.toSet()
         val disabledRuns = rules.filter { !it.on }.map { norm(it.run) }.toSet()
@@ -682,7 +686,28 @@ object InstantControls {
 
     /** Shortcuts apps create while running (chats, pinned items). Re-read with the app list. */
     private fun warmLive(ctx: Context) {
+        watchShortcuts(ctx)
         indexer.execute { made = ShortcutIndex(AppShortcuts.liveShortcuts(ctx)) { squash(norm(it)) } }
+    }
+
+    @Volatile private var watching = false
+
+    /** A new or changed shortcut (a new chat, a pinned page) is hot at once, not at the next app-list read. */
+    private fun watchShortcuts(ctx: Context) {
+        if (watching) return
+        watching = true
+        runCatching {
+            ctx.getSystemService(android.content.pm.LauncherApps::class.java).registerCallback(object : android.content.pm.LauncherApps.Callback() {
+                override fun onPackageRemoved(packageName: String, user: android.os.UserHandle) {}
+                override fun onPackageAdded(packageName: String, user: android.os.UserHandle) {}
+                override fun onPackageChanged(packageName: String, user: android.os.UserHandle) {}
+                override fun onPackagesAvailable(packageNames: Array<String>, user: android.os.UserHandle, replacing: Boolean) {}
+                override fun onPackagesUnavailable(packageNames: Array<String>, user: android.os.UserHandle, replacing: Boolean) {}
+                override fun onShortcutsChanged(packageName: String, shortcuts: MutableList<android.content.pm.ShortcutInfo>, user: android.os.UserHandle) {
+                    warmLive(ctx)
+                }
+            }, android.os.Handler(android.os.Looper.getMainLooper()))
+        }.onFailure { watching = false }
     }
 
     private fun screensOf(c: Context, pkg: String): List<HotShortcut> = runCatching {

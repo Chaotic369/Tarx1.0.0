@@ -139,14 +139,14 @@ internal suspend fun StepExecutor.attemptStep(
     StepType.IF, StepType.ELSE, StepType.END_IF, StepType.LOOP, StepType.END_LOOP, StepType.END, StepType.SET_VAR -> "Control step"
     StepType.SUBMIT -> {
         val before = driver.root()?.signature(); val pkgBefore = driver.currentPackage(); val kbBefore = driver.keyboardTop()
-        if (!driver.submit()) throw StepFailure("Could not press Enter/Search (no focused field or search button found)")
+        if (!driver.submit()) throw StepFailure("Nothing was pressed: Enter is only for search boxes and no Send or Search button was found. Tap the button you need")
         var changed = waitFor(minOf(step.timeoutMs, 1000)) { driver.root()?.signature() != before || driver.currentPackage() != pkgBefore || driver.keyboardTop() != kbBefore }
         if (changed == null && laneProfile?.fast != true && driver.submitFallback()) {
             changed = waitFor(minOf(step.timeoutMs, 1200)) { driver.root()?.signature() != before || driver.currentPackage() != pkgBefore || driver.keyboardTop() != kbBefore }
         }
         if (changed == null) throw StepFailure("Enter/Search had no visible effect", acted = true)
         settleWait(if (laneProfile?.fast == true) 600L else 2200L)
-        "Pressed Enter/Search"
+        "Pressed Send/Search"
     }
     StepType.OPEN_URL -> {
         val url = step.value?.takeIf { it.isNotBlank() } ?: throw StepFailure("Open URL needs an address")

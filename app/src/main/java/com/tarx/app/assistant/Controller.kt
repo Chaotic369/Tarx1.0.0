@@ -124,6 +124,14 @@ class Controller(private val ctx: Context, private val repo: Repo, private val s
                         if (pk == null || al.isEmpty()) set { it.copy(status = "Idle", error = "I could not find an app called \u201C$q\u201D.") }
                         else { ContactBook.saveApp(ctx, al, pk); set { it.copy(status = "\u201C$al\u201D now opens $q", error = null) } }
                     }
+                    "save_link" -> {
+                        val t = HotLinks.save(ctx, m.args["name"].orEmpty(), m.args["url"].orEmpty())
+                        set { it.copy(status = if (t != null) "Saved \u201C${t.name}\u201D" else "Idle", error = if (t == null) "That is not a link I can save." else null) }
+                    }
+                    "forget_link" -> {
+                        val gone = HotLinks.forget(ctx, m.args["name"].orEmpty())
+                        set { it.copy(status = if (gone) "Link forgotten" else "No link by that name", error = null) }
+                    }
                     "files" -> {   // "open file manager": Tarx's own sheet, never another app
                         val said = withContext(Dispatchers.IO) { runCatching { com.tarx.app.executor.FileTools.run(ctx, m.args["op"].orEmpty()) { k -> m.args[k].orEmpty() } }.getOrElse { e -> e.message ?: "The file manager failed." } }
                         set { it.copy(status = said.removePrefix("VERIFIED: ").removePrefix("FAILED: ").take(160), error = null) }

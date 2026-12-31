@@ -105,6 +105,9 @@ object WindowOps {
         val svc = TarxAccessibilityService.instance
             ?: return "FAILED: Turn on Tarx Accessibility Service to control split screen."
 
+        val now = snapshot(ctx, svc)
+        if (now.top?.pkg == topApp.pkg && now.bottom?.pkg == bottomApp.pkg) return splitDone(topApp.label, bottomApp.label)
+
         if (!launchNormal(ctx, topApp.pkg)) return "FAILED: Could not launch ${topApp.label}."
         delay(850L)
 
@@ -117,18 +120,25 @@ object WindowOps {
         // ColorOS is now waiting for the second app in the bottom slot
         launchNormal(ctx, bottomApp.pkg)
         var snap = awaitSplit(ctx, svc)
-        if (!snap.isSplit) {
+        // launch it again only when it is not on screen at all: a second launch is what broke splits that had worked
+        if (!snap.isSplit && !onScreen(svc, bottomApp.pkg)) {
             launchAdjacent(ctx, bottomApp.pkg)
             snap = awaitSplit(ctx, svc)
         }
 
         Log.i(TAG, "openSplitPackages isSplit=${snap.isSplit} top=${snap.top?.label} bottom=${snap.bottom?.label}")
-        return if (snap.isSplit) {
-            "VERIFIED: Opened ${snap.top?.label ?: topApp.label} on top and ${snap.bottom?.label ?: bottomApp.label} on bottom in split screen."
+        return if (snap.isSplit || (onScreen(svc, topApp.pkg) && onScreen(svc, bottomApp.pkg))) {
+            splitDone(snap.top?.label ?: topApp.label, snap.bottom?.label ?: bottomApp.label)
         } else {
             "FAILED: Split screen did not activate for ${topApp.label} and ${bottomApp.label}."
         }
     }
+
+    private fun splitDone(top: String, bottom: String) =
+        "VERIFIED: $top is on top and $bottom on bottom in split screen. Both are open: do not open either app again."
+
+    private fun onScreen(svc: AccessibilityService, pkg: String): Boolean =
+        runCatching { svc.windows.any { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.root?.packageName?.toString() == pkg } }.getOrDefault(false)
 
     // ------------------------------------------------------------------ Open in bottom split
     private suspend fun openInBottom(ctx: Context, appName: String): String {
@@ -152,12 +162,12 @@ object WindowOps {
 
         launchNormal(ctx, target.pkg)
         var after = awaitSplit(ctx, svc)
-        if (!after.isSplit) {
+        if (!after.isSplit && !onScreen(svc, target.pkg)) {
             launchAdjacent(ctx, target.pkg)
             after = awaitSplit(ctx, svc)
         }
 
-        return if (after.isSplit) {
+        return if (after.isSplit || (onScreen(svc, currentTop.pkg) && onScreen(svc, target.pkg))) {
             "VERIFIED: Kept ${after.top?.label ?: currentTop.label} on top and opened ${after.bottom?.label ?: target.label} in the bottom split."
         } else {
             "FAILED: Could not open ${target.label} in the bottom split."
@@ -492,24 +502,27 @@ object WindowOps {
         val appPanes = ArrayList<PaneInfo>()
         val floating = ArrayList<PaneInfo>()
 
+        // with a divider up, a pane whose content cannot be read still counts as a pane
+        val divided = winList.any { it.type == AccessibilityWindowInfo.TYPE_SPLIT_SCREEN_DIVIDER }
+
         for (w in winList) {
             if (w.type != AccessibilityWindowInfo.TYPE_APPLICATION) continue
             val r = Rect()
             w.getBoundsInScreen(r)
             if (r.width() < 120 || r.height() < 120) continue
             val pkg = w.root?.packageName?.toString().orEmpty()
-            if (pkg.isBlank() || pkg == ctx.packageName || pkg == "com.android.systemui") continue
+            if ((pkg.isBlank() && !divided) || pkg == ctx.packageName || pkg == "com.android.systemui") continue
             if (pkg.contains("launcher", true) || pkg.contains("trebuchet", true)) continue
             val label = labelForPackage(ctx, pkg)
             val info = PaneInfo(pkg, label, r)
             val insetFloat = r.width() < (sw * 0.92f) && r.height() < (sh * 0.92f)
-            val notTouchingEdges = r.left > 16 && r.right < sw - 16 && r.top > 40 && r.bottom < sh - 40
-            if (insetFloat || notTouchingEdges) floating += info else appPanes += info
+            // split panes can have a small margin on every side, so only a clearly smaller window is floating
+            if (insetFloat) floating += info else appPanes += info
         }
 
         val splitCandidates = appPanes
             .filter { it.bounds.height() < (sh * 0.82f) }
-            .distinctBy { it.pkg }
+            .distinctBy { it.pkg.ifBlank { it.bounds.toShortString() } }
             .sortedBy { it.bounds.top }
 
         val top = if (splitCandidates.size >= 2) splitCandidates[0] else null
@@ -541,7 +554,7 @@ object WindowOps {
 
     private fun launchAdjacent(ctx: Context, pkg: String): Boolean {
         val i = ctx.packageManager.getLaunchIntentForPackage(pkg) ?: return false
-        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT)
         return runCatching { ctx.startActivity(i); true }.getOrDefault(false)
     }
 

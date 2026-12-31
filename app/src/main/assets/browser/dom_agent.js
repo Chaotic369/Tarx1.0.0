@@ -140,6 +140,7 @@
     if (submit) setTimeout(() => {
       const b = sendButton();
       if (b) b.click();
+      else if (!/search|url|query|find/i.test([e.type, e.name, e.id, e.getAttribute('role'), e.getAttribute('aria-label'), e.placeholder].join(' '))) return;
       else if (e.form) e.form.requestSubmit();
       else e.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true }));
     }, 150);
@@ -290,13 +291,6 @@
     if (b && !b.disabled) {
       markOld(); wire = [];
       b.click(); setTimeout(scrollBottom, 100); return 'ok';
-    }
-    const c = composer();
-    if (c && squash(textOf(c)).length > 0) {
-      markOld(); wire = [];
-      c.focus();
-      c.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
-      setTimeout(scrollBottom, 100); return 'ok';
     }
     return 'wait';
   }

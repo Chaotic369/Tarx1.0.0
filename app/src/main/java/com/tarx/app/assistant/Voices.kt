@@ -19,7 +19,7 @@ object Voices {
     @Volatile private var library: List<Voice> = emptyList()
     private val http = OkHttpClient.Builder().callTimeout(10, TimeUnit.SECONDS).build()
 
-    fun hasLibrary(model: String) = model == "gemini-4-live" || model == "gemini-live-1"
+    fun hasLibrary(model: String) = model == "gemini-4-live" || model == "gemini-live-1" || model == "gemini-live-duplex-1"
 
     /** Old saved values ("Buddy", "Alfred") were never real Gemini voices. */
     fun clean(saved: String?) = saved?.takeIf { it.isNotBlank() && it != "Buddy" && it != "Alfred" } ?: DEFAULT

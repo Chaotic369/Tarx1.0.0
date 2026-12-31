@@ -107,6 +107,7 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= 29) { window.isStatusBarContrastEnforced = false; window.isNavigationBarContrastEnforced = false }
         web = WebView(this).apply {
             settings.javaScriptEnabled = true; settings.domStorageEnabled = true; settings.allowFileAccess = true
+            settings.textZoom = settings.textZoom * 9 / 10   // smaller text only; boxes, icons and spacing keep their size
             setBackgroundColor(bg); overScrollMode = WebView.OVER_SCROLL_NEVER
             webViewClient = object : WebViewClient() {
                 // A dead renderer (GPU / shader crash) must not take the app down: rebuild the screen.
@@ -144,7 +145,7 @@ class MainActivity : ComponentActivity() {
         ViewCompat.setOnApplyWindowInsetsListener(frame) { v, i ->
             val b = i.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())
             // On the Tarx screens the page runs under both bars; browser panes stay between them.
-            val under = workspace.mode == "hidden"
+            val under = workspace.mode == "hidden" && !workspace.webFull
             val ime = i.getInsets(WindowInsetsCompat.Type.ime()).bottom
             v.setPadding(b.left, if (under) 0 else b.top, b.right, if (under) ime else b.bottom)
             bridge.setInsets(if (under) b.top else 0, if (under && ime == 0) b.bottom else 0)

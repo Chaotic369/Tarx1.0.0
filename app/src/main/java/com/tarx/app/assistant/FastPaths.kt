@@ -61,7 +61,7 @@ object EarlyFire {
      */
     fun answersByVoice(c: LocalIntent.Control): Boolean =
         c.tool in setOf("read_sms", "read_notifications", "read_calendar", "call_log", "smart_cleanup", "photos", "file_search", "organizer", "contact_groups", "contact_notes", "clipboard_history", "app_control", "call_stats", "block_number", "delete_texts",
-            "remind_me", "add_event", "dnd_for", "send_sms", "save_contact", "save_app_name") ||   // what was set / saved is part of the confirmation
+            "remind_me", "add_event", "dnd_for", "send_sms", "save_contact", "save_app_name", "save_link", "forget_link") ||   // what was set / saved is part of the confirmation
 
             (c.tool == "system_action" && c.args["key"] in setOf("battery", "time", "date", "storage", "current_app", "wifi_state", "bluetooth_state", "say"))
 

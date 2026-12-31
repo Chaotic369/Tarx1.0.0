@@ -723,7 +723,7 @@ class LiveSession(internal val app: TarxApp) {
                             connect(key, next)
                         } else {   // setup refused: retry once without the fast-speech-detection fields
                             fastVad = false
-                            addEntry("info", "Live setup refused ($code); retrying without fast turn-taking and language hints.")
+                            addEntry("info", "$liveModel refused the setup ($code) ${clean(reason).take(160)}; retrying without fast turn-taking and language hints.")
                             connect(key, token)
                         }
                         LiveReconnect.Action.END -> {
@@ -742,7 +742,7 @@ class LiveSession(internal val app: TarxApp) {
                 }
             }
         }
-        ws = if (liveModel == DuplexSocket.MODEL) DuplexSocket(http, key, listener) else http.newWebSocket(req, listener)
+        ws = if (liveModel == DuplexSocket.MODEL) DuplexSocket(http, key, listener) { m -> scope.launch { addEntry("info", m.replace(key, "…")) } } else http.newWebSocket(req, listener)
     }
 
     /** System prompt (shared by Gemini Live and Local live) with the saved skills and recent tasks. */
@@ -2517,6 +2517,17 @@ class LiveSession(internal val app: TarxApp) {
                     val lbl = app.repo.installedApps().firstOrNull { it.packageName == pkg }?.label ?: pkg
                     "Saved: \"$al\" now always opens $lbl ($pkg)."
                 }
+                "save_link" -> {
+                    val pk = s("packageName").trim()
+                    val t = HotLinks.save(app, s("name"), s("url"), pk) ?: throw StepFailure("Give a name and a real link (not a script, file or payment link).")
+                    desc = "Remember link ${t.name}"
+                    "Saved: saying \"${t.name}\" now opens ${t.url}."
+                }
+                "forget_link" -> {
+                    if (!HotLinks.forget(app, s("name"))) throw StepFailure("No link is saved by that name.")
+                    desc = "Forget link"
+                    "Forgotten."
+                }
                 "find_apps" -> {
                     val q = s("query").trim().ifBlank { throw StepFailure("Which app name should I look for?") }
                     desc = "Find apps"
@@ -3069,7 +3080,7 @@ class LiveSession(internal val app: TarxApp) {
                 val learned = if (fast && !r2.ok) FastBrain.hint(name, args) else ""
                 val r = if (learned.isEmpty()) r2 else Res(r2.ok, r2.note + learned, r2.desc)
                 if (id in cancelledCalls && r.ok && name in InstantSteps.ONCE) unseen[key] = r to System.currentTimeMillis()
-                if (r.ok && name in setOf("remember_rule", "save_contact", "save_contacts", "tarx_alfred", "save_skill", "rename_skill", "save_app_name", "name_contacts", "tarx_todo")) ReplyGuard.persisted()
+                if (r.ok && name in setOf("remember_rule", "save_contact", "save_contacts", "tarx_alfred", "save_skill", "rename_skill", "save_app_name", "save_link", "name_contacts", "tarx_todo")) ReplyGuard.persisted()
                 if (name != "read_screen" && name != "look_screen" && name != "ai_step" && needsScreen(name, args))
                     com.tarx.app.executor.SettleTime.report(r.ok && !com.tarx.app.executor.Outcome.bad(r.note))
                 if ((name == "read_screen" || name == "look_screen") && r.ok) unproven = false
