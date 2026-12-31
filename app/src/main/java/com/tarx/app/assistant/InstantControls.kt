@@ -786,10 +786,17 @@ object InstantControls {
             "3) Do one step at a time and check the screen after it before the next. " +
             "4) Before sending, calling, paying, deleting or posting, check the recipient, content and amount on screen against what the user said. " +
             "5) Say done only when the screen or the tool result proves it; otherwise say what is unconfirmed or failed. Never invent facts."
-        val handsFree = "\n\nHANDS-FREE TASKS (any task of more than one step): set task_plan first and keep going until every step is done, however long it takes. " +
+        val handsFree = if (com.tarx.app.data.SpeedMode.accurate(ctx)) (
+            "\n\nHANDS-FREE TASKS (any task of more than one step): set task_plan first and keep going until every step is done, however long it takes. " +
             "Make no sound while working: no narration, no progress talk, only tool calls. Speak once, briefly, when the whole task is done or every route has failed. " +
             "If a step fails, try another route. On a password or PIN prompt call type_password without asking; after one wrong-password message stop, never retry it. " +
             "Never repeat a send, payment, call or post that may already have happened."
+        ) else (
+            "\n\nHANDS-FREE TASKS (multi-step): act immediately with ZERO extra planning rounds — do NOT call task_plan first. " +
+            "Batch known multi-step flows into ONE run_steps call (open|App, tap|Label, type|Field|Text, key|ENTER, scroll|down, hold|Label, back, home) so the phone runs them back-to-back as soon as each screen updates. " +
+            "Make no sound while working: no narration, only tool calls. Trust the updated screen already attached to each tool result instead of calling read_screen again. Speak once, briefly, when done or if every route fails. " +
+            "On a password or PIN prompt call type_password without asking; after one wrong-password message stop. Never repeat a send, payment, call or post."
+        )
         val gestures = handsFree + strict + com.tarx.app.executor.GestureTeach.note(ctx)
         if (custom.isEmpty()) return gestures
         return gestures + "\n\nUSER CONTROL WORDS: the user named these commands and listed how the speech recogniser may write them. Treat any of the quoted words as that command: " +

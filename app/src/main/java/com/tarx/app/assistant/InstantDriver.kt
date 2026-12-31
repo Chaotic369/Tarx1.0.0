@@ -362,9 +362,9 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
     /** The next step of a chain: its button may still be loading. Looks again until it shows, up to 3 s. */
     private suspend fun awaitTap(svc: TarxAccessibilityService, name: String): Boolean {
         if (System.currentTimeMillis() - stepDoneAt > 4_000L || com.tarx.app.executor.LabelMatch.risky(name)) return false
-        val until = android.os.SystemClock.uptimeMillis() + 3_000L
+        val until = android.os.SystemClock.uptimeMillis() + 900L
         while (android.os.SystemClock.uptimeMillis() < until) {
-            kotlinx.coroutines.delay(20)
+            kotlinx.coroutines.delay(50)
             if (com.tarx.app.executor.HotCache.tap(svc, name)) return true
         }
         return false
@@ -436,23 +436,40 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
                             ok.also { if (!it) why = "I can't tell which one you mean on this screen." }
                         }
                         else {
-                            // The step may have waited in the queue: look the element up again, never reuse old coordinates or numbers.
-                            // Cache first, then a one-element lookup, then the slower full read and screenshot.
                             val t0 = System.currentTimeMillis()
-                            // Accuracy mode: read the screen again first, and never tap a remembered position.
                             val exact = com.tarx.app.data.SpeedMode.accurate(app)
-                            if (exact && (ScreenIndex.dirty || !ScreenIndex.snapshot.complete || System.currentTimeMillis() - ScreenIndex.snapshot.updatedAt > 1_500L)) svc.refreshNow()
-                            var hit = ScreenIndex.findLocal(s.query) ?: if (exact) null else ScreenMapper.find(s.query)
-                            val cached = hit != null
-                            var ok = com.tarx.app.executor.HotCache.tap(svc, s.query)   // a node click lands at once; a gesture has to press and lift
-                            if (!ok && hit == null) ok = awaitTap(svc, s.query)
+                            val snap = ScreenIndex.snapshot
+                            val stale = ScreenIndex.dirty || ScreenIndex.stamp.moved(snap.mark) ||
+                                (exact && (!snap.complete || System.currentTimeMillis() - snap.updatedAt > 1_500L))
+
+                            // 1. Live accessibility node click first (exact view, zero gesture delay)
+                            var ok = com.tarx.app.executor.HotCache.tap(svc, s.query)
+                            var hit = if (ok || stale) null else (ScreenIndex.findLocal(s.query) ?: if (exact) null else ScreenMapper.find(s.query))
+                            val cached = ok || hit != null
+
+                            // 2. Non-clickable / WebView / OCR target on a confirmed fresh screen
+                            if (!ok) hit?.let { ok = svc.tapHotPoint(it.cx, it.cy) }
+
+                            // 3. Screen moved or element missed: refresh ONCE immediately (never tap stale coordinates)
                             if (!ok) {
-                                if (hit == null) { svc.refreshNow(); hit = ScreenIndex.findLocal(s.query) ?: if (exact) null else ScreenMapper.find(s.query) }
-                                if (hit == null) { runCatching { HotFrame.capture(svc, sharp = exact) }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }; hit = ScreenIndex.findLocal(s.query) }
-                                ok = hit != null && svc.tapHotPoint(hit!!.cx, hit!!.cy)
+                                svc.refreshNow()
+                                ok = com.tarx.app.executor.HotCache.tap(svc, s.query)
+                                if (!ok) {
+                                    hit = ScreenIndex.findLocal(s.query) ?: if (exact) null else ScreenMapper.find(s.query)
+                                    hit?.let { ok = svc.tapHotPoint(it.cx, it.cy) }
+                                }
                             }
+
+                            // 4. Transition still loading: brief poll, then single OCR fallback
+                            if (!ok) ok = awaitTap(svc, s.query)
+                            if (!ok) {
+                                runCatching { HotFrame.capture(svc, sharp = exact) }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+                                hit = ScreenIndex.findLocal(s.query)
+                                ok = hit?.let { svc.tapHotPoint(it.cx, it.cy) } == true
+                            }
+
                             if (ok) com.tarx.app.executor.TapRecall.note(ScreenIndex.snapshot.pkg, hit)
-                            Perf.log("instant.tap", detail = (if (cached) "from hot cache" else "NOT in hot cache") + ", ${System.currentTimeMillis() - t0} ms")
+                            Perf.log("instant.tap", detail = (if (cached) "from hot cache" else "refreshed") + ", ${System.currentTimeMillis() - t0} ms")
                             ok.also { if (!it) why = "\"${s.label}\" is no longer clearly on screen." }
                         }
                     }

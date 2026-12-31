@@ -56,7 +56,7 @@ object ScreenMapper {
 
     private fun prefs(c: Context) = c.getSharedPreferences("tarx_mapper", Context.MODE_PRIVATE)
     fun isPrivate(pkg: String) = PRIVATE.containsMatchIn(pkg)
-    fun on(c: Context) = prefs(c).getBoolean("on", true)
+    fun on(c: Context) = prefs(c).getBoolean("on", false)
     fun set(c: Context, v: Boolean) { prefs(c).edit().putBoolean("on", v).apply(); if (!v) { book.clear(); current = ""; file(c).delete() } }
 
     private fun identity(n: IndexedNode): String {
@@ -68,13 +68,15 @@ object ScreenMapper {
 
     /** Call after each hot refresh. Returns at once; the request runs in [scope]. */
     fun offer(app: TarxApp, scope: CoroutineScope) {
+        val busy = app.live.active.value || app.controller.state.value.listening
+        if (!busy || !on(app) || app.latestPrefs.localOffline) return
         load(app)
         val snap = ScreenIndex.snapshot
         val tappable = snap.nodes.filter { it.clickable || it.editable }
         val sig = AliasBook.signature(snap.pkg, tappable.map(::identity))
         current = sig
         // Every new screen is mapped once; a screen already in the hot cache costs nothing.
-        if (!on(app) || app.latestPrefs.localOffline || tappable.isEmpty() || book.has(sig)) return
+        if (tappable.isEmpty() || book.has(sig)) return
         if (snap.pkg == app.packageName || PRIVATE.containsMatchIn(snap.pkg) || VisionState.known(snap.pkg) == true) return
         if ("[password]" in snap.description || SecureScreen.asksPin(snap.nodes.map { it.label })) return
         val now = System.currentTimeMillis()
@@ -86,9 +88,7 @@ object ScreenMapper {
         // an unlabelled icon under Tarx's card is not in the picture: any name given to it would be a guess
         val unseen = if (image == null) emptySet() else tappable.filter { it.label.isBlank() && HotFrame.hidden(it.cx, it.cy) }.map { it.idx }.toSet()
         if (!asking.add(sig)) return
-        val busy = app.live.active.value || app.controller.state.value.listening
         nextAt = now + when {
-            !busy -> IDLE_GAP_MS
             unnamed -> ICON_GAP_MS   // unnamed icons cannot be tapped by name until this answers
             else -> MIN_GAP_MS
         }

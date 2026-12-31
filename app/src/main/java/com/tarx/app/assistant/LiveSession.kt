@@ -168,7 +168,7 @@ class LiveSession(internal val app: TarxApp) {
     private val cancelledCalls: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
     /** Instant mode: results the model never saw (its call was cancelled), by tool + args, so the same call is not run twice. */
     private val unseen = java.util.concurrent.ConcurrentHashMap<String, Pair<Res, Long>>()
-    private val instantPrompt = "\n\nINSTANT MODE: be as fast as possible, say nothing between steps, and keep going until the whole request is done or the user says stop. The phone itself already runs spoken phone controls, app opening and saved actions; you do everything else. For known screen actions send one run_steps plan. At EVERY step use the fastest way first (a saved skill or deep link or direct control before tapping, tap_node before searching by text). The moment a fast way fails, do that step yourself another way, then go back to the fastest way for the next step. If a skill stops at a step, do only that step and call run_skill again with the from number you are given."
+    private val instantPrompt = "\n\nINSTANT MODE: be as fast as possible, say nothing between steps, and minimize AI round trips. Do NOT call task_plan first and do NOT call read_screen when the updated screen is already attached to the tool result. The phone itself already runs spoken phone controls, app opening and saved actions; you do everything else. Whenever 2 or more steps are predictable, batch them in ONE run_steps call (open|App, tap|Label, type|Field|Text, key|ENTER, scroll|down, hold|Label, back, home) so each step fires the moment the screen updates. At EVERY step use the fastest route first (saved skill, deep link, direct control, or tap_node). The moment a fast step fails, fix only that step from the attached screen and continue. If a skill stops at a step, do only that step and call run_skill again with the from number you are given."
     @Volatile internal var askedAt = 0L
     @Volatile private var payAskedAt = 0L
     @Volatile private var payApprovedUntil = 0L
@@ -283,11 +283,14 @@ class LiveSession(internal val app: TarxApp) {
 
     private val dupGuard by lazy { DupGuard(java.io.File(app.filesDir, "dup_guard.tsv")) }
 
+    private val DUP_BTN = Regex("(?i)\\b(post|publish|submit|sign ?up|register|create account|comment|reply|tweet|send|order|book)\\b")
+
     /** Refuses a second post / sign-up with the same text unless the user asks for it again. Returns the key to record. */
-    private suspend fun dupCheck(drv: ScreenDriver, step: Step, label: String): String? {
+    private suspend fun dupCheck(drv: ScreenDriver, step: Step, label: String, root: UiNode? = null): String? {
         if (step.type != StepType.TAP) return null
         val l = label.ifBlank { step.target?.text ?: step.target?.contentDesc ?: "" }
-        val typed = runCatching { drv.root()?.walk()?.filter { it.editable && !it.password && !it.showingHint }?.mapNotNull { it.text }?.toList() }.getOrNull().orEmpty()
+        if (l.isBlank() || !DUP_BTN.containsMatchIn(l)) return null
+        val typed = runCatching { (root ?: drv.root())?.walk()?.filter { it.editable && !it.password && !it.showingHint }?.mapNotNull { it.text }?.toList() }.getOrNull().orEmpty()
         val key = dupGuard.key(drv.currentPackage().orEmpty(), l, typed) ?: return null
         val said = userNow().ifBlank { trace.hint }
         if (dupGuard.seen(key) && !DupGuard.AGAIN.containsMatchIn(said) && !RuleGuard.isConfirmation(said))
@@ -1134,7 +1137,7 @@ class LiveSession(internal val app: TarxApp) {
     @Volatile private var shownNodes: Map<Int, String> = emptyMap()
     @Volatile private var shownIcons: Map<Int, IntArray> = emptyMap()
 
-    private fun nodeKey(n: com.tarx.app.executor.IndexedNode) = "${n.label}|${n.target.viewId.orEmpty()}|${n.cx / 16},${n.cy / 16}"
+    private fun nodeKey(n: com.tarx.app.executor.IndexedNode) = "${n.label}|${n.target.viewId.orEmpty()}|${n.cx / 48},${n.cy / 48}"
 
     private fun unnamedIcon(n: com.tarx.app.executor.IndexedNode, screenW: Int) =
         n.clickable && !n.editable && n.label.isBlank() && n.bounds.r - n.bounds.l in 8 until screenW / 5 && n.bounds.b - n.bounds.t in 8 until screenW / 5
@@ -1185,12 +1188,12 @@ class LiveSession(internal val app: TarxApp) {
                     }
                     paused = false
                     val snap = ScreenIndex.snapshot
-                    if (!snap.complete || ScreenIndex.dirty || snap.pkg != drv.currentPackage()) return@runCatching
+                    if (snap.nodes.isEmpty() || ScreenIndex.dirty || snap.pkg != drv.currentPackage()) return@runCatching
                     val sig = snap.pkg + snap.nodes.joinToString { "${it.idx}|${it.label}|${it.cx},${it.cy}" }
                     if (sig == sent) return@runCatching
                     val frame = ScreenStream.latest()?.first ?: return@runCatching
                     val (w, h) = drv.screenSize()
-                    val icons = snap.nodes.filter { unnamedIcon(it, w) }.take(48).mapNotNull { n -> crop(frame, n, w, h)?.let { n.idx to it } }
+                    val icons = if (com.tarx.app.executor.AccuracyFlag.on) snap.nodes.filter { unnamedIcon(it, w) }.take(48).mapNotNull { n -> crop(frame, n, w, h)?.let { n.idx to it } } else emptyList()
                     if (icons.isNotEmpty()) {
                         sendPicture(iconSheet(icons), 2_000L)
                         delay(1_100L)   // Gemini reads about one picture a second
@@ -1531,44 +1534,70 @@ class LiveSession(internal val app: TarxApp) {
          * fresh screenshot. Looks again whenever the screen changes and keeps the cache updated meanwhile.
          * Not found: at least 3 s, longer (8 s at most) while a loader shows or the screen keeps changing.
          */
+        @Volatile private var inStepChain = false
+
         private suspend fun awaitTappable(q: String, stopAt: Int) {
             val svc = TarxAccessibilityService.instance ?: return
+            if (com.tarx.app.executor.HotCache.has(svc, q) || ScreenIndex.findLocal(q) != null) return
             val drv = svc.driver()
-            val target = Target(text = q, contentDesc = q)
             val began = System.currentTimeMillis()
-            var seen = -1L
-            var lookedAt = 0L
-            var seenText: Any? = null
-            var eye: Job? = null   // reads the screenshot beside the loop, so it never delays a button the tree already has
-            while (stopSeq == stopAt && active.value) {
-                val ev = drv.lastUiEventMs()
-                val since = System.currentTimeMillis() - lookedAt
-                // on a change or new screenshot text, and every 400 ms for screens that report nothing
-                if ((ev != seen && since >= 30L) || ScreenIndex.ocr !== seenText || since >= 400L) {
-                    seen = ev
-                    seenText = ScreenIndex.ocr
-                    val there = try {
-                        com.tarx.app.executor.HotCache.has(svc, q) ||
-                            drv.root()?.let { com.tarx.app.executor.NodeFinder.find(it, target, drv.screenSize(), allowPosition = false) } != null || run {
-                                if (ScreenIndex.dirty) svc.refreshNow()
-                                (ScreenIndex.findLocal(q) != null).also { found ->
-                                    if (!found && eye?.isActive != true) eye = scope.launch(Dispatchers.Default) { runCatching { com.tarx.app.executor.HotFrame.capture(svc) } }
-                                }
-                            }
-                    } catch (e: CancellationException) { throw e } catch (e: Exception) { false }
-                    if (there) return
-                    lookedAt = System.currentTimeMillis()
-                }
+            val maxMs = when {
+                inStepChain -> if (ScreenIndex.hasLoader) 2_600L else 1_800L
+                ScreenIndex.hasLoader -> 1_800L
+                else -> 850L
+            }
+            var lastRefresh = 0L
+            while (stopSeq == stopAt && active.value && System.currentTimeMillis() - began < maxMs) {
+                if (com.tarx.app.executor.HotCache.has(svc, q) || ScreenIndex.findLocal(q) != null) return
                 val now = System.currentTimeMillis()
-                val settled = !ScreenIndex.hasLoader && now - drv.lastUiEventMs() >= 500L
-                if (now - began >= 8_000L || (now - began >= 3_000L && settled)) return
-                delay(10L)
+                if (inStepChain && ScreenIndex.dirty && now - lastRefresh >= 160L) {
+                    lastRefresh = now
+                    svc.refreshNow()
+                    if (com.tarx.app.executor.HotCache.has(svc, q) || ScreenIndex.findLocal(q) != null) return
+                }
+                if (!inStepChain && !ScreenIndex.hasLoader && now - drv.lastUiEventMs() >= 350L && now - began >= 250L) return
+                delay(if (inStepChain) 30L else 50L)
+            }
+        }
+
+        /**
+         * Waits reactively right after a screen-changing step in [runSteps] and returns the instant the next screen
+         * updates or the next step's target button becomes available (no blind fixed sleep, no extra AI round).
+         */
+        private suspend fun waitForChainUpdate(prevTool: String, prevEv: Long, prevPkg: String, nextCall: Pair<String, JsonObject>, stopAt: Int) {
+            val svc = TarxAccessibilityService.instance ?: return
+            val nextQuery = when (nextCall.first) {
+                "tap_element", "hold_element" -> (nextCall.second["query"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+                "type_text" -> (nextCall.second["field"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+                else -> ""
+            }
+            val maxWait = if (prevTool == "launch_app") 2_200L else 1_100L
+            val began = System.currentTimeMillis()
+            var sawEvent = false
+            var refreshedAt = 0L
+            while (stopSeq == stopAt && active.value && System.currentTimeMillis() - began < maxWait) {
+                val now = System.currentTimeMillis()
+                if (nextQuery.isNotEmpty() && (com.tarx.app.executor.HotCache.has(svc, nextQuery) || (!ScreenIndex.dirty && ScreenIndex.findLocal(nextQuery) != null))) return
+                val evNow = svc.lastUiEventMs
+                val pkgNow = ScreenIndex.snapshot.pkg
+                if (evNow != prevEv || (prevTool == "launch_app" && pkgNow != prevPkg && pkgNow.isNotBlank())) {
+                    sawEvent = true
+                }
+                if (sawEvent && ScreenIndex.dirty && now - refreshedAt >= 120L) {
+                    refreshedAt = now
+                    svc.refreshNow()
+                    if (nextQuery.isEmpty()) return
+                    if (com.tarx.app.executor.HotCache.has(svc, nextQuery) || ScreenIndex.findLocal(nextQuery) != null) return
+                } else if (sawEvent && nextQuery.isEmpty() && !ScreenIndex.dirty) {
+                    return
+                }
+                delay(25L)
             }
         }
 
         /**
          * Runs a whole plan on the phone without asking the model between steps. One step per line:
-         * open|App, tap|Label, type|Field|Text, key|ENTER, scroll|down, wait|Text.
+         * open|App, tap|Label, hold|Label, type|Field|Text, key|ENTER, scroll|down, back, home, wait|Text.
          * Every step goes through [exec], so rules and pay/risk guards still apply. Stops at the first step that is not clean.
          */
         private suspend fun runSteps(a: JsonObject): Res {
@@ -1579,32 +1608,48 @@ class LiveSession(internal val app: TarxApp) {
             // Parse everything first, so a bad line never leaves a plan half done.
             val plan = lines.map { line ->
                 val f = line.split('|', limit = 3).map { it.trim() }
+                val op = f[0].lowercase()
                 val x = f.getOrElse(1) { "" }
-                val call = if (x.isEmpty()) null else when (f[0].lowercase()) {
-                    "open" -> "launch_app" to args("appName" to x)
-                    "tap" -> "tap_element" to args("query" to x)
-                    "type" -> "type_text" to args("field" to x, "text" to f.getOrElse(2) { "" })
-                    "key" -> "press_key" to args("key" to x)
-                    "scroll" -> "scroll" to args("direction" to x)
-                    "wait" -> "wait_until" to args("condition" to x, "timeoutMs" to "5000")
-                    else -> null
+                val call = when (op) {
+                    "back" -> "press_key" to args("key" to "BACK")
+                    "home" -> "press_key" to args("key" to "HOME")
+                    else -> if (x.isEmpty()) null else when (op) {
+                        "open" -> "launch_app" to args("appName" to x)
+                        "tap" -> "tap_element" to args("query" to x)
+                        "hold" -> "hold_element" to args("query" to x)
+                        "type" -> "type_text" to args("field" to x, "text" to f.getOrElse(2) { "" })
+                        "key" -> "press_key" to args("key" to x)
+                        "scroll" -> "scroll" to args("direction" to x)
+                        "wait" -> "wait_until" to args("condition" to x, "timeoutMs" to "3000")
+                        else -> null
+                    }
                 }
                 line to (call ?: return Res(false, "FAILED: unknown step \"$line\". Nothing was done.", desc))
             }
             val stopAt = stopSeq
             val done = StringBuilder()
-            for ((i, item) in plan.withIndex()) {
-                val (line, call) = item
-                if (stopSeq != stopAt || !active.value) return Res(false, "FAILED: stopped by the user before step ${i + 1}.\n$done", desc)
-                val began = System.currentTimeMillis()
-                // Wait for the button to appear: returns as soon as it is visible, so a loading screen does not fail the tap.
-                val r = exec(call.first, call.second)
-                val label = if (call.first == "type_text") "type" else line
-                done.append("${i + 1}. $label: ${if (r.ok) "ok" else "stopped"} (${System.currentTimeMillis() - began} ms)\n")
-                if (!r.ok || com.tarx.app.executor.Outcome.bad(r.note) || com.tarx.app.executor.Outcome.noEffect(r.note))
-                    return Res(false, "FAILED: stopped at step ${i + 1} of ${plan.size}: ${r.note.take(300)}\nFinish from the current screen; do not repeat earlier steps.\n$done", desc)
+            inStepChain = true
+            try {
+                for ((i, item) in plan.withIndex()) {
+                    val (line, call) = item
+                    if (stopSeq != stopAt || !active.value) return Res(false, "FAILED: stopped by the user before step ${i + 1}.\n$done", desc)
+                    val began = System.currentTimeMillis()
+                    val svc = TarxAccessibilityService.instance
+                    val prevEv = svc?.lastUiEventMs ?: 0L
+                    val prevPkg = ScreenIndex.snapshot.pkg
+                    val r = exec(call.first, call.second)
+                    val label = if (call.first == "type_text") "type" else line
+                    done.append("${i + 1}. $label: ${if (r.ok) "ok" else "stopped"} (${System.currentTimeMillis() - began} ms)\n")
+                    if (!r.ok || com.tarx.app.executor.Outcome.bad(r.note) || com.tarx.app.executor.Outcome.noEffect(r.note))
+                        return Res(false, "FAILED: stopped at step ${i + 1} of ${plan.size}: ${r.note.take(300)}\nFinish from the current screen; do not repeat earlier steps.\n$done", desc)
+                    if (i < plan.lastIndex && call.first in setOf("launch_app", "tap_element", "hold_element", "press_key", "scroll")) {
+                        waitForChainUpdate(call.first, prevEv, prevPkg, plan[i + 1].second, stopAt)
+                    }
+                }
+            } finally {
+                inStepChain = false
             }
-            return Res(true, "All ${plan.size} steps ran. Check the screen before saying the task is done.\n$done", desc)
+            return Res(true, "VERIFIED: All ${plan.size} steps ran. The updated screen is already attached — confirm briefly if the goal is visible without calling read_screen again.\n$done", desc)
         }
 
         internal suspend fun execRaw(name: String, a: JsonObject): Res {
@@ -1732,7 +1777,7 @@ class LiveSession(internal val app: TarxApp) {
         com.tarx.app.executor.HumanGesture.pace = when (s("speed").lowercase()) { "slow" -> 2.5f; "fast" -> 0.6f; else -> 1f }
 
         /** Runs a step and, when it worked and changed something, remembers it for save_skill. */
-        suspend fun act(step: Step, label: String = ""): String {
+        suspend fun act(step: Step, label: String = "", directNode: UiNode? = null): String {
             exploreGate.heard(userNow().ifBlank { trace.hint })
             exploreGate.refuse(step, label)?.let { throw StepFailure(it) }
             payGuard(drv, step, label)
@@ -1740,11 +1785,11 @@ class LiveSession(internal val app: TarxApp) {
                 throw StepFailure("FAILED: a human check (CAPTCHA) is on screen and nothing was tapped. Tell the user to solve it themselves, then wait. Carry on only after they say it is done.")
             riskGuard(step, label)
             sendGuard(drv, step, label)
-            val dupKey = dupCheck(drv, step, label)
             resolved = null; facts = null; thumbAt = null; thumbBefore = null
             val checkable = step.type == StepType.TAP || step.type == StepType.LONG_PRESS
             val size = drv.screenSize()
-            val root0 = if (checkable) drv.root() else null   // one read, shared by the expected-text check and the F9 state read
+            val root0 = if (checkable) drv.root() else null   // one read, shared by dupCheck, the expected-text check and the F9 state read
+            val dupKey = dupCheck(drv, step, label, root0)
             val beforeTexts = if (checkable) Expect.texts(root0, size) else emptySet()
             val tapName = if (!checkable) "" else label.ifBlank { step.target?.text ?: step.target?.contentDesc ?: step.target?.relX?.let { rx -> step.target?.relY?.let { ry ->
                 ScreenIndex.snapshot.nodes.firstOrNull { n -> (rx * size.first).toInt() in n.bounds.l..n.bounds.r && (ry * size.second).toInt() in n.bounds.t..n.bounds.b }?.label } }.orEmpty() }.split(" · ").first()
@@ -1766,8 +1811,24 @@ class LiveSession(internal val app: TarxApp) {
             if (chk != null) ToggleState.skipNote(chk, wantNow)?.let { keepDone(step.copy(toggleOn = chk.on), drv.currentPackage()); return it }
             if (wordBefore != null) ToggleState.skipNote(wordBefore)?.let { if (it.startsWith("ALREADY")) keepDone(step, drv.currentPackage()); return it }
             // Instant: one quick node check, then the model takes over. The learned step keeps its normal timeout.
-            val run = if (InstantControls.instantOn(app) && step.type in setOf(StepType.TAP, StepType.LONG_PRESS, StepType.HOLD)) step.copy(timeoutMs = minOf(step.timeoutMs, 600L)) else step
-            val note = try { ex.runStep(run) } catch (e: StepFailure) { exploreGate.result(false); if (e.acted) dupKey?.let { dupGuard.record(it) }; throw e }
+            val run = if (!inStepChain && InstantControls.instantOn(app) && step.type in setOf(StepType.TAP, StepType.LONG_PRESS, StepType.HOLD)) step.copy(timeoutMs = minOf(step.timeoutMs, 600L)) else step
+            // Direct Accessibility ACTION_CLICK on the exact verified node first: instant and cannot hit a neighbouring icon.
+            val directHit = if (single && directNode != null) runCatching {
+                val wantLabel = label.split(" · ").first().trim()
+                directNode.fresh()?.takeIf { live ->
+                    live.visible && live.enabled &&
+                        (wantLabel.isEmpty() || live.password ||
+                            ScreenReader.labelOf(live).first.contains(wantLabel, ignoreCase = true) ||
+                            live.text?.contains(wantLabel, ignoreCase = true) == true ||
+                            live.contentDesc?.contains(wantLabel, ignoreCase = true) == true)
+                }?.let { live -> if (live.click()) live else null }
+            }.getOrNull() else null
+            val note = if (directHit != null) {
+                val b = directHit.bounds
+                resolved = Match(directHit, b.cx, b.cy, "text")
+                facts = runCatching { Learn.facts(root0, step, resolved!!, size) }.getOrNull()
+                "VERIFIED: tapped ${label.ifBlank { step.target?.describe().orEmpty() }}"
+            } else try { ex.runStep(run) } catch (e: StepFailure) { exploreGate.result(false); if (e.acted) dupKey?.let { dupGuard.record(it) }; throw e }
             if (!note.startsWith(com.tarx.app.executor.AlreadyDone.PREFIX)) dupKey?.let { dupGuard.record(it) }
             if (checkable) com.tarx.app.executor.MistakeBook.tapped(tapPkg, tapName, beforeTexts)
             var stateNote: String? = null
@@ -1811,10 +1872,10 @@ class LiveSession(internal val app: TarxApp) {
             if (!e.editable && kbTop < h && e.cy >= kbTop) {
                 if (drv.back()) drv.settle(350)
             }
-            val secure = drv.visionBlocked()
+            val secure = com.tarx.app.executor.VisionState.known(drv.currentPackage().orEmpty()) == true
             if (secure && e.label.isBlank()) throw com.tarx.app.executor.HandOver("Element #$idx has no label, so it was not tapped.")
             var checked = Guards.IndexGuard.check(e, drv.root(), w to h)
-            if (checked is Guards.IndexCheck.Gone && !secure) { drv.settle(500); checked = Guards.IndexGuard.check(e, drv.root(), drv.screenSize()) }   // self-heal: most "gone" elements are only a screen mid-transition
+            if (checked is Guards.IndexCheck.Gone && !secure) { drv.settle(150); checked = Guards.IndexGuard.check(e, drv.root(), drv.screenSize()) }   // self-heal: most "gone" elements are only a screen mid-transition
             val picked = when (val c = checked) {
                 is Guards.IndexCheck.Same -> Target(relX = e.target.relX, relY = e.target.relY)
                 is Guards.IndexCheck.Moved -> Target(relX = c.cx.toFloat() / w, relY = c.cy.toFloat() / h)
@@ -1931,13 +1992,17 @@ class LiveSession(internal val app: TarxApp) {
                                     runCatching { drv.snapshot() }
                                     if (isPinScreen(drv)) throw StepFailure("This is a PIN or password screen: no screenshot is taken for privacy. SCREENSHOT UNAVAILABLE. Keep going with the numbered screen list (tap_node), scrolling if needed; never guess a PIN or password.")
                                     val bmp = (if (com.tarx.app.data.SpeedMode.accurate(app)) ScreenOcr.screenshot(svc) else null) ?: com.tarx.app.executor.HotFrame.fresh() ?: ScreenOcr.screenshot(svc) ?: throw StepFailure(if (drv.visionBlocked()) "SCREENSHOT UNAVAILABLE: this app blocks screenshots. ${com.tarx.app.executor.SecureScreen.TREE_FIRST}" else "SCREENSHOT UNAVAILABLE (Android 11+ needed, or the screen is protected or off). ${com.tarx.app.executor.SecureScreen.TREE_FIRST}")
-                                    val lines = ScreenOcr.items(bmp, 250)   // one entry per item, so a tab row gives each tab its own point
+                                    val lines = ScreenOcr.items(bmp, 200)   // one entry per item, so a tab row gives each tab its own point
                                     val (w, h) = drv.screenSize()
-                                    val annotated = runCatching { ScreenOcr.annotate(bmp, ScreenIndex.last.filter { it.idx <= 220 }, w, h, if (com.tarx.app.data.SpeedMode.accurate(app)) 1600 else 960) }.getOrDefault(bmp)
-                                    val b64 = (if (com.tarx.app.data.SpeedMode.accurate(app)) ScreenOcr.jpegBase64(annotated, 1600, 88) else ScreenOcr.jpegBase64(annotated))
+                                    val iconNote = if (!localMode) {
+                                        val icons = ScreenIndex.last.filter { unnamedIcon(it, w) }.take(24).mapNotNull { n -> crop(bmp, n, w, h)?.let { n.idx to it } }
+                                        if (icons.isNotEmpty()) { sendPicture(iconSheet(icons), 650L); " Enlarged ICON KEY for ${icons.size} unnamed icons sent." } else ""
+                                    } else ""
+                                    val annotated = runCatching { ScreenOcr.annotate(bmp, ScreenIndex.last.filter { it.idx <= 220 }, w, h, if (com.tarx.app.data.SpeedMode.accurate(app)) 1600 else 1280) }.getOrDefault(bmp)
+                                    val b64 = (if (com.tarx.app.data.SpeedMode.accurate(app)) ScreenOcr.jpegBase64(annotated, 1600, 88) else ScreenOcr.jpegBase64(annotated, 1280, 80))
                                     if (localMode) localShot = b64
                                     else pendingVideoShot = b64
-                                    "Annotated Set-of-Mark screenshot sent (#1, #2... match tap_node/drag_node; edge rulers 0.0-1.0 match tap_coordinates/drag). Text read from it:\n" + lines.take(if (com.tarx.app.data.SpeedMode.accurate(app)) 150 else 60).joinToString("\n") { "\"${it.text}\" @" + (if (com.tarx.app.data.SpeedMode.accurate(app)) "%.3f,%.3f" else "%.2f,%.2f").format(it.cx.toFloat() / w, it.cy.toFloat() / h) }
+                                    "Annotated Set-of-Mark screenshot sent (#1, #2... match tap_node/drag_node; edge rulers 0.0-1.0 match tap_coordinates/drag).$iconNote Text read from it:\n" + lines.take(if (com.tarx.app.data.SpeedMode.accurate(app)) 150 else 60).joinToString("\n") { "\"${it.text}\" @%.3f,%.3f".format(it.cx.toFloat() / w, it.cy.toFloat() / h) }
                                 }
                                 "show_visual" -> {
                                     desc = "Show"
@@ -1959,7 +2024,8 @@ class LiveSession(internal val app: TarxApp) {
                                         else (byAlias ?: if (cached != null || com.tarx.app.data.SpeedMode.accurate(app)) null else ScreenMapper.find(q))?.takeIf { it.label.isBlank() || !com.tarx.app.executor.LabelMatch.risky(it.label) }
                                     val chosen = if (ref) cached else mapped
                                     val pkgBefore = ScreenIndex.snapshot.pkg
-                                    act(Step(StepType.TAP, if (chosen != null) posTarget(chosen.idx) else Target(text = q, contentDesc = q), mode = if (dbl) "double" else null, timeoutMs = 6000, retries = 0))
+                                    val directHandle = if (dbl) null else (chosen ?: cached)?.takeIf { it.idx >= 0 }?.handle
+                                    act(Step(StepType.TAP, if (chosen != null) posTarget(chosen.idx) else Target(text = q, contentDesc = q), mode = if (dbl) "double" else null, timeoutMs = 1800, retries = 0), (chosen ?: cached)?.label.orEmpty(), directHandle)
                                         .let { note -> com.tarx.app.executor.TapRecall.note(pkgBefore, chosen ?: cached); note + pinAfterTap() } }
                                 "tap_node" -> { var i = d("index")?.toInt() ?: throw StepFailure("tap_node needs index"); val dbl = b("doubleTap"); desc = (if (dbl) "Double-tap " else "Tap ") + "#$i"
                                     var tapLabel = ScreenIndex.get(i)?.label.orEmpty()
@@ -1986,7 +2052,8 @@ class LiveSession(internal val app: TarxApp) {
                                         }
                                     }
                                     val again = tapLabel.trim().length >= 12 && !tappedLabels.add(tapLabel.trim().lowercase())
-                                    val tapNote = act(Step(StepType.TAP, posTarget(i), mode = if (dbl) "double" else null, timeoutMs = 3000, retries = 0), tapLabel)
+                                    val directHandle = if (dbl) null else ScreenIndex.get(i)?.handle
+                                    val tapNote = act(Step(StepType.TAP, posTarget(i), mode = if (dbl) "double" else null, timeoutMs = 2500, retries = 0), tapLabel, directHandle)
                                     (if (again) tapNote + " REPEAT: you already tapped this same title earlier in this request. If the user asked for the next or second result, this is NOT it: go back, read_screen and tap a different title." else tapNote) + pinAfterTap() }
                                 "tap_coordinates", "tap_coord" -> {
                                     val x = (d("xNorm") ?: 0.5).coerceIn(0.0, 1.0); val y = (d("yNorm") ?: 0.5).coerceIn(0.0, 1.0)
@@ -2005,7 +2072,7 @@ class LiveSession(internal val app: TarxApp) {
                 "type_text" -> {
                     val t = s("text"); desc = "Type text (${t.length} chars)"
                     val target = d("index")?.let { posTarget(it.toInt()) } ?: queryTarget(s("field"))
-                    var r = act(Step(StepType.SET_TEXT, target, value = t, mode = s("mode").lowercase().ifBlank { null }, timeoutMs = 8000, retries = 0))
+                    var r = act(Step(StepType.SET_TEXT, target, value = t, mode = s("mode").lowercase().ifBlank { null }, timeoutMs = 2500, retries = 0))
                     if (b("submit")) r += "; " + act(Step(StepType.SUBMIT, timeoutMs = 3000, retries = 0))
                     r
                 }
@@ -2757,16 +2824,16 @@ class LiveSession(internal val app: TarxApp) {
                     val loading = ScreenIndex.hasLoader
                     val sparseNow = ScreenIndex.last.size < 6
                     val maxWait = when {
-                        exact -> if (loading) 5000L else 2500L
-                        loading -> 2000L
-                        waitLonger -> if (fast) 1100L else 1400L
-                        else -> if (fast) 600L else 900L
+                        exact -> if (loading) 4000L else 2000L
+                        loading -> 900L
+                        waitLonger -> if (fast) 650L else 900L
+                        else -> if (fast) 250L else 450L
                     }
                     val maxTries = when {
-                        exact -> 30
-                        loading -> 10
-                        waitLonger -> if (fast) 14 else 7
-                        else -> if (fast) 10 else 5
+                        exact -> 15
+                        loading -> 4
+                        waitLonger -> 4
+                        else -> if (fast) 2 else 3
                     }
                     same = if (prev != null && sig == prev) same + 1 else 0
                     // A video or animation never goes quiet: the same elements in 4 reads running is settled enough.
@@ -2795,8 +2862,8 @@ class LiveSession(internal val app: TarxApp) {
                     val (found, b64) = kotlinx.coroutines.coroutineScope {
                         val read = async { if (exact && bmp != null) runCatching { ScreenOcr.items(bmp, 250) }.getOrDefault(emptyList()) else emptyList() }
                         val picture = async(Dispatchers.Default) {
-                            val annotated = if (bmp != null) runCatching { ScreenOcr.annotate(bmp, ScreenIndex.last, sw, sh, if (exact) 1600 else 960) }.getOrDefault(bmp) else null
-                            if (annotated != null) runCatching { if (exact) ScreenOcr.jpegBase64(annotated, 1600, 88) else ScreenOcr.jpegBase64(annotated) }.getOrNull() else null
+                            val annotated = if (bmp != null) runCatching { ScreenOcr.annotate(bmp, ScreenIndex.last, sw, sh, if (exact) 1600 else 1280) }.getOrDefault(bmp) else null
+                            if (annotated != null) runCatching { if (exact) ScreenOcr.jpegBase64(annotated, 1600, 88) else ScreenOcr.jpegBase64(annotated, 1280, 80) }.getOrNull() else null
                         }
                         read.await() to picture.await()
                     }
@@ -2804,11 +2871,18 @@ class LiveSession(internal val app: TarxApp) {
                         // Text the tree does not carry (images, canvas, custom views), placed on the same 0.0-1.0 scale.
                         val named = ScreenIndex.last.map { ScreenIndex.normalizeKey(it.label) }.filter { it.isNotEmpty() }.toSet()
                         val extra = found.filter { ScreenIndex.normalizeKey(it.text) !in named }
-                        if (extra.isNotEmpty()) screen += "OCR text not in the accessibility list (from the same screen):\n" + extra.take(if (exact) 160 else 80).joinToString("\n") { "\"${it.text}\" @" + (if (com.tarx.app.data.SpeedMode.accurate(app)) "%.3f,%.3f" else "%.2f,%.2f").format(it.cx.toFloat() / sw, it.cy.toFloat() / sh) } + "\n"
+                        if (extra.isNotEmpty()) screen += "OCR text not in the accessibility list (from the same screen):\n" + extra.take(if (exact) 160 else 80).joinToString("\n") { "\"${it.text}\" @%.3f,%.3f".format(it.cx.toFloat() / sw, it.cy.toFloat() / sh) } + "\n"
                     }
                     if (sparse && !exact) {
                         val ocr = com.tarx.app.data.SpeedLog.measure(com.tarx.app.data.SpeedLog.Stage.OCR) { if (bmp != null) runCatching { ScreenOcr.lines(bmp) }.getOrDefault(emptyList()) else if (com.tarx.app.executor.VisionState.known(rawPkg) != true) runCatching { drv.ocrLines() }.getOrDefault(emptyList()) else emptyList() }
-                        if (ocr.isNotEmpty()) screen += "OCR text (few accessibility nodes on this screen):\n" + ocr.take(if (exact) 80 else 40).joinToString("\n") { "\"${it.text}\" @" + (if (com.tarx.app.data.SpeedMode.accurate(app)) "%.3f,%.3f" else "%.2f,%.2f").format(it.cx.toFloat() / sw, it.cy.toFloat() / sh) } + "\n"
+                        if (ocr.isNotEmpty()) screen += "OCR text (few accessibility nodes on this screen):\n" + ocr.take(if (exact) 80 else 40).joinToString("\n") { "\"${it.text}\" @%.3f,%.3f".format(it.cx.toFloat() / sw, it.cy.toFloat() / sh) } + "\n"
+                    }
+                    if (!localMode && bmp != null && (forceShot || unchangedStreak >= 1)) {
+                        val icons = ScreenIndex.last.filter { unnamedIcon(it, sw) }.take(24).mapNotNull { n -> crop(bmp, n, sw, sh)?.let { n.idx to it } }
+                        if (icons.isNotEmpty()) {
+                            sendPicture(iconSheet(icons), 650L)
+                            screen += "(An enlarged ICON KEY for ${icons.size} unnamed icons was attached so you can tell nearby icons apart.)\n"
+                        }
                     }
                     shownNodes = emptyMap(); shownIcons = emptyMap()
                     if (b64 != null) {
@@ -3091,7 +3165,7 @@ class LiveSession(internal val app: TarxApp) {
             val learning = LessonStore.on(app)
             val fast = FastBrain.on(app)
             var memoryNote: String? = null
-            val mustPlan = if (blocked || side) null else TaskGuard.planGate(typedRequest.ifBlank { userNow().ifBlank { recentUserText } }.take(6000))
+            val mustPlan = if (blocked || side || !com.tarx.app.data.SpeedMode.accurate(app)) null else TaskGuard.planGate(typedRequest.ifBlank { userNow().ifBlank { recentUserText } }.take(6000))
             var screenMoved = false   // a tap/type/scroll/launch already succeeded in this batch: every "#N" read before it is stale
             val wrapped = mutableSetOf<String>()   // calls that came in as use_tool: answered under that name
             val allTools by lazy { JsonArray(declarations() + com.tarx.app.research.ResearchEngine.DECLARATION + VisualTool.DECLARATION) }
@@ -3203,9 +3277,10 @@ class LiveSession(internal val app: TarxApp) {
             if (ran.indices.any { results[it].third.ok && RuleGuard.quietFor(app.settings.userRulesCache, "${ran[it].first} ${ran[it].second}") }) { muteTurn = true; clearPlayback() }
             app.overlay.setLiveMode(OverlayManager.ORB_LISTENING)
             val screen = if (blocked) "screen_changed=unknown\n(ignored: not addressed to Tarx)" else try { withTimeoutOrNull(12_000L) { withContext(Dispatchers.Default) { screenForCalls(ran, forceShot = results.any { !it.third.ok }) } } ?: "screen_changed=unknown\n(Reading the screen timed out. Call read_screen.)" } catch (e: CancellationException) { throw e } catch (e: Throwable) { "screen_changed=unknown\n(the screen could not be read here)" }
+            if (!blocked && !com.tarx.app.data.SpeedMode.accurate(app) && !screen.startsWith("screen_changed=unknown")) ReplyGuard.sawScreen()
             if (!active.value) return@withLock
             val goal = typedRequest.ifBlank { userNow().ifBlank { recentUserText } }.take(6000)
-            val planHint = if (blocked) null else TaskGuard.planHint(goal, TaskPlan.open(app) > 0)
+            val planHint = if (blocked || !com.tarx.app.data.SpeedMode.accurate(app)) null else TaskGuard.planHint(goal, TaskPlan.open(app) > 0)
             // A read the model asked for, or a failed step, always gets the whole list.
             val wantFull = results.any { !it.third.ok || it.second == "read_screen" || it.second == "look_screen" }
             val screenOut = if (blocked) screen else screenDelta.payload(screen, wantFull)
@@ -3883,7 +3958,7 @@ class LiveSession(internal val app: TarxApp) {
         if (fresh && !ScreenStream.active) return
         if (fresh && streamPinBlocked()) return
         val s = shot ?: ScreenStream.forceJpeg() ?: return
-        if (!fresh) numberedShotUntil = android.os.SystemClock.elapsedRealtime() + if (com.tarx.app.executor.AccuracyFlag.on) 1_000L else 2500L
+        if (!fresh) numberedShotUntil = android.os.SystemClock.elapsedRealtime() + if (com.tarx.app.executor.AccuracyFlag.on) 900L else 650L
         ws?.send("""{"realtimeInput":{"video":{"data":"$s","mimeType":"image/jpeg"}}}""")
         Perf.log(if (fresh) "live.frame.fresh" else "live.frame.annotated", if (fresh) -1 else android.os.SystemClock.elapsedRealtime() - pendingShotAt,
             "${s.length * 3 / 4 / 1024}KB" + if (fresh) " from stream" else " captured to sent")

@@ -176,21 +176,19 @@ object ScreenIndex {
  * password fields never show their content.
  */
 object ScreenReader {
-    private const val MAX_VISIT = 6000
+    private const val MAX_VISIT = 1800
     /** The hot cache holds this many; the AI's text still lists only maxOut, to stay short and quick. */
-    private const val MAX_CACHE = 1000
-    private const val MAX_OUT = 220
+    private const val MAX_CACHE = 300
+    private const val MAX_OUT = 180
     private const val MAX_CHARS = 12000
-    private const val CACHE_FRESH_MS = 450L
+    private const val CACHE_FRESH_MS = 600L
 
     private val WHITESPACE = Regex("\\s+")
     private fun clean(s: String?) = if (s.isNullOrEmpty()) "" else s.replace(WHITESPACE, " ").trim()
-    /** A 0..1 screen fraction with two decimals; String.format is slow when called for every element. */
+    /** Always 3-decimal precision (0.001 = ~1-2 px) so tight toolbar icons never suffer rounding drift. */
     private fun frac(v: Float): String {
-        if (AccuracyFlag.on) { val m = Math.round(v * 1000f); return "${m / 1000}." + (m % 1000).toString().padStart(3, '0') }
-        val c = Math.round(v * 100f)
-        val rest = c % 100
-        return "${c / 100}." + (if (rest < 10) "0$rest" else "$rest")
+        val m = Math.round(v.coerceIn(0f, 1f) * 1000f)
+        return "${m / 1000}." + (m % 1000).toString().padStart(3, '0')
     }
     private fun own(n: UiNode): String {
         val t = clean(n.text)
@@ -280,7 +278,7 @@ object ScreenReader {
         d: ScreenDriver,
         maxOut: Int = MAX_OUT,
         allowCache: Boolean = true,
-        withFingerprints: Boolean = true,
+        withFingerprints: Boolean = AccuracyFlag.on,
         learn: Boolean = true,
     ): String {
         val pkg = d.currentPackage() ?: "?"
@@ -313,7 +311,7 @@ object ScreenReader {
         var webFound = false; var loaderFound = false
 
         fun visit(n: UiNode) {
-            if (rawVisited++ > MAX_VISIT * 2) return
+            if (rawVisited++ > MAX_VISIT + 600) return
             if (!n.visible) { for (c in n.children) visit(c); return }
             if (visited++ > MAX_VISIT) return
             val cls = n.className?.substringAfterLast('.') ?: ""
@@ -429,7 +427,7 @@ object ScreenReader {
         val finalText = if (rawText.length <= MAX_CHARS) rawText else rawText.take(MAX_CHARS) + "\n(truncated)"
 
         ScreenIndex.publish(pkg, handled, finalText, webFound, loaderFound, mark,
-            complete = omitted == 0 && visited <= MAX_VISIT && rawVisited <= MAX_VISIT * 2)
+            complete = omitted == 0 && visited <= MAX_VISIT && rawVisited <= MAX_VISIT + 600)
         if (learn) ScreenIndex.onRead?.let { cb -> val snap = out.toList(); runCatching { cb(pkg, snap) } }
         return finalText
     }

@@ -4,12 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Rect
 import android.os.SystemClock
 import com.tarx.app.assistant.ScreenStream
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 /**
  * The latest screenshot and its text, in RAM only. Tarx's overlays are not hidden for it (that would make them blink),
@@ -24,31 +19,35 @@ object HotFrame {
     /** How long until a screenshot may be taken again, [gap] apart. A change waits this out instead of being dropped. */
     fun waitMs(gap: Long): Long = (lastTry + gap - SystemClock.uptimeMillis()).coerceAtLeast(0L)
 
-    fun clear() { hindiJob?.cancel(); frame = null; rows = null; streamLayer = null; ScreenIndex.ocr = OcrLayer() }
+    fun clear() { frame = null; rows = null; streamLayer = null; ScreenIndex.ocr = OcrLayer() }
 
     @Volatile var onStreamFrame: (() -> Unit)? = null
     private var rows: IntArray? = null
     private var streamLayer: OcrLayer? = null
-    private var hindiJob: Job? = null
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-    private fun rowHashes(b: Bitmap): IntArray {
-        val line = IntArray(b.width)
-        return IntArray(b.height) { y ->
-            b.getPixels(line, 0, b.width, 0, y, b.width, 1)
-            var h = 17
-            for (x in 0 until b.width step 3) h = h * 31 + line[x]
-            h
-        }
+    private fun rowHashes(px: IntArray, w: Int, h: Int): IntArray = IntArray(h) { y ->
+        val base = y * w
+        var hash = 17
+        var x = 0
+        while (x < w) { hash = hash * 31 + px[base + x]; x += 4 }
+        hash
     }
 
     /** Black apart from Tarx's own windows and the system bars. */
-    private fun blank(b: Bitmap, own: List<Rect>, sx: Float, sy: Float): Boolean {
-        val samples = ArrayList<Int>()
-        for (y in b.height / 12 until b.height * 11 / 12 step 8) for (x in 0 until b.width step 8) {
-            if (own.none { it.contains((x * sx).toInt(), (y * sy).toInt()) }) samples.add(b.getPixel(x, y))
+    private fun blank(px: IntArray, w: Int, h: Int, own: List<Rect>, sx: Float, sy: Float): Boolean {
+        val samples = ArrayList<Int>(512)
+        var y = h / 12
+        val yEnd = h * 11 / 12
+        while (y < yEnd) {
+            val base = y * w
+            var x = 0
+            while (x < w) {
+                if (own.none { it.contains((x * sx).toInt(), (y * sy).toInt()) }) samples.add(px[base + x])
+                x += 16
+            }
+            y += 16
         }
-        return SecureScreen.blocked(SecureScreen.uniform(samples.toIntArray()), b.getPixel(b.width / 2, b.height / 2))
+        return SecureScreen.blocked(SecureScreen.uniform(samples.toIntArray()), px[(h / 2) * w + (w / 2)])
     }
 
     /** Reads only the rows that changed since the last stream frame. False: use a screenshot instead. */
@@ -56,15 +55,17 @@ object HotFrame {
         val started = SystemClock.uptimeMillis()
         val mark = ScreenIndex.stamp.mark()
         val (bmp, at) = ScreenStream.latest() ?: return false
-        if (at < ScreenIndex.movedAt) return false
+        if (at + 150L < ScreenIndex.movedAt) return false
         val size = android.util.DisplayMetrics().also {
             @Suppress("DEPRECATION") svc.getSystemService(android.view.WindowManager::class.java).defaultDisplay.getRealMetrics(it)
         }
         val sx = size.widthPixels.toFloat() / bmp.width
         val sy = size.heightPixels.toFloat() / bmp.height
         // A blocked (FLAG_SECURE) screen streams as black: there is nothing to OCR, and old text must not be kept.
-        if (blank(bmp, own, sx, sy)) { clear(); return true }
-        val now = rowHashes(bmp)
+        val px = IntArray(bmp.width * bmp.height)
+        bmp.getPixels(px, 0, bmp.width, 0, 0, bmp.width, bmp.height)
+        if (blank(px, bmp.width, bmp.height, own, sx, sy)) { clear(); return true }
+        val now = rowHashes(px, bmp.width, bmp.height)
         val old = rows
         val before = ScreenIndex.ocr
         // same pixels: keep what is known, including a sharper full-size reading
@@ -85,7 +86,7 @@ object HotFrame {
         fun place(found: List<OcrLine>) = found.filter { it.cy + top >= from && it.cy + top < to }
             .map { OcrHit(it.text, (it.cx * sx).toInt(), ((it.cy + top) * sy).toInt()) }
             .filter { h -> own.none { it.contains(h.cx, h.cy) } }
-        val fresh = if (crop == null) emptyList() else place(ScreenOcr.items(crop, 600))
+        val fresh = if (crop == null) emptyList() else place(ScreenOcr.items(crop, 200))
         if ("[password]" in ScreenIndex.snapshot.description) { clear(); return true }
         val kept = if (ScreenIndex.stamp.moved(before.mark)) emptyList() else before.lines.filter { h ->
             (partial && (crop == null || h.cy < from * sy || h.cy >= to * sy)) || own.any { it.contains(h.cx, h.cy) }
@@ -95,26 +96,11 @@ object HotFrame {
         frame = Frame(bmp, mark, SystemClock.uptimeMillis(), covered(own, size.widthPixels, size.heightPixels), own, size.widthPixels, size.heightPixels)
         com.tarx.app.assistant.Perf.log("hotcache.ocr", SystemClock.uptimeMillis() - started, "${fresh.size} new, ${kept.size} kept, stream")
         ScreenIndex.onCache?.invoke()
-        if (crop != null) addHindi(crop, layer, ::place)
         return true
     }
 
     private fun covered(own: List<Rect>, w: Int, h: Int) =
         own.sumOf { it.width().toLong() * it.height() }.toFloat() / (w.toLong() * h).coerceAtLeast(1)
-
-    /** Hindi is slower to read, so it is added after the English result is already usable. */
-    private fun addHindi(bmp: Bitmap, base: OcrLayer, place: (List<OcrLine>) -> List<OcrHit>) {
-        hindiJob?.cancel()
-        hindiJob = scope.launch {
-            delay(120)   // skip screens that are still changing
-            val found = place(ScreenOcr.hindiItems(bmp))
-            if (found.isEmpty() || ScreenIndex.ocr !== base || "[password]" in ScreenIndex.snapshot.description) return@launch
-            val layer = OcrLayer((base.lines + found).distinct(), base.mark, base.at)
-            if (streamLayer === base) streamLayer = layer
-            ScreenIndex.ocr = layer
-            ScreenIndex.onCache?.invoke()
-        }
-    }
 
     /** [sharp]: a full-size screenshot instead of the small stream frame, for small text a first pass missed. */
     suspend fun capture(svc: TarxAccessibilityService, sharp: Boolean = false) {
@@ -137,7 +123,7 @@ object HotFrame {
             own = emptyList()   // the card is not in this picture, so nothing is hidden
             ScreenOcr.windowShot(svc, window) ?: return
         } else ScreenOcr.quietShot(svc) ?: return
-        val lines = ScreenOcr.items(bmp, 600).filter { l -> own.none { it.contains(l.cx, l.cy) } }
+        val lines = ScreenOcr.items(bmp, 200).filter { l -> own.none { it.contains(l.cx, l.cy) } }
         // the tree is read alongside the picture: if it turned out to be a password screen, keep nothing
         if ("[password]" in ScreenIndex.snapshot.description) { clear(); return }
         val area = own.sumOf { it.width().toLong() * it.height() }.toFloat() / (bmp.width.toLong() * bmp.height).coerceAtLeast(1)
@@ -148,7 +134,6 @@ object HotFrame {
         ScreenIndex.ocr = OcrLayer(lines.map { OcrHit(it.text, it.cx, it.cy) } + kept, mark, System.currentTimeMillis())
         com.tarx.app.assistant.Perf.log("hotcache.ocr", SystemClock.uptimeMillis() - started, "${lines.size} items")
         ScreenIndex.onCache?.invoke()
-        addHindi(bmp, ScreenIndex.ocr) { found -> found.map { OcrHit(it.text, it.cx, it.cy) }.filter { h -> own.none { it.contains(h.cx, h.cy) } } }
     }
 
     /** Whether Tarx's own window hid this point in the latest picture. */

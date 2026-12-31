@@ -186,19 +186,21 @@ class TarxAccessibilityService : AccessibilityService() {
      */
     fun scheduleHotRefresh(delayMs: Long = 110L, learn: Boolean = true) {
         if (learn) hotLearn.set(true)
-        look()   // queued the moment the change arrives, even while a tree read is still running
-        hotRequests.trySend(if (listening() || (com.tarx.app.assistant.InstantControls.noWait(this) && learn)) 0L else delayMs)
+        val active = listening()
+        if (active || AccuracyFlag.on) look()
+        val wait = if (active) delayMs.coerceAtLeast(45L) else delayMs.coerceAtLeast(250L)
+        hotRequests.trySend(wait)
     }
 
     private fun startHotWorker() {
         if (hotJob?.isActive == true) return
         hotJob = hotScope.launch {
             while (isActive) {
-                // With a session listening, re-read every 2 s even if the screen sends no events (games, canvas).
-                // Idle too: a changed or old read is redone, so the cache is ready before the mic is pressed.
-                val asked = withTimeoutOrNull(1_000L) { hotRequests.receive() }
-                val first = asked ?: if (listening() || ScreenIndex.dirty ||
-                    System.currentTimeMillis() - ScreenIndex.snapshot.updatedAt > IDLE_MAX_AGE_MS) 0L else continue
+                val asked = withTimeoutOrNull(1_500L) { hotRequests.receive() }
+                val active = listening()
+                val first = asked ?: if (ScreenIndex.dirty ||
+                    (active && System.currentTimeMillis() - ScreenIndex.snapshot.updatedAt > 2_500L) ||
+                    (!active && System.currentTimeMillis() - ScreenIndex.snapshot.updatedAt > IDLE_MAX_AGE_MS)) 0L else continue
                 var due = SystemClock.uptimeMillis() + first
                 while (true) {
                     val left = due - SystemClock.uptimeMillis()
@@ -209,11 +211,9 @@ class TarxAccessibilityService : AccessibilityService() {
                 while (hotRequests.tryReceive().isSuccess) { }   // one read answers everything queued so far
                 val began = SystemClock.uptimeMillis()
                 refreshNow(hotLearn.getAndSet(false))
-                // Idle: rest as long as the read took, so a screen that never stops changing does not keep the CPU busy.
-                // Listening: one frame of rest, so an animation cannot turn this into a busy loop.
-                delay(if (listening()) 16L else (SystemClock.uptimeMillis() - began).coerceIn(30L, 400L))
-                // labelled screens can be mapped from the tree alone, without waiting for the picture
-                runCatching { com.tarx.app.assistant.ScreenMapper.offer(TarxApp.get(this@TarxAccessibilityService), hotScope) }
+                val took = SystemClock.uptimeMillis() - began
+                delay(if (active) took.coerceIn(80L, 250L) else took.coerceIn(250L, 1_000L))
+                if (active) runCatching { com.tarx.app.assistant.ScreenMapper.offer(TarxApp.get(this@TarxAccessibilityService), hotScope) }
             }
         }
     }
@@ -245,19 +245,20 @@ class TarxAccessibilityService : AccessibilityService() {
     /** One screenshot pass at a time; a change that arrives during a pass gets another pass right after it. */
     @Synchronized private fun look() {
         if (getSystemService(android.os.PowerManager::class.java)?.isInteractive != true) return
+        if (!listening() && !AccuracyFlag.on) return
         eyeAgain.set(true)
         if (HotFrame.onStreamFrame == null) {
-            val main = android.os.Handler(android.os.Looper.getMainLooper())
-            HotFrame.onStreamFrame = { main.post { look() } }
+            HotFrame.onStreamFrame = { if (listening() || AccuracyFlag.on) look() }
         }
         if (eyeJob?.isActive == true) return
         eyeJob = hotScope.launch {
             while (isActive && eyeAgain.get()) {
-                // 15 ms after a change on a quiet screen. Only back-to-back changes wait: Android refuses faster shots.
-                delay(if (com.tarx.app.assistant.ScreenStream.active) SHOT_SETTLE_MS else maxOf(SHOT_SETTLE_MS, HotFrame.waitMs(if (listening()) HotFrame.MIN_GAP_MS else maxOf(IDLE_SHOT_GAP_MS, HotFrame.MIN_GAP_MS))))
+                val gap = if (com.tarx.app.assistant.ScreenStream.active) 220L
+                    else maxOf(SHOT_SETTLE_MS, HotFrame.waitMs(if (listening()) HotFrame.MIN_GAP_MS else maxOf(IDLE_SHOT_GAP_MS, HotFrame.MIN_GAP_MS)))
+                delay(gap)
                 eyeAgain.set(false)
                 runCatching { HotFrame.capture(this@TarxAccessibilityService) }.onFailure { if (it is CancellationException) throw it }
-                runCatching { com.tarx.app.assistant.ScreenMapper.offer(TarxApp.get(this@TarxAccessibilityService), hotScope) }
+                if (listening()) runCatching { com.tarx.app.assistant.ScreenMapper.offer(TarxApp.get(this@TarxAccessibilityService), hotScope) }
             }
         }
     }
@@ -424,7 +425,7 @@ class TarxAccessibilityService : AccessibilityService() {
             } else if (listeningNow) {
                 scheduleHotRefresh(50L)
             } else {
-                scheduleHotRefresh(20L, learn = false)   // idle: read right after the change, so it can be named at once
+                scheduleHotRefresh(300L, learn = false)   // idle: debounced refresh without starving foreground apps
             }
         }
         if (e.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED && e.packageName?.toString() != packageName) runCatching {
@@ -545,14 +546,13 @@ class TarxAccessibilityService : AccessibilityService() {
 
         override suspend fun holdPassThrough(hold: Boolean) {
             val ov = runCatching { TarxApp.get(this@TarxAccessibilityService).overlay }.getOrNull()
-            if (ov?.setGesturePassThrough(hold) == true && hold) delay(80)
+            if (ov?.setGesturePassThrough(hold) == true && hold) delay(30)
         }
 
         override suspend fun tapAt(x: Int, y: Int): Boolean {
             val (w, h) = realScreenSize()
             val seed = HumanTap.freshSeed()
-            val (jx, jy) = HumanTap.landing(x.toFloat(), y.toFloat(), seed)
-            val (fx, fy) = clampPt(jx.toInt(), jy.toInt(), w, h)
+            val (fx, fy) = clampPt(x, y, w, h)
             if (!clearOfBars(fx, fy, w, h)) return false
             TapMarker.show(fx.toInt(), fy.toInt())
             return gesture(Path().apply { moveTo(fx, fy) }, HumanTap.tapMs(seed))
@@ -682,7 +682,7 @@ class TarxAccessibilityService : AccessibilityService() {
                 return gesture(p, moveDur)
             }
             val ov = runCatching { TarxApp.get(this@TarxAccessibilityService).overlay }.getOrNull()
-            if (ov?.setGesturePassThrough(true) == true) delay(80)
+            if (ov?.setGesturePassThrough(true) == true) delay(30)
             return try {
                 val sx = pts.first().first; val sy = pts.first().second
                 val ex = pts.last().first; val ey = pts.last().second
@@ -942,7 +942,7 @@ class TarxAccessibilityService : AccessibilityService() {
 
     internal suspend fun withPassThrough(block: suspend () -> Boolean): Boolean {
         val ov = runCatching { TarxApp.get(this).overlay }.getOrNull()
-        if (ov?.setGesturePassThrough(true) == true) delay(80)
+        if (ov?.setGesturePassThrough(true) == true) delay(30)
         return try { block() } finally { ov?.setGesturePassThrough(false) }
     }
 

@@ -58,7 +58,10 @@ object HotCache {
         if (LabelMatch.risky(label) || (!current && LiveTap.ambiguous(svc, name))) return null
         val node = (cached?.handle ?: patch?.node)?.fresh() ?: return null
         node.takeIf {
-            it.visible && it.enabled && (it.password || ScreenReader.labelOf(it).first == label) &&
+            val nowLabel = if (it.password) label else ScreenReader.labelOf(it).first
+            val sameLabel = nowLabel == label ||
+                (nowLabel.isNotBlank() && label.isNotBlank() && NameKey.of(nowLabel).startsWith(NameKey.of(label)))
+            it.visible && it.enabled && sameLabel &&
                 (cached == null || it.viewId == cached.target.viewId)   // a recycled view is another element
         }
     }.getOrNull()

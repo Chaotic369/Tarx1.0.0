@@ -43,7 +43,7 @@ import kotlin.math.min
  */
 object ScreenStream {
     const val SHORT_SIDE = 720
-    const val QUALITY = 60
+    const val QUALITY = 72
     const val MIN_GAP_MS = 350L
 
     @Volatile var active = false
@@ -96,14 +96,22 @@ object ScreenStream {
     private var statStatic = 0
     private var statBytes = 0L
 
+    private val appLabels = java.util.concurrent.ConcurrentHashMap<String, String>()
+    @Volatile private var homePkg: String? = null
+    private var retryPending = false
+
     /** A copy of [src] with the app in front, as Android reports it, written over the status bar. Size is unchanged, so tap positions still match. */
     fun banner(src: Bitmap): Bitmap {
-        val name = runCatching {
-            val s = com.tarx.app.executor.TarxAccessibilityService.instance ?: return src
-            val pkg = s.rootInActiveWindow?.packageName?.toString() ?: return src
-            val home = s.packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)?.activityInfo?.packageName
-            if (pkg == home) "HOME SCREEN" else s.packageManager.getApplicationLabel(s.packageManager.getApplicationInfo(pkg, 0)).toString()
-        }.getOrDefault("unknown")
+        val s = com.tarx.app.executor.TarxAccessibilityService.instance ?: return src
+        val pkg = com.tarx.app.executor.ScreenIndex.snapshot.pkg.takeIf { it.isNotBlank() && it != "?" }
+            ?: runCatching { s.rootInActiveWindow?.packageName?.toString() }.getOrNull()
+            ?: return src
+        val home = homePkg ?: runCatching {
+            s.packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)?.activityInfo?.packageName
+        }.getOrNull()?.also { homePkg = it }
+        val name = if (pkg == home) "HOME SCREEN" else appLabels.getOrPut(pkg) {
+            runCatching { s.packageManager.getApplicationLabel(s.packageManager.getApplicationInfo(pkg, 0)).toString() }.getOrDefault(pkg)
+        }
         val out = src.copy(Bitmap.Config.ARGB_8888, true)
         val c = android.graphics.Canvas(out)
         val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { textSize = (min(out.width, out.height) * 0.032f).coerceAtLeast(14f) }
@@ -192,6 +200,7 @@ object ScreenStream {
         runCatching { thread?.quitSafely() }; thread = null; handler = null
         synchronized(frameLock) { frame = null; scratch = null; dirty = false; haveHash = false }
         sendPending = false
+        retryPending = false
     }
 
     private fun targetSize(ctx: Context): Pair<Int, Int> {
@@ -278,11 +287,14 @@ object ScreenStream {
         if (!dirty || sk == null) return
         val e = encode() ?: return
         val now = SystemClock.elapsedRealtime()
-        lastSendAt = now
-        if (!sk(e.b64)) {   // held back (private screen or a numbered shot just went out): the final page must not be lost
-            handler?.postDelayed({ pump() }, 500L)
+        if (!sk(e.b64)) {   // held back (private screen or a numbered shot just went out): retry quickly without advancing lastSendAt
+            if (!retryPending) {
+                retryPending = true
+                handler?.postDelayed({ retryPending = false; pump() }, 180L)
+            }
             return
         }
+        lastSendAt = now
         synchronized(frameLock) { if (frameAt == e.at) dirty = false }
         statSent++; statBytes += e.bytes
         Perf.logUs("stream.encode", e.encUs, "${outW}x$outH ${e.bytes / 1024}KB")
@@ -297,17 +309,20 @@ object ScreenStream {
 
     private class Enc(val b64: String, val bytes: Int, val encUs: Long, val at: Long)
 
-    private fun encode(): Enc? = synchronized(frameLock) {
-        val b = frame ?: return null
+    private fun encode(): Enc? {
         val t0 = System.nanoTime()
-        val src = if (b.width == frameW) b else Bitmap.createBitmap(b, 0, 0, frameW, frameH)   // crop row padding
+        val snap = synchronized(frameLock) {
+            val b = frame ?: return null
+            Bitmap.createBitmap(b, 0, 0, frameW, frameH) to frameAt
+        }
+        val (src, at) = snap
         val bo = ByteArrayOutputStream(64 * 1024)
         val marked = banner(src)
         marked.compress(Bitmap.CompressFormat.JPEG, QUALITY, bo)
         if (marked !== src) marked.recycle()
-        if (src !== b) src.recycle()
+        src.recycle()
         val bytes = bo.toByteArray()
-        Enc(Base64.encodeToString(bytes, Base64.NO_WRAP), bytes.size, (System.nanoTime() - t0) / 1000, frameAt)
+        return Enc(Base64.encodeToString(bytes, Base64.NO_WRAP), bytes.size, (System.nanoTime() - t0) / 1000, at)
     }
 }
 
