@@ -27,6 +27,7 @@ class TarxApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        SmallText.apply(resources)
         CrashGuard.start(this)
         // Once: remove what the old self-patch / hot push left behind.
         runCatching {
@@ -127,6 +128,7 @@ class TarxApp : Application() {
     private var lastNight = 0
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
+        SmallText.apply(resources)
         val night = newConfig.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK
         if (night != lastNight) { lastNight = night; if (ThemeMode.get(this) == ThemeMode.SYSTEM) overlay.themeChanged() }
     }

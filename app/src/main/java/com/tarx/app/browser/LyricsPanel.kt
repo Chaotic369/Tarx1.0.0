@@ -240,20 +240,21 @@ internal object LyricsPanel {
         // the same icons and sizes as the small music card
         val playButton = k.button(Icons.PLAY, "Play or pause", white, 18, true) { NowPlaying.toggle(track) }
         val play = playButton.getChildAt(0) as SvgIconView
-        val loopButton = k.button(Repeat.LOOP_ICON, "Loop song", white, 18) { Repeat.tap(c, Repeat.LOOP) }
-        val onceButton = k.button(Repeat.ONCE_ICON, "Repeat once", white, 18) { Repeat.tap(c, Repeat.ONCE) }
-        fun paintRepeat() = listOf(loopButton to Repeat.LOOP, onceButton to Repeat.ONCE).forEach { (b, m) ->
-            (b.getChildAt(0) as SvgIconView).setColor(if (Repeat.mode == m) k.accent else Color.parseColor("#80FFFFFF"))
-            b.isSelected = Repeat.mode == m
+        val repeatButton = k.button(Repeat.LOOP_ICON, "Repeat: off, loop, once", white, 18) {}
+        fun paintRepeat() {
+            val icon = repeatButton.getChildAt(0) as SvgIconView
+            icon.setPath(if (Repeat.mode == Repeat.ONCE) Repeat.ONCE_ICON else Repeat.LOOP_ICON)
+            icon.setColor(if (Repeat.mode != Repeat.OFF) k.accent else Color.parseColor("#80FFFFFF"))
         }
+        repeatButton.setOnClickListener { Repeat.next(c); paintRepeat() }
         paintRepeat()
         val controls = k.row().apply {
             gravity = Gravity.CENTER
-            addView(loopButton, LinearLayout.LayoutParams(dp(48), dp(32)))
+            addView(repeatButton, LinearLayout.LayoutParams(dp(48), dp(32)))
             addView(k.button(Icons.PREV, "Previous", white, 14, true) { NowPlaying.previous(track) }, LinearLayout.LayoutParams(dp(48), dp(32)))
             addView(playButton, LinearLayout.LayoutParams(dp(48), dp(32)))
             addView(k.button(Icons.NEXT, "Next", white, 14, true) { NowPlaying.next(track) }, LinearLayout.LayoutParams(dp(48), dp(32)))
-            addView(onceButton, LinearLayout.LayoutParams(dp(48), dp(32)))
+            addView(View(c), LinearLayout.LayoutParams(dp(48), dp(32)))
         }
 
         // ---------- the card ----------

@@ -172,6 +172,7 @@ object FileManagerOverlay {
         v.setOnKeyListener { _, code, e ->
             if (code == KeyEvent.KEYCODE_BACK && e.action == KeyEvent.ACTION_UP) { if (ready) v.evaluateJavascript("fm.back()", null) else hide(); true } else false
         }
+        v.settings.textZoom = com.tarx.app.SmallText.zoom()
         v.loadUrl("file:///android_asset/overlay/files.html")
         // The page is laid out wider than the card and scaled to fit, so everything in it is smaller.
         v.settings.useWideViewPort = true

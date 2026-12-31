@@ -991,6 +991,7 @@ object BlackoutOverlay {
                 return true
             }
         }
+        v.settings.textZoom = com.tarx.app.SmallText.zoom()
         v.loadUrl("file:///android_asset/overlay/blackout.html")
         if (runCatching { wm()?.addView(v, p) }.isSuccess) {
             web = v; lp = p; cachedWeb = v; cachedSvc = s

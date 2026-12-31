@@ -332,7 +332,13 @@ class TarxAccessibilityService : AccessibilityService() {
         return ok
     }
 
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        com.tarx.app.SmallText.apply(resources)
+    }
+
     override fun onServiceConnected() {
+        com.tarx.app.SmallText.apply(resources)
         instance = this
         TarxHealth.connected(this)
         TarxApp.get(this).overlay.attach(this)

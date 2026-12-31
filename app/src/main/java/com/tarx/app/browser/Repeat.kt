@@ -22,7 +22,10 @@ internal object Repeat {
     private var app: Context? = null
     private val main = Handler(Looper.getMainLooper())
 
-    /** Tapping the lit button turns it off. */
+    /** The single button: off, loop, once, off. */
+    fun next(c: Context) = tap(c, if (mode == OFF) LOOP else ONCE)
+
+    /** Tapping the lit mode turns it off. */
     fun tap(c: Context, wanted: Int) {
         app = c.applicationContext
         mode = if (mode == wanted) OFF else wanted

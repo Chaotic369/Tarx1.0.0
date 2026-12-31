@@ -87,6 +87,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         setTheme(if (isDark) com.tarx.app.R.style.Theme_Tarx else com.tarx.app.R.style.Theme_Tarx_Light)
+        com.tarx.app.SmallText.apply(resources)
         enableEdgeToEdge()
                 if (Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(true); setTurnScreenOn(true) }
                 else @Suppress("DEPRECATION") window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
@@ -107,7 +108,7 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= 29) { window.isStatusBarContrastEnforced = false; window.isNavigationBarContrastEnforced = false }
         web = WebView(this).apply {
             settings.javaScriptEnabled = true; settings.domStorageEnabled = true; settings.allowFileAccess = true
-            settings.textZoom = settings.textZoom * 9 / 10   // smaller text only; boxes, icons and spacing keep their size
+            settings.textZoom = com.tarx.app.SmallText.zoom(0.9f)   // smaller text only; boxes, icons and spacing keep their size
             setBackgroundColor(bg); overScrollMode = WebView.OVER_SCROLL_NEVER
             webViewClient = object : WebViewClient() {
                 // A dead renderer (GPU / shader crash) must not take the app down: rebuild the screen.
