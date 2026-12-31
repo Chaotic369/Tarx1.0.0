@@ -154,6 +154,8 @@ sealed interface InstantStep {
     /** [target] is a name the user said ("youtube", "maps"...) or null = whatever app is open; [play] = "play X" rather than "search X". */
     data class Search(val query: String, val target: String? = null, val play: Boolean = false) : InstantStep
     data class Tap(val query: String, val nodeIdx: Int, val cx: Int, val cy: Int, val label: String) : InstantStep
+    /** Real-time compound macro (e.g. kind="comment", text="nice" or kind="open_url", text="https://amazon.in"). */
+    data class Macro(val kind: String, val text: String, val target: String = "") : InstantStep
 }
 
 
@@ -177,6 +179,8 @@ interface Lexicon {
     fun mediaActive(): Boolean = true
     /** The whole utterance is the name of something on screen. */
     fun bareScreenTarget(query: String): InstantStep.Tap? = null
+    /** Notifies the lexicon of the predicted app or website ("web:<host>") just queued in the same sentence. */
+    fun onPredicted(pkgOrWeb: String) {}
 }
 
 
@@ -198,7 +202,16 @@ class InstantGrammar(private val lexicon: () -> Lexicon) : Grammar<InstantStep> 
             "off" to "off", "band" to "off", "bandh" to "off", "butao" to "off", "buta" to "off", "bujhao" to "off", "bujha" to "off",
             "badhao" to "up", "badha" to "up", "ghatao" to "down", "ghata" to "down", "kam" to "down")
         private val TAP_VERBS = setOf("tap", "click", "press", "touch", "hit", "select")
-        private val TAP_LEAD = setOf("on", "the", "button", "icon", "option", "tab")
+        private val TAP_LEAD = setOf("on", "the", "my", "this", "that", "button", "icon", "option", "tab")
+        private val SITE_URLS = mapOf(
+            "amazon" to "https://www.amazon.in",
+            "flipkart" to "https://www.flipkart.com",
+            "github" to "https://github.com",
+            "wikipedia" to "https://en.wikipedia.org",
+            "chatgpt" to "https://chatgpt.com",
+            "claude" to "https://claude.ai",
+            "irctc" to "https://www.irctc.co.in",
+        )
 
         /** Words that start a command by themselves, anywhere in a sentence. Shorter commands only count at the start or after "and / then". */
         private val STRONG = setOf("open", "launch", "turn", "switch", "set", "go", "take", "scroll", "swipe", "tap", "click", "press", "increase", "decrease", "raise", "lower",
@@ -272,16 +285,40 @@ class InstantGrammar(private val lexicon: () -> Lexicon) : Grammar<InstantStep> 
                 return Look.Found(step, i, end, open = end == n && lex.longer(p.joinToString("")))
             }
 
-            // 2. open / launch / start + an app name (one to three words; "you tube" is "youtube")
-            if (w in OPEN_VERBS) {
-                var from = i + 1
+            // 1b. real-time inline comment macro ("comment nice", "comment nice on next reel")
+            if (w == "comment") {
+                commentAt(lex, words, i)?.let { return it }
+            }
+
+            // 2. open / launch / start + an app name, website, or known screen target ("open my profile", "open second reel")
+            if (w in OPEN_VERBS || (w == "go" && words.getOrNull(i + 1) == "to")) {
+                var from = if (w == "go") i + 2 else i + 1
                 while (from < n && words[from] in OPEN_LEAD) from++
                 for (len in 3 downTo 1) {
                     if (from + len > n) continue
                     val key = words.subList(from, from + len).joinToString("")
                     val app = lex.app(key, true) ?: continue
                     val end = from + len
+                    lex.onPredicted(app.packageName)
                     return Look.Found(InstantStep.Open(app), i, end, open = end == n && lex.longer(key))
+                }
+                // Direct website jump ("go to github", "open amazon") when not an installed app
+                if (from < n) {
+                    val siteKey = words[from]
+                    val siteUrl = SITE_URLS[siteKey]
+                    if (siteUrl != null) {
+                        val host = siteUrl.removePrefix("https://").removePrefix("www.").substringBefore('/')
+                        lex.onPredicted("web:$host")
+                        return Look.Found(InstantStep.Macro("open_url", siteUrl, siteKey), i, from + 1, open = from + 1 == n && !lex.noWait)
+                    }
+                    // "open my profile" / "open comments" / "open second reel" -> resolve via screenTarget + AppAtlas
+                    val limitOpen = connectorAt(words, from + 1)
+                    for (len in minOf(3, limitOpen - from) downTo 1) {
+                        val cand = words.subList(from, from + len).joinToString(" ")
+                        val hit = lex.screenTarget(cand) ?: continue
+                        val end = from + len
+                        return Look.Found(hit, i, end, open = end == n && lex.longerScreen(cand))
+                    }
                 }
             }
 
@@ -408,6 +445,26 @@ class InstantGrammar(private val lexicon: () -> Lexicon) : Grammar<InstantStep> 
             return Look.Found(InstantStep.Ctl(c), i, end, open = end == n && lex.longerScreen(cand))
         }
         return null
+    }
+
+    private fun commentAt(lex: Lexicon, words: List<String>, i: Int): Look<InstantStep>? {
+        val n = words.size
+        val from = i + 1
+        if (from >= n) return Look.Wait
+        var j = from
+        while (j < n && !breaksAt(lex, words, j)) j++
+        val raw = words.subList(from, j).toMutableList()
+        while (raw.isNotEmpty() && raw.last() in CONNECT) raw.removeAt(raw.size - 1)
+        // Strip trailing "on next reel" / "on this reel" / "on it" so only the comment text is typed
+        var nextReel = false
+        val joined = raw.joinToString(" ")
+        val suffix = Regex("(?:\s+(?:on|in)\s+(?:the\s+)?(next|this|that)?\s*(?:reel|video|post|it))+$").find(joined)
+        val cleanText = if (suffix != null) {
+            if (suffix.groupValues[1] == "next") nextReel = true
+            joined.substring(0, suffix.range.first).trim()
+        } else joined.trim()
+        if (cleanText.isEmpty()) return Look.Wait
+        return Look.Found(InstantStep.Macro("comment", cleanText, if (nextReel) "next" else ""), i, j, open = j == n)
     }
 
     private fun tapAt(lex: Lexicon, words: List<String>, i: Int): Look<InstantStep>? {

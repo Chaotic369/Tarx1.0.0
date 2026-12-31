@@ -169,7 +169,7 @@ class LiveSession(internal val app: TarxApp) {
     private val cancelledCalls: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
     /** Instant mode: results the model never saw (its call was cancelled), by tool + args, so the same call is not run twice. */
     private val unseen = java.util.concurrent.ConcurrentHashMap<String, Pair<Res, Long>>()
-    private val instantPrompt = "\n\nINSTANT MODE: be as fast as possible, say nothing between steps, and minimize AI round trips. Do NOT call task_plan first and do NOT call read_screen when the updated screen is already attached to the tool result. The phone itself already runs spoken phone controls, app opening and saved actions; you do everything else. Whenever 2 or more steps are predictable, batch them in ONE run_steps call (open|App, tap|Label, type|Field|Text, key|ENTER, scroll|down, hold|Label, back, home) so each step fires the moment the screen updates. At EVERY step use the fastest route first (saved skill, deep link, direct control, or tap_node). The moment a fast step fails, fix only that step from the attached screen and continue. If a skill stops at a step, do only that step and call run_skill again with the from number you are given."
+    private val instantPrompt = "\n\nINSTANT MODE: be as fast as possible, say nothing between steps, and minimize AI round trips. Do NOT call task_plan first and do NOT call read_screen when the updated screen is already attached to the tool result. The phone itself already runs spoken phone controls, app opening and saved actions; you do everything else. Whenever 2 or more steps are predictable (for example tap|Comment + type|Add a comment|nice + tap|Post, or tap|Share + tap|Copy link, or open|Instagram + tap|Profile), batch them in ONE run_steps call (open|App, tap|Label, type|Field|Text, key|ENTER, scroll|down, hold|Label, back, home) so each step fires the moment the screen updates. If the user corrects themselves mid-sentence (for example \"Chrome ... actually do it in Brave, not Chrome\"), follow ONLY the final choice and ignore the cancelled app. At EVERY step use the fastest route first (saved skill, deep link, direct control, or tap_node). The moment a fast step fails, fix only that step from the attached screen and continue. If a skill stops at a step, do only that step and call run_skill again with the from number you are given."
     @Volatile internal var askedAt = 0L
     @Volatile private var payAskedAt = 0L
     @Volatile private var payApprovedUntil = 0L
@@ -287,17 +287,39 @@ class LiveSession(internal val app: TarxApp) {
     }
 
     private val dupGuard by lazy { DupGuard(java.io.File(app.filesDir, "dup_guard.tsv")) }
+    private val recentSocialTaps = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
-    private val DUP_BTN = Regex("(?i)\\b(post|publish|submit|sign ?up|register|create account|comment|reply|tweet|send|order|book)\\b")
+    private val DUP_HIGH_STAKES = Regex("(?i)\\b(sign ?up|register|create account|order|book|checkout|place order|confirm purchase)\\b")
+    private val DUP_SOCIAL = Regex("(?i)\\b(post|publish|submit|comment|reply|tweet|send)\\b")
 
-    /** Refuses a second post / sign-up with the same text unless the user asks for it again. Returns the key to record. */
+    /**
+     * Prevents accidental double-taps (15 s) on social comments/posts/messages without blocking intentional new commands
+     * across 24 hours, and preserves 24-hour DupGuard for high-stakes sign-up/order/booking buttons. Uses RAM HotCache first.
+     */
     private suspend fun dupCheck(drv: ScreenDriver, step: Step, label: String, root: UiNode? = null): String? {
         if (step.type != StepType.TAP) return null
         val l = label.ifBlank { step.target?.text ?: step.target?.contentDesc ?: "" }
-        if (l.isBlank() || !DUP_BTN.containsMatchIn(l)) return null
-        val typed = runCatching { (root ?: drv.root())?.walk()?.filter { it.editable && !it.password && !it.showingHint }?.mapNotNull { it.text }?.toList() }.getOrNull().orEmpty()
-        val key = dupGuard.key(drv.currentPackage().orEmpty(), l, typed) ?: return null
+        val high = l.isNotBlank() && DUP_HIGH_STAKES.containsMatchIn(l)
+        val social = !high && l.isNotBlank() && DUP_SOCIAL.containsMatchIn(l)
+        if (!high && !social) return null
+        val snap = ScreenIndex.snapshot
+        val typed = if (root == null && snap.nodes.isNotEmpty() && System.currentTimeMillis() - snap.updatedAt < 2_500L) {
+            snap.nodes.filter { it.editable && it.label.isNotBlank() }.map { it.label }
+        } else {
+            runCatching { (root ?: drv.root())?.walk()?.take(400)?.filter { it.editable && !it.password && !it.showingHint }?.mapNotNull { it.text }?.toList() }.getOrNull().orEmpty()
+        }
+        val pkg = snap.pkg.ifBlank { drv.currentPackage().orEmpty() }
+        val key = dupGuard.key(pkg, l, typed) ?: return null
         val said = userNow().ifBlank { trace.hint }
+        if (social) {
+            val prev = recentSocialTaps[key]
+            val now = System.currentTimeMillis()
+            if (prev != null && now - prev < 15_000L && !DupGuard.AGAIN.containsMatchIn(said) && !RuleGuard.isConfirmation(said)) {
+                throw StepFailure("ALREADY DONE: \"${l.trim().take(40)}\" was just tapped with the same text seconds ago. Do not double-post.")
+            }
+            recentSocialTaps[key] = now
+            return null   // do not persist social comments/messages into 24h DupGuard
+        }
         if (dupGuard.seen(key) && !DupGuard.AGAIN.containsMatchIn(said) && !RuleGuard.isConfirmation(said))
             throw StepFailure("NEEDS CONFIRMATION: \"${l.trim().take(40)}\" was already tapped here with the same text in the last 24 hours. Nothing was tapped. Check whether it already exists, then ask the user ONE short question before doing it again.")
         return key
@@ -1261,7 +1283,7 @@ class LiveSession(internal val app: TarxApp) {
             android.util.Log.i("TarxMic", "Mic: echo canceller=${fx.echoCancelled}, noise suppressor=${fx.noiseSuppressed}, extra cleaning=${MicFx.levelName()}")
             val chunk = ByteArray(640)   // instant: 20 ms frames, so the transcript starts arriving sooner
             val cap = app.settings.geminiKey()?.takeIf { it.isNotBlank() }?.let { k ->
-                Captioner(http, k, { words -> captionAct(words, true) }) { words -> app.overlay.updateLive("You: " + words.takeLast(110)); captionAct(words, false) }
+                Captioner(http, k, { words -> captionAct(words, true) }) { words -> app.overlay.updateLive("You: " + Roman.of(words).takeLast(110)); captionAct(words, false) }
             }
             cap?.onQuiet = { words -> songFromCaption(words, true) }   // "play X": start as soon as the voice stops
             captioner = cap
@@ -2280,16 +2302,19 @@ class LiveSession(internal val app: TarxApp) {
                     if (SongPlay.play(app, song)) "VERIFIED: \"$song\" was opened to play directly. Do not search or tap anything." else throw StepFailure("FAILED: the player could not be opened.")
                 } else {
                     val url = s("url").trim(); desc = "Open $url"
-                    // "... in chrome / brave": the user asked for that browser, so it does not go to the one inside Tarx.
-                    val outside = askedBrowser()
-                    if (outside != null && url.startsWith("http")) {
+                    val want = s("packageName").trim()
+                    val wantPkg = if (want.isEmpty()) null else resolvePackage(want) ?: throw StepFailure("No installed app matches \"$want\". Call find_apps.")
+                    // "... in chrome / brave": use the user's final non-negated browser unless an explicit app package was requested.
+                    val outside = if (wantPkg == null) askedBrowser() else null
+                    val isYtUrl = Regex("(?i)(?:^|[/.])(?:youtube\\.com|youtu\\.be)").containsMatchIn(url)
+                    val ytRequestedInApp = isYtUrl && !Regex("(?i)(?:in|on)\\s+(?:brave|chrome)\\b.{0,20}youtube|youtube\\s+(?:in|on)\\s+(?:brave|chrome)").containsMatchIn(Roman.of(userNow()))
+                    if (outside != null && url.startsWith("http") && !ytRequestedInApp) {
                         val pkg = SongPlay.packages(outside).first()
                         app.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)).setPackage(pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        delay(350L)
                         return Res(true, "VERIFIED: opened in $outside.", desc)
                     }
                     val key = navKeyOfUrl(url)
-                    val want = s("packageName").trim()
-                    val wantPkg = if (want.isEmpty()) null else resolvePackage(want) ?: throw StepFailure("No installed app matches \"$want\". Call find_apps.")
                     if (wantPkg == null && key == lastNavKey && System.currentTimeMillis() - lastNavAt < 25_000L && isBrowserPkg(drv.currentPackage())) {
                         "VERIFIED: this page is already open in the browser. Do NOT open or search it again; inspect the attached screen/screenshot and continue."
                     } else {
@@ -2308,14 +2333,19 @@ class LiveSession(internal val app: TarxApp) {
                     // Only when the user said "search" (google / look up). A bare word or topic is not a search request.
                     if (!SearchGate.allowed(userNow(), q)) throw StepFailure("Not searched: \"$q\" was not asked: a bare \"Google\" or \"search\" with nothing to look up is not a search. If they did ask for it, call web_search again with their own words; otherwise do nothing.")
                     askedBrowser()?.let { other ->
+                        val romanUser = Roman.of(userNow()).lowercase()
+                        val wantsYtSearch = Regex("(?i)(?:search|find|khoj|dhoondh).{0,24}(?:on|in)\\s+youtube|youtube\\s+(?:mein|me|pe|par)\\s+(?:search|khoj|dhoondh)").containsMatchIn(romanUser) &&
+                            !Regex("(?i)(?:brave|chrome|google)\\s+(?:mein|me|pe|par).{0,24}(?:search|khoj|dhoondh)").containsMatchIn(romanUser) &&
+                            !Regex("(?i)yt2mp3|yt ?to ?mp3|mp3|download|convert").containsMatchIn(q)
                         val base = when {
-                            Regex("(?i)youtube|यूट्यूब").containsMatchIn(userNow()) -> "https://www.youtube.com/results?search_query="
+                            wantsYtSearch -> "https://www.youtube.com/results?search_query="
                             other == "brave" -> "https://search.brave.com/search?q="
                             else -> "https://www.google.com/search?q="
                         }
                         app.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(base + java.net.URLEncoder.encode(q, "UTF-8")))
                             .setPackage(SongPlay.packages(other).first()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                        return Res(true, "VERIFIED: searched in $other. Now read its screen and tap what the user asked for.", desc)
+                        delay(350L)
+                        return Res(true, "VERIFIED: searched in $other. Wait for results if still loading, then tap the right result.", desc)
                     }
                     val nq = normQuery(q)
                     if (nq.isNotEmpty() && (lastNavKey == "web:$nq" || lastNavKey == "img:$nq") && System.currentTimeMillis() - lastNavAt < 25_000L && isBrowserPkg(drv.currentPackage())) {
@@ -2928,7 +2958,8 @@ class LiveSession(internal val app: TarxApp) {
                 val pkg = rawPkg.lowercase()
                 val isWeb = ScreenIndex.hasWebView || pkg.contains("chrome") || pkg.contains("browser") || pkg.contains("firefox") || pkg.contains("brave") || pkg.contains("edge") || pkg.contains("opera") || pkg.contains("webview")
                 val pinScreen = drv != null && isPinScreen(drv)
-                if (svc != null && drv != null && com.tarx.app.executor.ShotPolicy.wanted(sparse, forceShot || com.tarx.app.data.SpeedMode.accurate(app) || (exact && !hasLook), unchangedStreak, hasLook, pinScreen, isWeb)) {   // F17: on demand only
+                val webNeedsShot = isWeb && (!ScreenStream.active || forceShot || hasLook || sparse || exact || unchangedStreak >= 1)
+                if (svc != null && drv != null && com.tarx.app.executor.ShotPolicy.wanted(sparse, forceShot || com.tarx.app.data.SpeedMode.accurate(app) || (exact && !hasLook), unchangedStreak, hasLook, pinScreen, webNeedsShot)) {   // F17: on demand only
                     val (sw, sh) = runCatching { drv.screenSize() }.getOrDefault(1 to 1)
                     val bmp = com.tarx.app.data.SpeedLog.measure(com.tarx.app.data.SpeedLog.Stage.SCREENSHOT) { runCatching { ScreenOcr.screenshot(svc) }.getOrNull() }
                     // Read the text and encode the picture side by side.
@@ -3598,10 +3629,34 @@ class LiveSession(internal val app: TarxApp) {
         return "NOT DONE: the user did not ask for the YouTube app. For music call play_song with the song's name; it plays inside Tarx. Do not open YouTube another way."
     }
 
+    private fun resolveAskedBrowser(raw: String): String? {
+        val t = Roman.of(raw).lowercase().replace(Regex("[^a-z0-9\\s']"), " ").replace(Regex("\\s+"), " ").trim()
+        if (t.isEmpty()) return null
+        val negated = HashSet<String>()
+        val browsers = listOf("brave", "chrome")
+        for (b in browsers) {
+            val negAfter = Regex("\\b$b\\b(?:\\s+(?:mein|me|pe|par|browser|app))?\\s+(?:mat|nahi|nahin|na\\s+kar|na\\s+khol|band|chhod|avoid)\\b")
+            val negBefore = Regex("\\b(?:not|no|don't|dont|do not|never|avoid|instead of|mat|nahi|nahin)\\s+(?:in\\s+|on\\s+|use\\s+|open\\s+|using\\s+)?$b\\b")
+            if (negAfter.containsMatchIn(t) || negBefore.containsMatchIn(t)) negated += b
+        }
+        // Pick the LAST non-negated browser mention so mid-sentence self-corrections ("Chrome ... actually Brave, not Chrome") always win.
+        val matches = Regex("\\b(brave|chrome)\\b").findAll(t).map { it.groupValues[1] }.filter { it !in negated }.toList()
+        if (matches.isNotEmpty()) return matches.last()
+        val fallback = OutsideBrowser.named(raw)
+        return fallback?.takeUnless { it.lowercase() in negated }
+    }
+
     private fun askedBrowser(): String? {
         val now = System.currentTimeMillis()
-        OutsideBrowser.named(userNow())?.let { browserName = it; browserAt = now; return it }
+        val said = userNow()
+        val picked = resolveAskedBrowser(said)
+        if (picked != null) { browserName = picked; browserAt = now; return picked }
         val name = browserName ?: return null
+        // Clear remembered browser if user just negated it.
+        val t = Roman.of(said).lowercase()
+        if (Regex("\\b$name\\b.{0,18}\\b(?:mat|nahi|nahin)\\b|\\b(?:not|don't|dont)\\s+(?:in\\s+|on\\s+)?$name\\b").containsMatchIn(t)) {
+            browserName = null; return null
+        }
         return name.takeIf { now - browserAt < 120_000L && SearchRoute.frontPackage()?.lowercase()?.contains(it) == true }
     }
 
@@ -3713,12 +3768,12 @@ class LiveSession(internal val app: TarxApp) {
         instant.onDone = { step, ok, why, notRun ->
             if (!ok) {   // the failed step and the ones queued behind it are Gemini's to do
                 (listOf(step) + notRun).forEach { st ->
-                    val tool = when (st) { is InstantStep.Open -> "launch_app"; is InstantStep.Ctl -> st.control.tool; is InstantStep.Act -> "run_skill"; is InstantStep.Search -> "web_search"; is InstantStep.Tap -> "tap_element" }
+                    val tool = when (st) { is InstantStep.Open -> "launch_app"; is InstantStep.Ctl -> st.control.tool; is InstantStep.Act -> "run_skill"; is InstantStep.Search -> "web_search"; is InstantStep.Tap -> "tap_element"; is InstantStep.Macro -> if (st.kind == "open_url") "open_url" else "run_steps" }
                     synchronized(chainRan) { val i = chainRan.indexOfLast { it.first == tool }; if (i >= 0) chainRan.removeAt(i) }
                     if (st is InstantStep.Search) instantSearchAt = 0L
                 }
                 suppressUntil = 0L
-                fun what(st: InstantStep) = when (st) { is InstantStep.Open -> "open ${st.app.label}"; is InstantStep.Ctl -> "${st.control.tool} ${st.control.args}"; is InstantStep.Act -> "run the saved action ${st.action.name}"; is InstantStep.Search -> "search ${st.query}"; is InstantStep.Tap -> "tap ${st.label}" }
+                fun what(st: InstantStep) = when (st) { is InstantStep.Open -> "open ${st.app.label}"; is InstantStep.Ctl -> "${st.control.tool} ${st.control.args}"; is InstantStep.Act -> "run the saved action ${st.action.name}"; is InstantStep.Search -> "search ${st.query}"; is InstantStep.Tap -> "tap ${st.label}"; is InstantStep.Macro -> if (st.kind == "comment") "comment \"${st.text}\"" else "${st.kind} ${st.text}" }
                 val stopAt = stopSeq
                 scope.launch {
                     val screen = runCatching { screenForCalls(listOf("run_skill" to JsonObject(emptyMap())), forceShot = true) }.getOrDefault("")
@@ -3744,6 +3799,10 @@ class LiveSession(internal val app: TarxApp) {
                     is InstantStep.Tap -> {
                         turnSpoiled = true   // the model will not see this tap as its own step, so the sentence must not be saved without it
                         chainRan += Triple("tap_element", chainKey("tap_element", buildJsonObject { put("query", step.query) }), now)
+                    }
+                    is InstantStep.Macro -> {
+                        turnSpoiled = true
+                        if (step.kind == "open_url") chainRan += Triple("open_url", chainKey("open_url", buildJsonObject { put("url", step.text) }), now)
                     }
                 }
             }

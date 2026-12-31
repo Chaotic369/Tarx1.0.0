@@ -10,7 +10,9 @@ import com.tarx.app.executor.TarxAccessibilityService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -260,6 +262,7 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
     /** Runs without the model even with AI first on: harmless taps, media, volume and the usual switches. */
     private fun direct(s: InstantStep): Boolean = when (s) {
         is InstantStep.Tap -> safeTap(s)
+        is InstantStep.Macro -> !Shortcuts.aiFirst(app)
         // screen gestures change nothing by themselves: no need to wait for the model
         is InstantStep.Ctl -> (s.control.tool in setOf("scroll", "pinch", "global_action") ||
                 (s.control.tool == "drag" && s.control.args["toQuery"] == null) ||
@@ -278,7 +281,7 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
     /** The model is handling this sentence: captions stay quiet until it ends. */
     @Volatile private var captionMuted = false
     @Volatile private var captionSeenAt = 0L
-    private fun touchesScreen(s: InstantStep) = s is InstantStep.Tap || s is InstantStep.Open || s is InstantStep.Act ||
+    private fun touchesScreen(s: InstantStep) = s is InstantStep.Tap || s is InstantStep.Open || s is InstantStep.Act || s is InstantStep.Macro ||
         (s is InstantStep.Ctl && s.control.tool in setOf("scroll", "pinch", "global_action", "drag", "hold_element"))
     private fun fromCaption(step: InstantStep) {
         if (early.firedSoFar() <= 1) captionHeld = false
@@ -363,15 +366,64 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
     /** A hold on a named element goes straight to that element, without the full tool run. */
     @Volatile private var stepDoneAt = 0L
 
-    /** The next step of a chain: its button may still be loading. Looks again until it shows, up to 3 s. */
-    private suspend fun awaitTap(svc: TarxAccessibilityService, name: String): Boolean {
-        if (System.currentTimeMillis() - stepDoneAt > 4_000L || com.tarx.app.executor.LabelMatch.risky(name)) return false
-        val until = android.os.SystemClock.uptimeMillis() + 900L
+    /**
+     * Reactive HotCache wait for the next step of a real-time chain: wakes up the exact millisecond
+     * ScreenIndex.version bumps and tries all semantic AppAtlas synonyms for the active app or website.
+     */
+    private suspend fun awaitTap(svc: TarxAccessibilityService, name: String, maxWaitMs: Long = 2_400L): Boolean {
+        if (com.tarx.app.executor.LabelMatch.risky(name)) return false
+        val ctxKey = com.tarx.app.executor.AppAtlas.contextKey(contextPkg())
+        val cands = com.tarx.app.executor.AppAtlas.synonyms(ctxKey, name)
+        val until = android.os.SystemClock.uptimeMillis() + maxWaitMs
+        var refreshedAt = 0L
         while (android.os.SystemClock.uptimeMillis() < until) {
-            kotlinx.coroutines.delay(50)
-            if (com.tarx.app.executor.HotCache.tap(svc, name)) return true
+            for (c in cands) {
+                if (com.tarx.app.executor.HotCache.tap(svc, c)) return true
+            }
+            val now = android.os.SystemClock.uptimeMillis()
+            if (ScreenIndex.dirty && now - refreshedAt >= 150L) {
+                refreshedAt = now
+                svc.refreshNow()
+                for (c in cands) {
+                    if (com.tarx.app.executor.HotCache.tap(svc, c)) return true
+                }
+            }
+            val left = until - android.os.SystemClock.uptimeMillis()
+            if (left <= 0L) break
+            val ver = ScreenIndex.version.value
+            withTimeoutOrNull(minOf(left, 120L)) { ScreenIndex.version.first { it != ver } }
         }
         return false
+    }
+
+    private suspend fun runMacro(m: InstantStep.Macro): Boolean {
+        val svc = TarxAccessibilityService.instance
+        return when (m.kind) {
+            "open_url" -> {
+                val host = com.tarx.app.executor.AppAtlas.extractHost(m.text)
+                if (host != null) com.tarx.app.executor.AppAtlas.predict("web:$host")
+                val front = contextPkg()
+                val browserPkg = if (com.tarx.app.executor.AppAtlas.isBrowserPkg(front)) front else null
+                InstantControls.view(app, m.text, browserPkg)
+            }
+            "comment" -> {
+                if (svc == null || live.isOffScreen()) { why = "Screen is not active for commenting."; return false }
+                if (m.target == "next") {
+                    tool("scroll", buildJsonObject { put("direction", "down") })
+                    kotlinx.coroutines.delay(220L)
+                }
+                val tappedComment = awaitTap(svc, "comment", maxWaitMs = 2_200L)
+                if (!tappedComment) { why = "Could not find the Comment button."; return false }
+                // Wait reactively for the comment input box to appear, then type without pressing Enter and tap Post/Send.
+                val ver0 = ScreenIndex.version.value
+                withTimeoutOrNull(650L) { ScreenIndex.version.first { it != ver0 } }
+                val typed = tool("type_text", buildJsonObject { put("text", m.text); put("submit", "false") })
+                if (!typed) return false
+                awaitTap(svc, "post", maxWaitMs = 1_500L)
+                    .also { if (!it) why = "Typed "${m.text}" but could not find the Post button." }
+            }
+            else -> false
+        }
     }
 
     private suspend fun holdNow(s: InstantStep.Ctl): Boolean {
@@ -419,9 +471,12 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
     private suspend fun run(s: InstantStep): Boolean = when (s) {
         is InstantStep.Open -> {
             lastPkg = s.app.packageName; lastPkgAt = System.currentTimeMillis()
+            com.tarx.app.executor.AppAtlas.predict(s.app.packageName)
+            com.tarx.app.executor.AppAtlas.checkAppVersion(app, s.app.packageName)
             if (!live.isOffScreen() && InstantControls.launch(app, s.app.packageName)) true
             else tool("launch_app", buildJsonObject { put("appName", s.app.label); put("fast", "true") })
         }
+        is InstantStep.Macro -> runMacro(s)
         is InstantStep.Ctl -> s.control.args["query"]?.takeIf { s.control.tool == "hold_element" }?.let { com.tarx.app.executor.ScreenItems.parse("hold $it") }?.let { itemNow(it) }
             ?: holdNow(s) || tool(s.control.tool, buildJsonObject { s.control.args.forEach { (k, v) -> put(k, v) } })
         is InstantStep.Act -> tool("run_skill", buildJsonObject { put("name", s.action.name) })
@@ -446,8 +501,12 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
                             val stale = ScreenIndex.dirty || ScreenIndex.stamp.moved(snap.mark) ||
                                 (exact && (!snap.complete || System.currentTimeMillis() - snap.updatedAt > 1_500L))
 
-                            // 1. Live accessibility node click first (exact view, zero gesture delay)
-                            var ok = com.tarx.app.executor.HotCache.tap(svc, s.query)
+                            val ctxKey = com.tarx.app.executor.AppAtlas.contextKey(contextPkg())
+                            val synonyms = com.tarx.app.executor.AppAtlas.synonyms(ctxKey, s.query)
+                            val beforeWebHost = ctxKey?.takeIf { it.startsWith("web:") }?.removePrefix("web:")
+
+                            // 1. Live accessibility node click first across exact label + AppAtlas synonyms (zero gesture delay)
+                            var ok = synonyms.any { com.tarx.app.executor.HotCache.tap(svc, it) }
                             var hit = if (ok || stale) null else (ScreenIndex.findLocal(s.query) ?: if (exact) null else ScreenMapper.find(s.query))
                             val cached = ok || hit != null
 
@@ -472,7 +531,19 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
                                 ok = hit?.let { svc.tapHotPoint(it.cx, it.cy) } == true
                             }
 
-                            if (ok) com.tarx.app.executor.TapRecall.note(ScreenIndex.snapshot.pkg, hit)
+                            if (ok) {
+                                com.tarx.app.executor.TapRecall.note(ScreenIndex.snapshot.pkg, hit)
+                                // Ad-redirect shield for converter/download websites: if a tap hijacks to a different domain, press Back automatically.
+                                if (beforeWebHost != null && Regex("(?i)ytmp3|yt2mp3|savefrom|y2mate|ssyoutube|cobalt|mp3").containsMatchIn(beforeWebHost)) {
+                                    live.scope.launch(Dispatchers.Default) {
+                                        kotlinx.coroutines.delay(900L)
+                                        val nowHost = com.tarx.app.executor.AppAtlas.contextKey(SearchRoute.frontPackage())?.takeIf { it.startsWith("web:") }?.removePrefix("web:")
+                                        if (nowHost != null && nowHost != beforeWebHost && !nowHost.endsWith(beforeWebHost)) {
+                                            svc.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+                                        }
+                                    }
+                                }
+                            }
                             Perf.log("instant.tap", detail = (if (cached) "from hot cache" else "refreshed") + ", ${System.currentTimeMillis() - t0} ms")
                             ok.also { if (!it) why = "\"${s.label}\" is no longer clearly on screen." }
                         }

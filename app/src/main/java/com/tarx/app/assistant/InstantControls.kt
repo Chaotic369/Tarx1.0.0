@@ -904,6 +904,9 @@ object InstantControls {
                     ((saved + inst).any { val o = squash(norm(it.label)); o != key && o.startsWith(key) } ||
                         phrases.any { val o = it.first.joinToString(""); o != key && o.startsWith(key) })
                 private val payGuardWords = setOf("pay", "payment", "upi", "transfer", "checkout", "buy")
+                override fun onPredicted(pkgOrWeb: String) {
+                    com.tarx.app.executor.AppAtlas.predict(pkgOrWeb)
+                }
                 override fun screenTarget(query: String): InstantStep.Tap? {
                     val q = norm(query)
                     if (q.length < 2) return null
@@ -916,10 +919,13 @@ object InstantControls {
                         // The cache is behind the screen: ask the app for this one name.
                         val svc = TarxAccessibilityService.instance
                         if (svc != null && (com.tarx.app.executor.LiveTap.has(svc, q) || com.tarx.app.executor.HotCache.has(svc, q))) return InstantStep.Tap(q, -1, 0, 0, q)
-                        // Just switched screens and the new one is not read yet: a name this app showed before is tried at once.
+                        // Check pre-seeded AppAtlas (apps + websites) and ScreenMemory using predicted destination or current app/site.
                         val idx = com.tarx.app.executor.ScreenIndex
-                        val front = if (idx.stamp.moved(idx.snapshot.mark)) SearchRoute.frontPackage() else null
-                        return if (front != null && com.tarx.app.executor.ScreenMemory.shared.knows(front, q)) InstantStep.Tap(q, -1, 0, 0, q) else null
+                        val front = SearchRoute.frontPackage()
+                        val ctxKey = com.tarx.app.executor.AppAtlas.activePrediction() ?: com.tarx.app.executor.AppAtlas.contextKey(front)
+                        if (com.tarx.app.executor.AppAtlas.knows(ctxKey, q)) return InstantStep.Tap(q, -1, 0, 0, q)
+                        val memKey = if (idx.stamp.moved(idx.snapshot.mark)) front else ctxKey
+                        return if (memKey != null && com.tarx.app.executor.ScreenMemory.shared.knows(memKey, q)) InstantStep.Tap(q, -1, 0, 0, q) else null
                     }
                     return InstantStep.Tap(q, hit.idx, hit.cx, hit.cy, hit.label)
                 }
