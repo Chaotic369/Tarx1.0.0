@@ -7,6 +7,17 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.os.Message
+import androidx.core.content.FileProvider
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import android.content.ContentValues
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.provider.MediaStore
+import android.util.Base64
+import android.webkit.MimeTypeMap
 import android.webkit.ValueCallback
 import android.net.Uri
 import android.text.InputType
@@ -224,8 +235,10 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
         Toast.makeText(a, said, Toast.LENGTH_SHORT).show()
     }
 
-    private fun share() {
-        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url)
+    private fun share() = shareText(url)
+
+    private fun shareText(value: String?) {
+        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, value)
         runCatching { a.startActivity(Intent.createChooser(send, null)) }
     }
 
@@ -250,15 +263,200 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
         w.reload()
     }
 
-    /** Long press on a link: the usual link actions. */
-    private fun linkSheet(link: String) = BrowserSheet(a).apply {
-        title(link.take(80))
-        grid(
-            BrowserSheet.Tile(R.drawable.ic_br_plus, "New tab") { newTab(); go(link) },
-            BrowserSheet.Tile(R.drawable.ic_br_copy, "Copy link") { copy(link, "Link copied") },
-            BrowserSheet.Tile(R.drawable.ic_br_open, "Open outside") { openOutside(link) },
-        )
+    /** Long press on a link or picture, like Chrome. Plain text keeps the system selection menu. */
+    private fun longPress(w: WebView): Boolean {
+        val hit = w.hitTestResult
+        val extra = hit.extra ?: return false
+        when (hit.type) {
+            WebView.HitTestResult.SRC_ANCHOR_TYPE, WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE -> {
+                val image = if (hit.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE) extra else null
+                // The hit test does not give a picture link's address or the link text: ask the page.
+                val reply = Handler(Looper.getMainLooper()) { m ->
+                    val link = m.data.getString("url") ?: if (image == null) extra else null
+                    pressSheet(w, link, image, m.data.getString("title")?.trim().orEmpty())
+                    true
+                }.obtainMessage()
+                w.requestFocusNodeHref(reply)
+            }
+            WebView.HitTestResult.IMAGE_TYPE -> pressSheet(w, null, extra, "")
+            else -> return false
+        }
+        w.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        return true
+    }
+
+    private fun pressSheet(w: WebView, link: String?, image: String?, text: String) = BrowserSheet(a).apply {
+        val agent = w.settings.userAgentString
+        if (link != null) {
+            title(link.take(80))
+            val tiles = mutableListOf(
+                BrowserSheet.Tile(R.drawable.ic_br_plus, "New tab") { newTab(); go(link) },
+                BrowserSheet.Tile(R.drawable.ic_br_copy, "Copy link") { copy(link, "Link copied") },
+                BrowserSheet.Tile(R.drawable.ic_br_share, "Share link") { shareText(link) },
+                BrowserSheet.Tile(R.drawable.ic_br_download, "Download link") { BrowserData.download(w, link, agent, null, null) },
+                BrowserSheet.Tile(R.drawable.ic_br_open, "Open outside") { openOutside(link) },
+                BrowserSheet.Tile(R.drawable.ic_br_layers, "Background tab") { backgroundTab(link) },
+                BrowserSheet.Tile(R.drawable.ic_br_star, "Bookmark") {
+                    val added = BrowserData.toggle(a, link)
+                    Toast.makeText(a, if (added) "Bookmarked" else "Bookmark removed", Toast.LENGTH_SHORT).show()
+                },
+                BrowserSheet.Tile(R.drawable.ic_br_claude, "Ask Claude") { ask("https://claude.ai/new?q=", link) },
+                BrowserSheet.Tile(R.drawable.ic_br_chatgpt, "Ask ChatGPT") { ask("https://chatgpt.com/?q=", link) },
+                BrowserSheet.Tile(R.drawable.ic_br_web, "Translate") {
+                    newTab(); go("https://translate.google.com/translate?sl=auto&tl=en&u=" + Uri.encode(link))
+                },
+                BrowserSheet.Tile(R.drawable.ic_br_history, "Old copy") { newTab(); go("https://web.archive.org/web/2/" + link) },
+            )
+            val clean = cleanLink(link)
+            if (clean != link) tiles.add(BrowserSheet.Tile(R.drawable.ic_br_copy, "Copy clean link") { copy(clean, "Copied without tracking") })
+            if (text.isNotEmpty()) tiles.add(BrowserSheet.Tile(R.drawable.ic_br_edit, "Copy text") { copy(text, "Text copied") })
+            grid(*tiles.toTypedArray())
+        }
+        if (image != null) {
+            title("Image")
+            if (image.startsWith("data:")) {
+                grid(BrowserSheet.Tile(R.drawable.ic_br_download, "Save image") { saveDataImage(image) })
+            } else if (image.startsWith("http")) {
+                val ext = MimeTypeMap.getFileExtensionFromUrl(image)
+                val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "image/jpeg"
+                grid(
+                    BrowserSheet.Tile(R.drawable.ic_br_web, "Open image") { newTab(); go(image) },
+                    BrowserSheet.Tile(R.drawable.ic_br_download, "Save image") { BrowserData.download(w, image, agent, null, mime) },
+                    BrowserSheet.Tile(R.drawable.ic_br_share, "Share image") { withImage(image, agent, mime, false) },
+                    BrowserSheet.Tile(R.drawable.ic_br_copy, "Copy image") { withImage(image, agent, mime, true) },
+                    BrowserSheet.Tile(R.drawable.ic_br_share, "Share image link") { shareText(image) },
+                    BrowserSheet.Tile(R.drawable.ic_br_copy, "Copy image link") { copy(image, "Link copied") },
+                    BrowserSheet.Tile(R.drawable.ic_br_search, "Search image") {
+                        newTab(); go("https://lens.google.com/uploadbyurl?url=" + Uri.encode(image))
+                    },
+                )
+            }
+        }
     }.show()
+
+    /** The hold-menu actions by name, for voice. Returns "ok" or "error: ..." */
+    fun act(verb: String, link: String, image: String, text: String): String {
+        val w = webs[key()] ?: return "error: no page"
+        val agent = w.settings.userAgentString
+        val web = link.takeIf { it.startsWith("http") }
+        val pic = image.takeIf { it.startsWith("http") || it.startsWith("data:") }
+        // "download" and "share" mean the picture when the item is one; link verbs never do
+        val any = web ?: pic?.takeIf { it.startsWith("http") }
+        val mime = pic?.let { MimeTypeMap.getSingleton().getMimeTypeFromExtension(MimeTypeMap.getFileExtensionFromUrl(it)) } ?: "image/jpeg"
+        fun missing(what: String) = "error: that item has no $what"
+        when (verb) {
+            "save_image", "share_image", "copy_image", "search_image" -> {
+                val p = pic ?: return missing("picture")
+                if (p.startsWith("data:")) {
+                    if (verb != "save_image") return "error: this picture can only be saved"
+                    saveDataImage(p)
+                } else when (verb) {
+                    "save_image" -> BrowserData.download(w, p, agent, null, mime)
+                    "share_image" -> withImage(p, agent, mime, false)
+                    "copy_image" -> withImage(p, agent, mime, true)
+                    else -> { newTab(); go("https://lens.google.com/uploadbyurl?url=" + Uri.encode(p)) }
+                }
+            }
+            "copy_text" -> copy(text.ifBlank { return missing("text") }, "Text copied")
+            else -> {
+                val l = any ?: return missing("link")
+                when (verb) {
+                    "download" -> BrowserData.download(w, l, agent, null, null)
+                    "copy_link" -> copy(l, "Link copied")
+                    "copy_clean" -> copy(cleanLink(l), "Copied without tracking")
+                    "share" -> shareText(l)
+                    "bookmark" -> BrowserData.toggle(a, l)
+                    "background_tab" -> backgroundTab(l)
+                    "open_tab" -> { newTab(); go(l) }
+                    "open_outside" -> openOutside(l)
+                    "translate" -> { newTab(); go("https://translate.google.com/translate?sl=auto&tl=en&u=" + Uri.encode(l)) }
+                    "old_copy" -> { newTab(); go("https://web.archive.org/web/2/" + l) }
+                    "ask_claude" -> ask("https://claude.ai/new?q=", l)
+                    "ask_chatgpt" -> ask("https://chatgpt.com/?q=", l)
+                    else -> return "error: unknown action $verb"
+                }
+            }
+        }
+        return "ok"
+    }
+
+    private fun backgroundTab(link: String) {
+        val name = "Tab ${++tabCount}"
+        tabs.add(name)
+        saved[key(name)] = link   // loads when the tab is first opened
+        persistTabs()
+        updateChrome()
+        Toast.makeText(a, "Opened in background", Toast.LENGTH_SHORT).show()
+    }
+
+    /** Opens an assistant with the question filled in. */
+    private fun ask(base: String, link: String) {
+        newTab()
+        go(base + Uri.encode("Summarize this page: $link"))
+    }
+
+    private fun cleanLink(link: String): String {
+        val u = Uri.parse(link)
+        if (!u.isHierarchical) return link
+        val tracking = setOf("fbclid", "gclid", "igshid", "igsh", "mc_cid", "mc_eid", "msclkid")
+        val parts = u.encodedQuery?.split('&') ?: return link
+        val kept = parts.filterNot { val n = it.substringBefore('='); n.startsWith("utm_") || n in tracking }
+        if (kept.size == parts.size) return link
+        return u.buildUpon().encodedQuery(kept.joinToString("&").ifEmpty { null }).build().toString()
+    }
+
+    /** Fetches the picture itself, so it can be shared or pasted as a picture and not as a link. */
+    private fun withImage(image: String, agent: String, guess: String, toClipboard: Boolean) {
+        val cookie = AccountProfiles.cookies(webs[key()] ?: return).getCookie(image)
+        Toast.makeText(a, "Getting image…", Toast.LENGTH_SHORT).show()
+        Thread {
+            val result = runCatching {
+                val c = URL(image).openConnection() as HttpURLConnection
+                c.connectTimeout = 15000
+                c.readTimeout = 15000
+                c.setRequestProperty("User-Agent", agent)
+                cookie?.let { c.setRequestProperty("Cookie", it) }
+                require(c.responseCode == 200)
+                val mime = c.contentType?.substringBefore(';')?.takeIf { it.startsWith("image/") } ?: guess
+                val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime) ?: "jpg"
+                val file = File(a.cacheDir, "shared_${System.currentTimeMillis()}.$ext")
+                c.inputStream.use { input -> file.outputStream().use { input.copyTo(it) } }
+                FileProvider.getUriForFile(a, a.packageName + ".share", file) to mime
+            }.getOrNull()
+            a.runOnUiThread {
+                if (result == null) {
+                    Toast.makeText(a, "Could not get this image", Toast.LENGTH_SHORT).show()
+                } else if (toClipboard) {
+                    a.getSystemService(ClipboardManager::class.java)
+                        .setPrimaryClip(ClipData.newUri(a.contentResolver, "image", result.first))
+                    Toast.makeText(a, "Image copied", Toast.LENGTH_SHORT).show()
+                } else {
+                    val send = Intent(Intent.ACTION_SEND).setType(result.second)
+                        .putExtra(Intent.EXTRA_STREAM, result.first)
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    send.clipData = ClipData.newRawUri("image", result.first)
+                    runCatching { a.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) }
+                }
+            }
+        }.start()
+    }
+
+    /** Pictures embedded in the page itself (data: addresses) cannot go through DownloadManager. */
+    private fun saveDataImage(data: String) {
+        val saved = Build.VERSION.SDK_INT >= 29 && runCatching {
+            val mime = data.substringAfter("data:").substringBefore(';').substringBefore(',')
+            require(data.substringBefore(',').endsWith(";base64"))
+            val bytes = Base64.decode(data.substringAfter(','), Base64.DEFAULT)
+            val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime) ?: "img"
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, "image_${System.currentTimeMillis()}.$ext")
+                put(MediaStore.Downloads.MIME_TYPE, mime)
+            }
+            val uri = a.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)!!
+            a.contentResolver.openOutputStream(uri)!!.use { it.write(bytes) }
+        }.isSuccess
+        Toast.makeText(a, if (saved) "Saved to Downloads" else "Could not save this image", Toast.LENGTH_SHORT).show()
+    }
 
     /** Opens window.open() sign-ins in a dialog that shares the account and can talk back to the page. */
     private fun popupChrome() = object : WebChromeClient() {
@@ -625,14 +823,7 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
                 w.setFindListener { active, total, _ ->
                     if (w === webs[key()]) findCount.text = if (total == 0) "0/0" else "${active + 1}/$total"
                 }
-                w.setOnLongClickListener {
-                    val hit = w.hitTestResult
-                    val link = hit.extra
-                    when {
-                        hit.type == WebView.HitTestResult.SRC_ANCHOR_TYPE && link != null -> { linkSheet(link); true }
-                        else -> false
-                    }
-                }
+                w.setOnLongClickListener { longPress(w) }
                 host.addView(w, FrameLayout.LayoutParams(-1, -1))
                 PageFit.attach(w)
                 w.setDownloadListener { link, agent, disposition, mime, _ -> BrowserData.download(w, link, agent, disposition, mime) }

@@ -420,7 +420,7 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
                 val typed = tool("type_text", buildJsonObject { put("text", m.text); put("submit", "false") })
                 if (!typed) return false
                 awaitTap(svc, "post", maxWaitMs = 1_500L)
-                    .also { if (!it) why = "Typed "${m.text}" but could not find the Post button." }
+                    .also { if (!it) why = "Typed \"${m.text}\" but could not find the Post button." }
             }
             else -> false
         }

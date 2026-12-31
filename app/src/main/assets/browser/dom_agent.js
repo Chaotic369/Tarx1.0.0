@@ -519,6 +519,21 @@
       }
       if (cmd === 'scroll') { scrollBy(0, (a.up ? -0.8 : 0.8) * innerHeight); return 'ok'; }
       if (cmd === 'find') return window.find(a.text) ? 'ok' : 'not found';
+      if (cmd === 'item') {
+        const t = String(a.target || '').toLowerCase().trim();
+        if (!t || /^(this |the |current )?page$/.test(t)) return JSON.stringify({ link: location.href, image: '', text: document.title });
+        const m = t.match(/^(?:the |this |that )?(?:(first|second|third|fourth|\d+)(?:st|nd|rd|th)? )?(?:image|photo|picture)(?: (\d+))?$/);
+        let el;
+        if (m) {
+          const imgs = [...document.images].filter(i => i.getBoundingClientRect().width > 80 && visible(i));
+          const n = m[1] ? ({ first: 1, second: 2, third: 3, fourth: 4 }[m[1]] || Number(m[1])) : Number(m[2] || 0);
+          el = n ? imgs[n - 1] : imgs.find(inView) || imgs[0];
+        } else el = pick(a.target);
+        if (!el) return 'error: not found';
+        const anchor = el.closest('a[href]') || el.querySelector('a[href]');
+        const img = el.tagName === 'IMG' ? el : el.querySelector('img');
+        return JSON.stringify({ link: anchor ? anchor.href : '', image: img ? img.currentSrc || img.src : '', text: label(el) });
+      }
       const e = pick(a.target);
       if (!e) return 'error: not found';
       e.scrollIntoView({ block: 'center', behavior: 'instant' });

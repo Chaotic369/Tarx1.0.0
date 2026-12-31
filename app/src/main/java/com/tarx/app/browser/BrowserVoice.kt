@@ -96,6 +96,11 @@ object BrowserVoice {
                 runCatching { s.activity.startActivity(Intent.createChooser(intent, null)) }
                 ok()
             }
+            "act" -> (p.agent()?.run("item", JSONObject().put("target", target)) { r ->
+                val item = runCatching { JSONObject(r) }.getOrNull()
+                if (item == null) done(r.ifBlank { "error: not found" })
+                else done(p.act(text.lowercase(), item.optString("link"), item.optString("image"), item.optString("text")))
+            }) ?: done("error: no page")
             "read_page" -> dom("page")
             "copy_reply" -> dom("lastReply")
             "stop_reply" -> dom("stop")
@@ -126,7 +131,7 @@ object BrowserVoice {
         }
     }
 
-    private val USES_PAGE = setOf("click", "type", "type_send", "send", "scroll_up", "scroll_down", "top", "bottom", "scroll_to", "find", "find_next", "fix_login", "show_numbers", "hide_numbers", "media", "select", "clear")
+    private val USES_PAGE = setOf("click", "type", "type_send", "send", "scroll_up", "scroll_down", "top", "bottom", "scroll_to", "find", "find_next", "fix_login", "show_numbers", "hide_numbers", "media", "select", "clear", "act")
     private val APP_HOSTS = Regex("(?i)(^|\\.)(music\\.youtube\\.com|spotify\\.com|wa\\.me|t\\.me|play\\.google\\.com)$")
     private val BROWSERS = listOf("chrome", "browser", "firefox", "brave", "emmx", "opera")
 
@@ -185,6 +190,17 @@ object BrowserVoice {
         match("(?:search|google)(?: for)? (.+?) (?:in|on) (?:the )?(?:browser|chrome)")?.let { return go("open", WebData.searchUrl(it[1])) }
         match("(?:open|show)(?: me)?(?: the| my)? (?:player|video)")?.let { if (TarxPlayer.active) return go("show_player") }
         if (!s.isOpen) return false
+        // the hold-menu actions, straight from speech
+        val picture = "((?:(?:first|second|third|fourth|\\d+(?:st|nd|rd|th)?) )?(?:image|photo|picture))"
+        match("(download|save|share|copy|search) (?:the |this |that )?$picture")?.let {
+            val verb = when (it[1].lowercase()) { "share" -> "share_image"; "copy" -> "copy_image"; "search" -> "search_image"; else -> "save_image" }
+            return go("act", it[2], verb)
+        }
+        match("(translate|bookmark|share) (?:this|the) page")?.let { return go("act", "page", it[1].lowercase()) }
+        match("(download|share|copy|bookmark|translate) (?:the )?link (?:of |for |to )?(.+)")?.let {
+            return go("act", it[2], it[1].lowercase().let { v -> if (v == "copy") "copy_link" else v })
+        }
+        match("open (.+) in (?:the )?background")?.let { return go("act", it[1], "background_tab") }
         match("(show|hide) numbers")?.let { return go("${it[1].lowercase()}_numbers") }
         match("(?:hide|close) (?:the )?browser")?.let { return go("hide") }
         match("(?:exit|close|leave) full ?screen")?.let { return go("exit_full") }
