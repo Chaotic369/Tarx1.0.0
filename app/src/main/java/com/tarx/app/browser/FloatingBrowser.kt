@@ -192,6 +192,9 @@ object FloatingBrowser {
         val s = slot ?: return
         closeMini()
         s.removeAllViews()
+        card.elevation = 6f * card.resources.displayMetrics.density   // soft shadow; it spills into the window's padding
+        s.clipChildren = false; s.clipToPadding = false
+        (s.parent as? android.view.ViewGroup)?.let { it.clipChildren = false; it.clipToPadding = false }
         s.addView(card, FrameLayout.LayoutParams(-1, -2))
     }
 

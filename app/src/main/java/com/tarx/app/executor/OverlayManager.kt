@@ -262,8 +262,11 @@ class OverlayManager(internal val ctx: Context) {
     }
 
     internal fun dp(v: Int) = (v * ctx.resources.displayMetrics.density).toInt()
-    /** Tarx draws no shadows. */
-    internal fun applyShadow(v: View, elevDp: Int = 9) { v.elevation = 0f }
+    /** A soft shadow behind a floating shape. */
+    internal fun applyShadow(v: View, elevDp: Int = 9) {
+        v.elevation = dp(elevDp).toFloat()
+        if (android.os.Build.VERSION.SDK_INT >= 28) { v.outlineAmbientShadowColor = 0x80000000.toInt(); v.outlineSpotShadowColor = 0x80000000.toInt() }
+    }
     internal fun shadowWrap(child: View, padH: Int = 12, padTop: Int = 10, padBot: Int = 14): FrameLayout =
         FrameLayout(child.context).apply {
             clipChildren = false; clipToPadding = false
@@ -421,7 +424,7 @@ class OverlayManager(internal val ctx: Context) {
             val cover = songArt?.takeIf { songTitle != null && songTint != null }
             if (cover != null && (blurred?.art !== cover)) blurred = com.tarx.app.browser.BlurArt(cover, surfRadius.toFloat(), (lastStyle?.opacity ?: 100).coerceIn(0, 100) * 255 / 100)
             surface.background = if (!open) null else if (cover != null) blurred else bg
-            surface.elevation = 0f
+            surface.elevation = if (open) dp(8).toFloat() else 0f
             val side = if (open) pad else pad - grow
             val edge = if (open) pad else pad + (maxOf(smallOrbPx, dp(28)) - smallOrbPx) / 2 - grow
             surface.setPadding(maxOf(side, 0), maxOf(edge, 0), maxOf(side, 0), maxOf(edge, 0))

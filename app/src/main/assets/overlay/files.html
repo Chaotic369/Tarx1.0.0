@@ -326,7 +326,12 @@ h1{font-size:18px;line-height:24px}
 #tree:not(.grid) .ck{width:14px;height:14px;margin:0 5px}
 .grid .g,.grid .tw,.grid .nf{display:none}
 #foot{font-size:10px;padding:4px 10px 8px}
-</style></head><body>
+</style><style id="soft-shadow">
+:root{--soft:0 8px 22px rgba(0,0,0,.34),0 2px 6px rgba(0,0,0,.20)}
+html[data-theme=light]{--soft:0 8px 22px rgba(15,23,42,.13),0 2px 6px rgba(15,23,42,.08)}
+.rd,#addr,#srch,.chip,.cat,#tree.grid .r,#fab,#acts,#clip,#card,.pill,.quick button,.grp,.kv,.seg,.field,#toast,#sh,#ed{box-shadow:var(--soft)!important}
+</style>
+</head><body>
 <div id="bd"></div>
 <section id="sh" aria-label="Files">
  <header id="hd">

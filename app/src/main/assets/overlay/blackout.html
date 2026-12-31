@@ -208,7 +208,12 @@ body.bdark .sys-tile.warn .sys-sub{color:#9a5b5b;background:transparent}
 </style><style>
 /* video orb, same frames as the floating overlay */
 #orbWrap canvas#orb{background:url('file:///android_asset/ui/orb.webp') center/125% no-repeat;filter:hue-rotate(var(--orbhue,0deg));transition:transform .3s}
-</style></head><body class="bdark hide-task-title hide-task-date hide-notes hide-stats">
+</style><style id="soft-shadow">
+:root{--soft:0 8px 22px rgba(0,0,0,.34),0 2px 6px rgba(0,0,0,.20)}
+html[data-theme=light]{--soft:0 8px 22px rgba(15,23,42,.13),0 2px 6px rgba(15,23,42,.08)}
+.htimer-card,#tdcard,#syscard,.sys-tile,.np,.npa,.npv-artbox,#nav,#edrow button,#bt button{box-shadow:var(--soft)!important}
+</style>
+</head><body class="bdark hide-task-title hide-task-date hide-notes hide-stats">
 <div id="dim"></div>
 <div id="glow"></div>
 <div id="stage"><div id="stack">
