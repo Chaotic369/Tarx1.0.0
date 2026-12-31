@@ -458,7 +458,7 @@ class InstantGrammar(private val lexicon: () -> Lexicon) : Grammar<InstantStep> 
         // Strip trailing "on next reel" / "on this reel" / "on it" so only the comment text is typed
         var nextReel = false
         val joined = raw.joinToString(" ")
-        val suffix = Regex("(?:\s+(?:on|in)\s+(?:the\s+)?(next|this|that)?\s*(?:reel|video|post|it))+$").find(joined)
+        val suffix = Regex("(?:\\s+(?:on|in)\\s+(?:the\\s+)?(next|this|that)?\\s*(?:reel|video|post|it))+$").find(joined)
         val cleanText = if (suffix != null) {
             if (suffix.groupValues[1] == "next") nextReel = true
             joined.substring(0, suffix.range.first).trim()
