@@ -161,6 +161,27 @@ class LiveSession(internal val app: TarxApp) {
     private val heldText = StringBuffer()
     /** Counts spoken "stop"s; a running batch or retry loop quits when it changes. */
     @Volatile private var stopSeq = 0
+
+    /** Tool steps in progress, so Stop can cut one off midway and not only before the next one. */
+    private val runningTools: MutableSet<Job> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    private fun cutRunningTools() = runningTools.forEach { it.cancel() }
+
+    private suspend fun stoppable(name: String, block: suspend () -> Res): Res = supervisorScope {
+        val run = async(Dispatchers.Default) { block() }
+        runningTools += run
+        try {
+            // A stuck step must not freeze the whole task.
+            withTimeoutOrNull(if (name == "run_steps") 120_000L else 45_000L) { run.await() }
+                ?: Res(false, "FAILED: this step timed out and may have partly run. Look at the screen before repeating it.", name)
+        } catch (e: CancellationException) {
+            currentCoroutineContext().ensureActive()
+            Res(false, "Stopped by the user; this step may have partly run. Do nothing more.", name)
+        } finally {
+            run.cancel()
+            runningTools -= run
+        }
+    }
     /** "Keep scrolling until I say stop": one gentle swipe every couple of seconds. */
     private var autoScroll: kotlinx.coroutines.Job? = null
     private val SCROLL_STOP = Regex("(?i)\\b(?:stop|ruko|ruk ja(?:o)?|bas)\\b")
@@ -533,6 +554,8 @@ class LiveSession(internal val app: TarxApp) {
         com.tarx.app.browser.HumanCheck.cancel()
         scope.launch {
             stopSeq++; TaskPlan.clear(app); app.controller.stop()
+            cutRunningTools(); autoScroll?.cancel(); fastJob?.cancel(); songJob?.cancel()
+            instant.stop(); if (instantStream) instant.start()
             if (localMode) local.submit("stop") else { armSuppress(); clearPlayback() }
             addEntry("info", "Stopped")
             app.overlay.setLiveMode(OverlayManager.ORB_LISTENING)
@@ -3339,9 +3362,7 @@ class LiveSession(internal val app: TarxApp) {
                 val key = "$name $args"
                 val r0 = chainDone(name, args) ?: unseen.remove(key)?.takeIf { System.currentTimeMillis() - it.second < 15_000L }?.first ?: run {
                     suppressUntil = 0L
-                    // A stuck step must not freeze the whole task.
-                    withTimeoutOrNull(if (name == "run_steps") 120_000L else 45_000L) { withContext(Dispatchers.Default) { exec(name, args) } }
-                        ?: Res(false, "FAILED: this step timed out and may have partly run. Look at the screen before repeating it.", name)
+                    stoppable(name) { exec(name, args) }
                 }
                 val r1 = if (name == "read_screen" || name == "look_screen" || name == "ai_step") r0 else decided(name, args, r0)
                 // Retry cap. A result that waits on the user is neither a failure nor a success, and a tap with no visible change is not counted (games and drawn views).
@@ -3486,7 +3507,7 @@ class LiveSession(internal val app: TarxApp) {
         val song = kind == "you" && !localMode && (openLinkFromLive(buf.toString()) || songFromLive(buf.toString()))
         if (kind == "you") com.tarx.app.executor.OtpCode.heard(Roman.of(buf.toString()))
         if (kind == "you") com.tarx.app.executor.MistakeBook.heard(app.filesDir, Roman.of(buf.toString()))
-        if (kind == "you") { speechSeq++; if (InstantSteps.isStop(buf.toString())) { stopSeq++; TaskPlan.clear(app); app.controller.stop(); autoScroll?.cancel() } }
+        if (kind == "you") { speechSeq++; if (InstantSteps.isStop(buf.toString())) { stopSeq++; TaskPlan.clear(app); app.controller.stop(); cutRunningTools(); autoScroll?.cancel() } }
         if (kind == "you" && !localMode && standbyCommand(buf.toString())) return
         if (kind == "you" && addressed(buf.toString())) askedAt = System.currentTimeMillis()
         val aiFirst = Shortcuts.aiFirst(app)

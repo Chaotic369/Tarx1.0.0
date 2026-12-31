@@ -64,3 +64,10 @@ html[data-theme] #setb .slist{overflow:hidden}
 html[data-theme] #setb .slist>.acc{background:none!important;border-radius:0!important}
 html[data-theme] #setb .slist>.acc+.acc{border-top:1px solid var(--line)!important}
 .tu-row>.sw{flex:none}
+
+/* Light theme: white cards and a white caption box on the home screen, lifted by a visible shadow.
+   The two dummy ids outrank the flat-design "no shadow" rules above. */
+html[data-theme=light] body :is(#_a#_b,#hcap,#hstate,#home .card,#home .np,#home .todo-card,#home .htimer-card,#home .sys-tile,#nv,#nvfab){
+  background-color:#fff!important;
+  box-shadow:0 1px 3px rgba(22,28,55,.10),0 8px 22px rgba(22,28,55,.12)!important}
+html[data-theme=light] body :is(#_a#_b,#hcap){background:#fff!important;border-radius:var(--r);margin-inline:2px}

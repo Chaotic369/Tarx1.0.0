@@ -279,6 +279,8 @@ object AppAtlas {
         if (query.isNotBlank()) out += query.trim()
         if (q.isNotBlank() && !q.equals(query.trim(), true)) out += q
         val key = pkgOrWeb.orEmpty()
+        if (IconBook.isCamera(key)) out.addAll(IconBook.labels(key, q))
+        out.addAll(IconBook.inApp(key, q))
         APPS[key]?.get(q)?.let { out.addAll(it) }
         WEBSITES[key]?.get(q)?.let { out.addAll(it) }
         if (key.startsWith("web:")) {
@@ -286,6 +288,7 @@ object AppAtlas {
             WEBSITES.entries.firstOrNull { (k, _) -> host.endsWith(k.removePrefix("web:")) }?.value?.get(q)?.let { out.addAll(it) }
         }
         UNIVERSAL[q]?.let { out.addAll(it) }
+        out.addAll(IconBook.labels(key, q))
         return out.toList()
     }
 }

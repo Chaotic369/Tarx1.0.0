@@ -130,6 +130,7 @@ fun OverlayManager.setLiveMode(m: Int) {
                 main.removeCallbacks(idleToTimer); main.postDelayed(idleToTimer, 2200L)
             }
         }
+        if (m != 0) card?.tv?.let { if (it.text.toString() == "Connecting…") it.text = "Listening…" }
         card?.refreshTray()
         hideEdgeGlow()
     }

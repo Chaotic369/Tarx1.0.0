@@ -206,7 +206,9 @@ internal fun OverlayManager.addCard(style: OverlayStyle, onEnd: () -> Unit, time
     accentLight = ColorUtils.blendARGB(acc, Color.WHITE, 0.25f); liveAccent = acc; lastAccentHex = prefs.accent
     val v = this@addCard.LiveCard(svc ?: ctx, onEnd, timerOnly)
     v.orb.accent = acc
-    v.tv.text = if (timerOnly) "" else "Connecting…"
+    val live = LiveStatus.mode.value
+    v.orb.mode = live
+    v.tv.text = if (timerOnly) "" else if (live != 0) "Listening…" else "Connecting…"
     v.applyLook(style, WidgetLook.from(prefs.widgets))
     v.setTimer(lastTimer)
     v.showFace(timerOnly || (timerModeOn && !forceOrbOverTimer))

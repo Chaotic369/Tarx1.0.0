@@ -22,7 +22,8 @@ object LabelMatch {
         setOf("back", "navigate up", "go back"), setOf("more", "overflow"), setOf("menu", "navigation drawer", "open navigation drawer"))
 
     /** The other words that mean [key]: "back" also answers to "navigate up". */
-    fun synonyms(key: String): Set<String> = SAME.firstOrNull { key in it }?.minus(key).orEmpty()
+    fun synonyms(key: String): Set<String> = SAME.firstOrNull { key in it }?.minus(key).orEmpty() +
+        IconBook.labels("", key).map { key(it) }.filter { it != key && !risky(it) }
 
     private fun core(s: String): String {
         val k = key(s)

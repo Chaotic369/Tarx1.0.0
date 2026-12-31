@@ -33,7 +33,6 @@ const PAGES=[
  {h:'Make it yours',p:'Changes apply as you tap.',b:()=>'<div class="tu-orb"></div><div class="tu-chips">'+['light','dark','system'].map(m=>'<button class="chip'+(themeMode()===m?' p':'')+'" data-tu="theme" data-v="'+m+'">'+ti({light:'sun',dark:'moon',system:'phone'}[m])+m[0].toUpperCase()+m.slice(1)+'</button>').join('')+'</div><div class="tu-dots">'+ACC.slice(0,8).map(c=>'<button aria-label="'+c[0]+'" class="'+(ACCNOW===c[1]?'on':'')+'" style="background:'+c[1]+'" data-tu="accent" data-v="'+c[1]+'"></button>').join('')+'</div>'},
  {h:'Let Tarx help',p:'Allow what you want to use. You can change this in Settings.',b:()=>'<div id="tuP" style="display:grid;gap:8px">'+permHtml()+'</div>'},
  {h:'Connect Gemini',p:'Paste your API key. It is saved encrypted on your phone.',b:()=>'<input class="f" id="tuKey" type="password" placeholder="'+(S.prefs.hasGeminiKey?'Key saved. Paste to replace':'Gemini API key')+'"><div class="tu-chips"><button class="chip p" data-tu="key">Save key</button><button class="chip" data-tu="get">Get a free key</button></div><div class="tu-said" id="tuS"></div>'},
- {h:'Try a command',p:'Practice only. Nothing on your phone changes.',b:()=>'<div class="tu-orb"></div><div class="tu-said" id="tuS" aria-live="polite">Pick one to say</div><div class="tu-chips">'+Object.keys(DEMO).map(k=>'<button class="chip" data-tu="say" data-v="'+k+'">'+ti({'Open YouTube':'play','Search lofi':'search','Set a 5 minute timer':'timer','Go home':'home'}[k])+k+'</button>').join('')+'</div>'},
  {h:'So much more',p:'Ten groups, from calls to research. Explore now or later from Settings.',b:()=>'<div class="tu-orb"></div><div class="tu-chips"><button class="btn g" data-gd="open">Explore every feature</button></div>'},
  {h:'The floating bubble',p:'Tap it 4 times to black out the screen. Then drag it onto ✕ to close.',b:()=>'<div class="tu-pad"><div id="tuX">'+ic('x')+'</div><button id="tuB" aria-label="Practice bubble"></button><div id="tuK" data-tu="wake">Tap to return</div></div><div class="tu-said" id="tuS">Start with 4 quick taps</div>',run:bubble}];
 
@@ -47,7 +46,7 @@ function bubble(){const b=$('tuB'),x=$('tuX');let s,dx=0,dy=0,n=0,last=0;
 function show(n,dir=30){i=n;clearTimeout(timer);const P=PAGES[i];
   if(!only)save({...load(),page:i});
   root.querySelector('.tu-bar i').style.transform='scaleX('+(i+1)/PAGES.length+')';
-  const body=root.querySelector('.tu-body');body.innerHTML='<span class="pl-ic tu-badge">'+ti(['spark','palette','shield','key','mic','grid','bubble'][i])+'</span><h1>'+P.h+'</h1><p>'+P.p+'</p>'+P.b();body.scrollTop=0;anim(body,dir);
+  const body=root.querySelector('.tu-body');body.innerHTML='<span class="pl-ic tu-badge">'+ti(['spark','palette','shield','key','grid','bubble'][i])+'</span><h1>'+P.h+'</h1><p>'+P.p+'</p>'+P.b();body.scrollTop=0;anim(body,dir);
   body.querySelectorAll('.tu-orb').forEach(orb);P.run&&P.run();
   root.querySelector('[data-tu=back]').hidden=only||!i;
   root.querySelector('[data-tu=next]').textContent=only?'Done':i===PAGES.length-1?'Show me around':'Continue'}
