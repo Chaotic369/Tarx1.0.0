@@ -341,8 +341,15 @@ class LiveSession(internal val app: TarxApp) {
     internal fun wake() {
         if (!standby) return
         standby = false; strictName = false; muteTurn = false; askedAt = System.currentTimeMillis()
+        forgetOldTask()
         if (cardClosed) { cardClosed = false; showCard(app.latestPrefs) }
     }
+    /** Waking up is a fresh start: an unfinished checklist from before must not run again. A task still working is left alone. */
+    private fun forgetOldTask() {
+        if (toolsRunning > 0) return
+        TaskPlan.clear(app); TaskGuard.onPlan("clear"); follow.stop()
+    }
+
     /** Last transcript piece of the sentence that put Tarx to sleep. */
     @Volatile internal var armedChunkAt = 0L
     /** Runs a standby voice command. While asleep only "end session" works without the name. */
@@ -548,6 +555,7 @@ class LiveSession(internal val app: TarxApp) {
             keepJob = scope.launch { while (isActive && active.value) { delay(2_000L); if (busyNow()) askedAt = System.currentTimeMillis() } }   // a long task keeps the 40 s window fresh, so it starts counting only when the task is over
             if (source != "Always on" && source != "ModeSwitch") standby = false
             if (source != "Always on" && !standby) askedAt = System.currentTimeMillis()   // started on purpose (wake word, tap): the first command needs no "Tarx"
+            if (resumeHandle == null && source != "ModeSwitch") forgetOldTask()
             epoch++
             val token = epoch
             started = System.currentTimeMillis(); sid = started; endedAt = 0; actionCount = 0
@@ -881,7 +889,8 @@ class LiveSession(internal val app: TarxApp) {
                 val duplex = liveModel == DuplexSocket.MODEL   // Duplex keeps talking while the phone works; only sends and payments are held
                 if (calls.any { c -> ((c as? JsonObject)?.get("name") as? JsonPrimitive)?.contentOrNull.let { it != null && (it in IRREVERSIBLE_TOOLS || (!duplex && (it in BATCH_SCREEN_MOVERS || it == "window_manage"))) } }) holdReply = true
                 instant.modelActs(); instantEnd(); if (!duplex) clearPlayback(); toolsRunning++; executing = true
-                scope.launch { try { runCalls(calls) } finally { toolsRunning--; executing = false } }
+                val moves = calls.count { c -> ((c as? JsonObject)?.get("name") as? JsonPrimitive)?.contentOrNull in BATCH_SCREEN_MOVERS }
+                scope.launch { try { runCalls(calls) } finally { toolsRunning--; executing = false; if (moves > 0) followUp(moves) } }
             }
             ((o["toolCallCancellation"] as? JsonObject)?.get("ids") as? JsonArray)?.forEach { id -> (id as? JsonPrimitive)?.contentOrNull?.let { cancelledCalls += it } }
             val sc = o["serverContent"] as? JsonObject ?: return@runCatching
@@ -917,6 +926,8 @@ class LiveSession(internal val app: TarxApp) {
                 heldAudio.clear(); heldText.setLength(0)
             }
             val replyAtEnd = if (turnDone && lastKind == "tarx" && !muteTurn && !(liveModel == DuplexSocket.MODEL && toolsRunning > 0)) buf.toString().trim() else ""
+            if (sc["modelTurn"] != null || sc["outputTranscription"] != null) follow.modelSpoke(System.currentTimeMillis())
+            if (turnDone) follow.turnEnded(System.currentTimeMillis(), TaskGuard.waitingOnUser(replyAtEnd))
             if (turnDone) { suppressUntil = 0L; muteTurn = false; turnAudioOpen = false
                 // Show Tarx's reply on the overlay only when no step is still running, so "done" cannot come early.
                 if (toolsRunning == 0 && lastKind == "tarx" && buf.isNotBlank()) app.overlay.updateLive("Tarx: " + buf.toString().trim().takeLast(110))
@@ -979,6 +990,29 @@ class LiveSession(internal val app: TarxApp) {
                     ws?.send(buildJsonObject { putJsonObject("realtimeInput") { put("text", "(App note: no step has run for a while. ${TaskPlan.note(app)}. Read the screen and do the next open step, or say in one short sentence what is blocking it.)") } }.toString())
             }
             } finally { if (awake.isHeld) awake.release() }
+        }
+    }
+
+    private val follow = FollowThrough()
+    private var followJob: Job? = null
+
+    /** After screen actions: if the model then goes quiet, send it back to the screen (see [FollowThrough]). */
+    private fun followUp(actions: Int) {
+        // Duplex takes no text in mid-session, and the on-device engine has no model to ask.
+        if (localMode || liveModel == DuplexSocket.MODEL) return
+        follow.acted(speechSeq, System.currentTimeMillis(), actions)
+        if (followJob?.isActive == true) return
+        val stopAt = stopSeq; val token = epoch
+        followJob = scope.launch {
+            while (isActive && active.value && token == epoch && stopSeq == stopAt) {
+                delay(1_000L)
+                if (!ready || standby) continue
+                val multiPart = TaskGuard.multiPart(recentUserText.ifBlank { lastUserText })
+                if (!follow.due(speechSeq, System.currentTimeMillis(), toolsRunning > 0 || turnAudioOpen, multiPart)) continue
+                addEntry("info", "Checking that the task is really finished", false)
+                ws?.send(buildJsonObject { putJsonObject("realtimeInput") { put("text", FollowThrough.CHECK) } }.toString())
+            }
+            follow.stop()
         }
     }
 
@@ -1578,6 +1612,7 @@ class LiveSession(internal val app: TarxApp) {
             if (name == "web_fetch" || name == "browser" || name == "play_song")
                 return Res(false, "NOT DONE: the user asked for $other, so Tarx's own browser, player and cards are not used. Call open_url with a direct link (it opens in $other), for example https://www.youtube.com/results?search_query=WORDS, then tap on its screen.", name)
         }
+        youTubeBlock(name, a)?.let { return Res(false, it, name) }
         if (name !in setOf("remember_rule", "forget_rule", "list_rules")) {
             RuleGuard.blocked(app.settings.userRulesCache, "$name $a")?.let { return Res(false, "BLOCKED by the user's rule \"$it\". Do not try another way.", name) }
         }
@@ -1595,7 +1630,23 @@ class LiveSession(internal val app: TarxApp) {
                     }
                 }
             } ?: "error: the page did not answer"
-            return Res(!result.startsWith("error"), result.take(8000), "browser " + arg("action"))
+            // After an action, hand back the new page at once, so no second call and no look at the screen is needed.
+            var out = result
+            if (result == "ok" && arg("action") in setOf("click", "type", "type_send", "select", "clear", "send", "scroll_up", "scroll_down", "scroll_to", "top", "bottom", "back", "forward", "reload", "open")) {
+                suspend fun ask(what: String): String = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                    kotlinx.coroutines.withTimeoutOrNull(1500) {
+                        kotlinx.coroutines.suspendCancellableCoroutine<String> { c ->
+                            com.tarx.app.browser.BrowserVoice.command(what, "", "", arg("pane")) { r -> if (c.isActive) c.resumeWith(Result.success(r)) }
+                        }
+                    }
+                } ?: ""
+                kotlinx.coroutines.delay(250)   // let a navigation or a submit begin
+                var tries = 0
+                while (tries++ < 20 && ask("quiet") != "yes") kotlinx.coroutines.delay(120)
+                val page = ask("snapshot")
+                if (page.startsWith("url:")) out = "ok\n$page"
+            }
+            return Res(!result.startsWith("error"), out.take(12000), "browser " + arg("action"))
         }
         if (name == "play_song") {
             val song = (a["query"] as? JsonPrimitive)?.contentOrNull.orEmpty().trim()
@@ -3334,6 +3385,25 @@ class LiveSession(internal val app: TarxApp) {
     @Volatile private var browserAt = 0L
 
     /** The outside browser this request is for: named now, or named in the last 2 minutes and still in front. */
+    private val YT_WORD = Regex("(?i)\\b(?:youtube|you tube|yt)\\b")
+    private val YT_APP = Regex("(?i)\\b(?:(?:youtube|you tube|yt) app|open (?:the )?(?:youtube|you tube|yt)(?! ?music)|(?:youtube|yt) (?:kholo|khol do|open karo))\\b")
+
+    /** The YouTube app opens only when the user's words ask for it. A song plays inside Tarx. Null = allowed. */
+    private fun youTubeBlock(tool: String, args: JsonObject): String? {
+        fun v(k: String) = (args[k] as? JsonPrimitive)?.contentOrNull.orEmpty().lowercase()
+        val target = when (tool) {
+            "launch_app" -> v("appName").replace(" ", "").let { "youtube" in it && "music" !in it }
+            "open_url" -> Regex("(?:^|[/.])(?:youtube\\.com|youtu\\.be)").containsMatchIn(v("url")) && "music.youtube" !in v("url")
+            else -> false
+        }
+        if (!target || askedBrowser() != null) return null
+        val said = userNow()
+        if (YT_APP.containsMatchIn(said)) return null
+        val song = SongPlay.query(said) != null || DefaultsTalk.wantsSong(said)
+        if (!song && (YT_WORD.containsMatchIn(said) || Regex("(?i)\\b(?:link|url|video|download)\\b").containsMatchIn(said))) return null
+        return "NOT DONE: the user did not ask for the YouTube app. For music call play_song with the song's name; it plays inside Tarx. Do not open YouTube another way."
+    }
+
     private fun askedBrowser(): String? {
         val now = System.currentTimeMillis()
         OutsideBrowser.named(userNow())?.let { browserName = it; browserAt = now; return it }
@@ -3347,7 +3417,8 @@ class LiveSession(internal val app: TarxApp) {
         // Choosing the player is saved in every mode, accuracy too.
         DefaultsTalk.newDefault(Roman.of(heard))?.let { saveMusic(it, Roman.of(heard)); return false }
         // Accuracy mode: the AI hears the whole sentence first; nothing runs from half-heard words.
-        if (!localMode && com.tarx.app.data.SpeedMode.accurate(app)) return false
+        // Exception to the line above: a plain "play <name>" starts at once.
+        if (!localMode && com.tarx.app.data.SpeedMode.accurate(app) && SongPlay.query((TarxGate.strip(heard) ?: heard).trim()) == null) return false
         val said = (TarxGate.strip(heard) ?: heard).trim()
         if (songJob?.isActive == true && DefaultsTalk.halts(said)) {
             songJob?.cancel(); songUntil = 0L; suppressUntil = 0L; muteTurn = false

@@ -46,6 +46,14 @@ object WebData {
         else -> searchUrl(input)
     }
 
+    private val VIDEO = Regex("(?:youtube\\.com/(?:watch\\?(?:[^#]*&)?v=|shorts/)|youtu\\.be/)([A-Za-z0-9_-]{11})")
+
+    /** The top video of a fresh search is buffered silently, so "play it" has nothing left to fetch. */
+    private fun readyTop(ctx: Context) {
+        val id = (0..4).firstNotNullOfOrNull { i -> LastSearch.address(i)?.let { VIDEO.find(it)?.groupValues?.get(1) } } ?: return
+        TarxPlayer.prepare(ctx.applicationContext, id)
+    }
+
     private suspend fun space(ctx: Context): BrowserWorkspace? {
         fun ready() = BrowserVoice.space?.takeIf { it.isOnScreen() }
         ready()?.let { return it }
@@ -168,7 +176,7 @@ object WebData {
             if (q.isNotEmpty()) withContext(Dispatchers.IO) { Cards.find(q, at) }?.let { k ->
                 present(JSONObject().put("card", k))
                 val rows = k.getJSONArray("rows")
-                LastSearch.set(q, listOf(k.optString("play")) + (0 until rows.length()).map { rows.getJSONObject(it).optString("url") })
+                LastSearch.set(q, listOf(k.optString("play")) + (0 until rows.length()).map { rows.getJSONObject(it).optString("url") }); readyTop(ctx)
                 val body = k.optString("big").ifBlank { (0 until rows.length()).joinToString("\n") { rows.getJSONObject(it).let { r -> r.getString("top") + ": " + r.getString("body") } } }
                     .ifBlank { k.getString("title") }
                 spokenText = body.replace('\n', ' ').take(280)
@@ -186,7 +194,7 @@ object WebData {
                 }
                 if (found != null) {
                     present(found.card)
-                    found.card.optJSONArray("results")?.let { r -> LastSearch.set(q, (0 until r.length()).map { r.getJSONObject(it).optString("url") }) }
+                    found.card.optJSONArray("results")?.let { r -> LastSearch.set(q, (0 until r.length()).map { r.getJSONObject(it).optString("url") }); readyTop(ctx) }
                     lastQuery = q.lowercase()
                     lastAt = SystemClock.elapsedRealtime()
                     spokenText = found.card.optJSONArray("results")?.optJSONObject(0)?.optString("snippet").orEmpty().replace('\n', ' ').take(280)
@@ -247,7 +255,7 @@ object WebData {
             present(d)
             d.optJSONArray("results").let { r ->
                 val links = if (r == null) emptyList() else (0 until r.length()).map { r.getJSONObject(it).optString("url") }
-                if (q.isNotEmpty()) LastSearch.set(q, links.ifEmpty { listOf(d.optString("url")) })
+                if (q.isNotEmpty()) { LastSearch.set(q, links.ifEmpty { listOf(d.optString("url")) }); readyTop(ctx) }
             }
             lastQuery = q.lowercase()
             lastAt = SystemClock.elapsedRealtime()

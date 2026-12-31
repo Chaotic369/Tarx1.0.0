@@ -203,10 +203,10 @@ class MainActivity : ComponentActivity() {
     }
     override fun onWindowFocusChanged(hasFocus: Boolean) { super.onWindowFocusChanged(hasFocus); if (hasFocus) hideBars() }
     override fun onResume() { super.onResume(); askStreamForAccuracy(); Thread { runCatching { com.tarx.app.sound.SoundService.ensure(applicationContext) } }.start(); hideBars(); if (::bridge.isInitialized) bridge.emit("resume", JsonNull) }
-    /** Gemini sees every page through the live stream. Android wants consent each time, so ask once per app start, unless switched off. */
+    /** Gemini sees every page through the live stream. Android wants consent each time, so ask once per app start, unless switched off. Never while a voice session is running: the dialog would cover the task. */
     private fun askStreamForAccuracy() {
         window.decorView.postDelayed({
-            if (!streamAsked && !isFinishing && getSharedPreferences("tarx_stream", MODE_PRIVATE).getBoolean("wanted", true) && !com.tarx.app.assistant.ScreenStream.active) {
+            if (!streamAsked && !isFinishing && !com.tarx.app.TarxApp.get(this).live.active.value && getSharedPreferences("tarx_stream", MODE_PRIVATE).getBoolean("wanted", true) && !com.tarx.app.assistant.ScreenStream.active) {
                 streamAsked = true
                 runCatching { requestProjection() }
             }

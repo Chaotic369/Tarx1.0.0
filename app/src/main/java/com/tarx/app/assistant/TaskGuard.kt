@@ -10,8 +10,8 @@ object TaskGuard {
     private const val TOTAL_LIMIT = 200
     /** Longest checklist, and how many of its open steps are spelled out at a time. */
     const val MAX_STEPS = 150
-    private const val GATE_WORDS = 25
-    private const val GATE_JOINTS = 3
+    private const val GATE_WORDS = 12
+    private const val GATE_JOINTS = 2
     private const val SHOWN = 8
 
     private var armed = false
@@ -83,6 +83,9 @@ object TaskGuard {
             "(through use_tool if it is not in your tool list) with every part of user_request, in order, as step => text that proves it (=> - when no screen text can). " +
             "Then carry out step 1."
     }
+
+    /** "open this and do that": more than one thing was asked. */
+    fun multiPart(request: String) = JOINTS.containsMatchIn(request)
 
     fun allowedBeforePlan(tool: String) = tool in BEFORE_PLAN
 

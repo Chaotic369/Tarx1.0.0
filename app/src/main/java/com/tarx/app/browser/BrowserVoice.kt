@@ -103,6 +103,7 @@ object BrowserVoice {
             "top", "bottom" -> dom("edge", JSONObject().put("up", action == "top"))
             "scroll_to" -> dom("show", JSONObject().put("target", target))
             "snapshot" -> dom("snapshot")
+            "quiet" -> dom("quiet")
             "show_numbers" -> dom("numbers")
             "hide_numbers" -> dom("hideNumbers")
             "media" -> dom("media", JSONObject().put("op", text.lowercase()))
