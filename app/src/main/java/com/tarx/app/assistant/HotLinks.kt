@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import com.tarx.app.TarxApp
+import com.tarx.app.data.AppDef
 import org.json.JSONArray
 import org.json.JSONObject
 
