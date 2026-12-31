@@ -165,6 +165,7 @@ class TarxAccessibilityService : AccessibilityService() {
     private var eyeJob: Job? = null
     private val hotRequests = Channel<Long>(Channel.UNLIMITED)
     private val hotLearn = AtomicBoolean(false)
+    private val urgentRefresh = AtomicBoolean(false)
     private val changed = Channel<AccessibilityNodeInfo>(16, kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST)
     private var patchJob: Job? = null
 
@@ -187,8 +188,13 @@ class TarxAccessibilityService : AccessibilityService() {
     fun scheduleHotRefresh(delayMs: Long = 110L, learn: Boolean = true) {
         if (learn) hotLearn.set(true)
         val active = listening()
-        if (active || AccuracyFlag.on) look()
-        val wait = if (active) delayMs.coerceAtLeast(45L) else delayMs.coerceAtLeast(250L)
+        // While 1 FPS ScreenStream is active in Instant mode, skip continuous background ML Kit OCR (on-demand OCR still runs if a tap misses).
+        if (AccuracyFlag.on || (active && !com.tarx.app.assistant.ScreenStream.active)) look()
+        val wait = when {
+            active && (urgentRefresh.get() || delayMs <= 20L) -> delayMs.coerceAtLeast(15L)
+            active -> delayMs.coerceAtLeast(35L)
+            else -> delayMs.coerceAtLeast(250L)
+        }
         hotRequests.trySend(wait)
     }
 
@@ -209,10 +215,15 @@ class TarxAccessibilityService : AccessibilityService() {
                     due = minOf(due, SystemClock.uptimeMillis() + next)
                 }
                 while (hotRequests.tryReceive().isSuccess) { }   // one read answers everything queued so far
+                val urgent = urgentRefresh.getAndSet(false)
                 val began = SystemClock.uptimeMillis()
                 refreshNow(hotLearn.getAndSet(false))
                 val took = SystemClock.uptimeMillis() - began
-                delay(if (active) took.coerceIn(80L, 250L) else took.coerceIn(250L, 1_000L))
+                delay(when {
+                    active && urgent -> 15L
+                    active -> took.coerceIn(60L, 180L)
+                    else -> took.coerceIn(250L, 1_000L)
+                })
                 if (active) runCatching { com.tarx.app.assistant.ScreenMapper.offer(TarxApp.get(this@TarxAccessibilityService), hotScope) }
             }
         }
@@ -248,7 +259,7 @@ class TarxAccessibilityService : AccessibilityService() {
         if (!listening() && !AccuracyFlag.on) return
         eyeAgain.set(true)
         if (HotFrame.onStreamFrame == null) {
-            HotFrame.onStreamFrame = { if (listening() || AccuracyFlag.on) look() }
+            HotFrame.onStreamFrame = { if (AccuracyFlag.on) look() }
         }
         if (eyeJob?.isActive == true) return
         eyeJob = hotScope.launch {
@@ -417,13 +428,14 @@ class TarxAccessibilityService : AccessibilityService() {
             val app = runCatching { TarxApp.get(this) }.getOrNull()
             val listeningNow = app != null && (app.live.active.value || app.controller.state.value.listening)
             if (windowSwitch) HotCache.clearPatches()
-            if (listeningNow && !windowSwitch && (e.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED || e.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED)) {
+            if (listeningNow && (windowSwitch || e.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED || e.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED)) {
                 runCatching { e.source }.getOrNull()?.let { startPatchWorker(); changed.trySend(it) }
             }
             if (windowSwitch) {
-                scheduleHotRefresh(30L)
+                if (listeningNow) urgentRefresh.set(true)
+                scheduleHotRefresh(if (listeningNow) 15L else 120L)
             } else if (listeningNow) {
-                scheduleHotRefresh(50L)
+                scheduleHotRefresh(35L)
             } else {
                 scheduleHotRefresh(300L, learn = false)   // idle: debounced refresh without starving foreground apps
             }

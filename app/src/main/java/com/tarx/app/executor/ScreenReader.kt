@@ -123,6 +123,14 @@ object ScreenIndex {
     @Volatile var movedAt = 0L
     fun invalidate(moved: Boolean = false) { if (moved) movedAt = android.os.SystemClock.elapsedRealtime(); stamp.touch(moved) }
 
+    private val verSeq = java.util.concurrent.atomic.AtomicLong(0L)
+    /** Monotonic version bumped whenever publish() or HotCache.patch() updates RAM. Lets multi-step chains react instantly. */
+    val version = kotlinx.coroutines.flow.MutableStateFlow(0L)
+    fun bumpVersion() { version.value = verSeq.incrementAndGet() }
+
+    /** O(1) RAM PIN/password check using the live HotCache snapshot (zero Binder IPC). */
+    fun isPinFast(): Boolean = "[password]" in snapshot.description || SecureScreen.asksPin(snapshot.nodes.map { it.label })
+
     /** O(1) lookup by #index for tap_node / drag_node. */
     fun get(i: Int): IndexedNode? = snapshot.byIdx[i] ?: last.firstOrNull { it.idx == i }
 
@@ -165,6 +173,7 @@ object ScreenIndex {
         last = nodes
         hasWebView = webFound
         hasLoader = loaderFound
+        bumpVersion()
         onCache?.invoke()
     }
 }
@@ -282,11 +291,12 @@ object ScreenReader {
         learn: Boolean = true,
     ): String {
         val pkg = d.currentPackage() ?: "?"
-        if (allowCache && !ScreenIndex.dirty) {
+        if (allowCache) {
             val snap = ScreenIndex.snapshot
+            val age = System.currentTimeMillis() - snap.updatedAt
             if (snap.description.isNotEmpty() &&
                 snap.pkg == pkg &&
-                System.currentTimeMillis() - snap.updatedAt <= CACHE_FRESH_MS
+                ((!ScreenIndex.dirty && age <= CACHE_FRESH_MS) || (!ScreenIndex.stamp.moved(snap.mark) && age <= 220L))
             ) {
                 return snap.description
             }

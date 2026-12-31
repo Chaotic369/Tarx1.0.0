@@ -28,6 +28,7 @@ object HotCache {
             for (c in n.children) { if (budget <= 0) return; go(c) }
         }
         runCatching { go(root) }
+        if (added) ScreenIndex.bumpVersion()
         return added
     }
 
@@ -42,29 +43,38 @@ object HotCache {
         return hit?.takeIf { System.currentTimeMillis() - it.at <= PATCH_MAX_AGE_MS }
     }
 
-    private fun live(svc: TarxAccessibilityService, name: String): UiNode? = runCatching {
+    private fun liveWithLabel(svc: TarxAccessibilityService, name: String): Pair<UiNode, String>? = runCatching {
         if (LabelMatch.risky(name)) return null
         val snap = ScreenIndex.snapshot
-        // Unchanged screen: the read answers alone. Changed: only the element's own name counts, and the app is asked about twins.
         val current = current(snap)
+        val unmoved = !ScreenIndex.stamp.moved(snap.mark)
         if (!current && snap.names.isNumbered(name)) return null
-        val sameApp = current || svc.rootInActiveWindow?.packageName?.toString() == snap.pkg
-        val at = if (sameApp) snap.names.find(name, sameNameOnly = !current) else ElementIndex.NONE
-        if (current && at == ElementIndex.AMBIGUOUS) return null
+        val sameApp = current || unmoved || svc.rootInActiveWindow?.packageName?.toString() == snap.pkg
+        val at = if (sameApp) snap.names.find(name, sameNameOnly = !(current || unmoved)) else ElementIndex.NONE
+        if (at == ElementIndex.AMBIGUOUS) return null
         val cached = snap.nodes.getOrNull(at)?.takeIf { it.clickable || it.editable }
         if (!current && cached?.seen != null) return null   // its words came from an older picture
         val patch = if (cached != null || current) null else patched(name)
         val label = cached?.label ?: patch?.label ?: return null
-        if (LabelMatch.risky(label) || (!current && LiveTap.ambiguous(svc, name))) return null
+        if (LabelMatch.risky(label)) return null
+        // Skip Binder ambiguity walk when snapshot is unmoved (ElementIndex already ruled out twins in RAM).
+        val needLiveTwins = !current && (cached == null || !unmoved)
+        if (needLiveTwins && LiveTap.ambiguous(svc, name)) return null
         val node = (cached?.handle ?: patch?.node)?.fresh() ?: return null
-        node.takeIf {
+        val valid = node.takeIf {
             val nowLabel = if (it.password) label else ScreenReader.labelOf(it).first
             val sameLabel = nowLabel == label ||
                 (nowLabel.isNotBlank() && label.isNotBlank() && NameKey.of(nowLabel).startsWith(NameKey.of(label)))
             it.visible && it.enabled && sameLabel &&
                 (cached == null || it.viewId == cached.target.viewId)   // a recycled view is another element
-        }
+        } ?: return null
+        valid to label
     }.getOrNull()
+
+    private fun live(svc: TarxAccessibilityService, name: String): UiNode? = liveWithLabel(svc, name)?.first
+
+    /** Verified live UiNode + label straight from RAM HotCache (0 tree walks). Used by multi-step tasks. */
+    fun findLive(svc: TarxAccessibilityService, name: String): Pair<UiNode, String>? = liveWithLabel(svc, name)
 
     fun has(svc: TarxAccessibilityService, name: String): Boolean = live(svc, name) != null
 

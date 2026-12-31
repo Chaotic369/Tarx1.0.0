@@ -65,8 +65,8 @@ onStateChange:function(e){var t=e.target;if(t===P){if(held&&e.data===1){t.pauseV
 onError:function(e){if(e.target===P)err=e.data;else cued=null}}})}
 function onYouTubeIframeAPIReady(){P=make('p',function(){ready=true;P.ok=true;if(want)tarxLoad(want)});Q=make('q',function(){Q.ok=true;if(cued)tarxCue(cued)})}
 function settle(){if(!ramp)return;clearInterval(ramp);ramp=0;Q.stopVideo();Q.setVolume(100);P.setVolume(100);loadQ()}
-function tarxLoad(id){var pre=held===id&&!err;held=null;want=id;err=0;if(ready){settle();P.unMute();P.setVolume(100);if(pre)P.playVideo();else P.loadVideoById(id)}}
-function tarxPrep(id){if(!ready||held===id||(want&&!held&&P.getPlayerState()!==0))return;want=id;held=id;err=0;P.mute();P.loadVideoById(id)}
+function tarxLoad(id){if(cued===id&&Q&&Q.ok&&tarxCross(id,120))return;var pre=held===id&&!err;held=null;want=id;err=0;if(ready){settle();P.unMute();P.setVolume(100);if(pre)P.playVideo();else P.loadVideoById(id)}}
+function tarxPrep(id){if(!ready||held===id)return;if(want&&!held&&P.getPlayerState()!==0){if(cued!==id&&Q&&Q.ok)tarxCue(id);return}want=id;held=id;err=0;P.mute();P.loadVideoById(id)}
 function tarxCue(id){cued=id;if(!ramp)loadQ()}
 function loadQ(){if(cued&&Q&&Q.ok){Q.mute();Q.loadVideoById(cued)}}
 function tarxCross(id,ms){if(cued!==id||!Q||!Q.ok)return false;settle();var o=P;P=Q;Q=o;cued=null;want=id;held=null;err=0;
@@ -382,18 +382,19 @@ return d&&d.video_id===id&&P.getPlayerState()===1&&P.getCurrentTime()>0.05?'play
         false
     }
 
-    /** A slow network can start a song after [play] gave up: look again before calling it failed. */
+    /** A slow network can start a song after [play] gave up: brief check before falling back to the next result. */
     suspend fun startedLate(ctx: Context, id: String?, query: String): Boolean = withContext(Dispatchers.Main) {
         val mine = turn
-        repeat(12) {
+        val checks = if (exo(ctx)) 2 else 4
+        repeat(checks) {
             if (mine != turn || !active) return@withContext false
-            val moving = withTimeoutOrNull(600L) {
+            val moving = withTimeoutOrNull(400L) {
                 suspendCancellableCoroutine<Boolean> { c ->
-                    status { now, position, _, paused -> if (c.isActive) c.resume((id == null || now == id) && !paused && position > 300L) }
+                    status { now, position, _, paused -> if (c.isActive) c.resume((id == null || now == id) && !paused && position > 250L) }
                 }
             } == true
             if (moving) { PlayerService.send(ctx, PlayerService.PLAYING, query, id); return@withContext true }
-            delay(500)
+            delay(250)
         }
         false
     }

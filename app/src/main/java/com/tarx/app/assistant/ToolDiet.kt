@@ -12,10 +12,11 @@ object ToolDiet {
     /** false = send every tool in full, as before. */
     const val ON = true
     private const val SIZE = 22
-    private val ALWAYS = listOf("show_visual", "research_places", "run_steps", "launch_app", "read_screen", "look_screen", "tap_element", "tap_node", "tap_coordinates",
-        "type_text", "press_key", "scroll", "wait_until", "global_action", "system_action", "end_session", "chess_play", "web_fetch", "tarx_gesture", "task_plan", "play_song")
+    private val ALWAYS = listOf("run_steps", "run_skill", "launch_app", "open_url", "tap_element", "tap_node", "tap_coordinates",
+        "type_text", "press_key", "scroll", "wait_until", "read_screen", "look_screen", "global_action", "system_action",
+        "whatsapp_message", "call", "play_song", "web_fetch", "tarx_timer", "tarx_gesture", "end_session")
     /** Fill the remaining places until real use says otherwise. */
-    private val DEFAULTS = listOf("tarx_timer", "web_search", "open_url", "whatsapp_message", "call", "run_skill")
+    private val DEFAULTS = listOf("web_search", "show_visual", "research_places", "chess_play", "task_plan")
     private val HELPERS = setOf("find_tool", "use_tool")
 
     class Split(val tools: JsonArray, val note: String)
@@ -51,7 +52,8 @@ object ToolDiet {
         if (!ON) return Split(all, "")
         val names = all.map { it.name() }
         val used = prefs(c).all.mapNotNull { (k, v) -> (v as? Int)?.let { k to it } }.sortedByDescending { it.second }.map { it.first }
-        val keep = (ALWAYS + used + DEFAULTS).distinct().filter { it in names }.take(SIZE).toSet()
+        val base = if (com.tarx.app.data.SpeedMode.accurate(c)) listOf("task_plan") + ALWAYS else ALWAYS
+        val keep = (base + used + DEFAULTS).distinct().filter { it in names }.take(SIZE).toSet()
         val rest = all.filter { it.name() !in keep }.mapNotNull { it as? JsonObject }
         val tools = all.filter { it.name() in keep } +
             helper("find_tool", "Gives the full description and inputs of a tool from the MORE TOOLS list.", "name" to "Tool name from the list") +

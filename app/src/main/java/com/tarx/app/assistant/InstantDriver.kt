@@ -210,7 +210,7 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
      * No wait at all: the first words of a name start a song, and each longer or corrected version replaces it.
      * True when this text was a song request and has been dealt with.
      */
-    private fun songNow(words: String): Boolean {
+    private fun songNow(words: String, isFinal: Boolean = false): Boolean {
         if (OutsideBrowser.named(words) != null) return false
         if (com.tarx.app.executor.ScreenItems.parse(words) != null) return false
         val said = Roman.of(TarxGate.strip(words) ?: words).lowercase().trim().trimEnd('.', '!', '?')
@@ -219,11 +219,15 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
         if (q.startsWith("next") || q.startsWith("previous") || q.startsWith("store")) return false
         if (Defaults.question(app, q, SongPlay.named()) != null) return false   // it must ask which app first
         engine.swallow(words)
-        if (q == songPlayed) return true
+        SongPlay.prefetch(app, said)
+        if (q == songPlayed && !isFinal) return true
+        if (q == songPlayed && isFinal && songNowJob?.isActive != true) return true
         songPlayed = q
         val named = SongPlay.named()
-        songNowJob?.cancel()   // the newest words win: never queued behind a half name
-        songNowJob = live.scope.launch {
+        val waitMs = if (isFinal || SongPlay.known(app, q)) 0L else 220L
+        songNowJob?.cancel()   // newest words win, while prefetch stays warm in background
+        songNowJob = live.scope.launch(Dispatchers.Default) {
+            if (waitMs > 0L) kotlinx.coroutines.delay(waitMs)
             if (SongPlay.play(app, q, named)) { lastPkg = app.packageName; lastPkgAt = System.currentTimeMillis(); Beep.ack(live.scope) }
         }
         return true
@@ -232,7 +236,7 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
     /** The recogniser's final text for an utterance, before the engine takes it. */
     fun finalText(words: String) {
         typedNow = null
-        if (songPlayed != null) songNow(words)
+        if (songPlayed != null) songNow(words, isFinal = true)
         songPlayed = null
     }
 

@@ -18,6 +18,7 @@ import com.tarx.app.executor.TarxAccessibilityService
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.encodeToString
@@ -175,9 +176,13 @@ class LiveSession(internal val app: TarxApp) {
     private val PAY_YES = Regex("(?i)^(yes|yeah|yep|yup|haan|han|ha|haa|ji|ji haan|kar do|karo|kar de|confirm|confirmed|pay|pay it|go ahead|ok|okay|theek hai|sure|do it)[.! ]*$")
     private val PAY_RX = Regex("(?i)\\b(pay|paying|proceed|confirm|submit|send|transfer|done|ok|verify|approve|continue)\\b|✓|✔|➔|→")
     private val PAY_CTX = Regex("(?i)upi pin|enter.{0,12}\\bpin\\b|\\bmpin\\b|proceed to pay|pay now|confirm payment|\\bpaying\\b|send money|make payment")
-    /** True when the screen asks for a PIN or password: nothing from it is photographed or sent anywhere. */
+    /** True when the screen asks for a PIN or password: checks RAM HotCache in 0 ms first to avoid Binder IPC storms. */
     private suspend fun isPinScreen(drv: ScreenDriver): Boolean = runCatching {
-        val nodes = drv.root()?.walk()?.toList().orEmpty()
+        val snap = ScreenIndex.snapshot
+        if (snap.nodes.isNotEmpty() && System.currentTimeMillis() - snap.updatedAt < 3_000L) {
+            return@runCatching ScreenIndex.isPinFast()
+        }
+        val nodes = drv.root()?.walk()?.take(400)?.toList().orEmpty()
         nodes.any { it.password } || com.tarx.app.executor.SecureScreen.asksPin(nodes.flatMap { listOfNotNull(it.text, it.contentDesc) })
     }.getOrDefault(false)
 
@@ -302,7 +307,12 @@ class LiveSession(internal val app: TarxApp) {
         if (step.type != StepType.TAP && step.type != StepType.SUBMIT) return
         val l = label.ifBlank { step.target?.text ?: step.target?.contentDesc ?: "" }.trim()
         if (step.type == StepType.TAP && (l.isBlank() || !PAY_RX.containsMatchIn(l))) return
-        val onPayScreen = runCatching { drv.root()?.walk()?.any { n -> listOf(n.text, n.contentDesc).any { t -> t != null && PAY_CTX.containsMatchIn(t) } } == true }.getOrDefault(false)
+        val snap = ScreenIndex.snapshot
+        val onPayScreen = if (snap.nodes.isNotEmpty() && System.currentTimeMillis() - snap.updatedAt < 2_500L) {
+            snap.nodes.any { n -> PAY_CTX.containsMatchIn(n.label) || n.target.contentDesc?.let { PAY_CTX.containsMatchIn(it) } == true }
+        } else {
+            runCatching { drv.root()?.walk()?.take(600)?.any { n -> listOf(n.text, n.contentDesc).any { t -> t != null && PAY_CTX.containsMatchIn(t) } } == true }.getOrDefault(false)
+        }
         if (!onPayScreen) return
         requirePayApproval()
     }
@@ -849,7 +859,7 @@ class LiveSession(internal val app: TarxApp) {
                 // The user can always interrupt, except in "only act when I say Tarx" mode.
                 put("activityHandling", "START_OF_ACTIVITY_INTERRUPTS")
                 // Accuracy mode: frames sent during silence must reach the model too (2.5 models drop them by default).
-                if (com.tarx.app.data.SpeedMode.accurate(app) || ScreenStream.active) put("turnCoverage", if ("2.5" in liveModel) "TURN_INCLUDES_ALL_INPUT" else "TURN_INCLUDES_AUDIO_ACTIVITY_AND_ALL_VIDEO")
+                put("turnCoverage", if ("2.5" in liveModel) "TURN_INCLUDES_ALL_INPUT" else "TURN_INCLUDES_AUDIO_ACTIVITY_AND_ALL_VIDEO")
             }
             // Extras share the fastVad fallback: if the server refuses the setup, it is retried without them.
             putJsonArray("tools") {
@@ -1123,7 +1133,7 @@ class LiveSession(internal val app: TarxApp) {
         addEntry("info", "Live session started")
         app.overlay.setLiveMode(OverlayManager.ORB_LISTENING)
         ready = true
-        ScreenStream.sink = { b64 -> ready && android.os.SystemClock.elapsedRealtime() >= numberedShotUntil && !streamPinBlocked() && ws?.send("""{"realtimeInput":{"video":{"data":"$b64","mimeType":"image/jpeg"}}}""") == true }
+        ScreenStream.sink = { b64 -> val sock = ws; ready && !standby && !held && toolsRunning == 0 && !executing && sock != null && sock.queueSize() <= 16_384L && android.os.SystemClock.elapsedRealtime() >= numberedShotUntil && !streamPinBlocked() && sock.send("""{"realtimeInput":{"video":{"data":"$b64","mimeType":"image/jpeg"}}}""") }
         startPlayer()
         startBuddyLoop()
         startNodeFeed()
@@ -1178,8 +1188,8 @@ class LiveSession(internal val app: TarxApp) {
         nodeJob = scope.launch(Dispatchers.Default) {
             var sent = ""; var paused = false
             while (ready && active.value) {
-                delay(350L)
-                if (localMode || standby || toolsRunning > 0 || !ScreenStream.active) continue
+                delay(650L)
+                if (localMode || standby || toolsRunning > 0 || !ScreenStream.active || !com.tarx.app.executor.AccuracyFlag.on) continue
                 runCatching {
                     val drv = TarxAccessibilityService.instance?.driver() ?: return@runCatching
                     if (isPinScreen(drv)) {
@@ -1188,7 +1198,7 @@ class LiveSession(internal val app: TarxApp) {
                     }
                     paused = false
                     val snap = ScreenIndex.snapshot
-                    if (snap.nodes.isEmpty() || ScreenIndex.dirty || snap.pkg != drv.currentPackage()) return@runCatching
+                    if (snap.nodes.isEmpty() || ScreenIndex.stamp.moved(snap.mark) || snap.pkg != drv.currentPackage()) return@runCatching
                     val sig = snap.pkg + snap.nodes.joinToString { "${it.idx}|${it.label}|${it.cx},${it.cy}" }
                     if (sig == sent) return@runCatching
                     val frame = ScreenStream.latest()?.first ?: return@runCatching
@@ -1547,24 +1557,27 @@ class LiveSession(internal val app: TarxApp) {
                 else -> 850L
             }
             var lastRefresh = 0L
-            while (stopSeq == stopAt && active.value && System.currentTimeMillis() - began < maxMs) {
+            while (stopSeq == stopAt && active.value) {
                 if (com.tarx.app.executor.HotCache.has(svc, q) || ScreenIndex.findLocal(q) != null) return
                 val now = System.currentTimeMillis()
-                if (inStepChain && ScreenIndex.dirty && now - lastRefresh >= 160L) {
+                val left = maxMs - (now - began)
+                if (left <= 0L) return
+                if (inStepChain && ScreenIndex.dirty && now - lastRefresh >= 140L) {
                     lastRefresh = now
                     svc.refreshNow()
                     if (com.tarx.app.executor.HotCache.has(svc, q) || ScreenIndex.findLocal(q) != null) return
                 }
-                if (!inStepChain && !ScreenIndex.hasLoader && now - drv.lastUiEventMs() >= 350L && now - began >= 250L) return
-                delay(if (inStepChain) 30L else 50L)
+                if (!inStepChain && !ScreenIndex.hasLoader && now - drv.lastUiEventMs() >= 300L && now - began >= 200L) return
+                val ver = ScreenIndex.version.value
+                withTimeoutOrNull(minOf(left, if (inStepChain) 80L else 120L)) { ScreenIndex.version.first { it != ver } }
             }
         }
 
         /**
-         * Waits reactively right after a screen-changing step in [runSteps] and returns the instant the next screen
-         * updates or the next step's target button becomes available (no blind fixed sleep, no extra AI round).
+         * Event-driven HotCache wait after a screen-changing step in [runSteps]: wakes up the exact millisecond
+         * background HotCache.patch() or ScreenIndex.publish() sees the new screen or target element.
          */
-        private suspend fun waitForChainUpdate(prevTool: String, prevEv: Long, prevPkg: String, nextCall: Pair<String, JsonObject>, stopAt: Int) {
+        private suspend fun waitForChainUpdate(prevTool: String, prevEv: Long, prevPkg: String, prevVer: Long, nextCall: Pair<String, JsonObject>, stopAt: Int) {
             val svc = TarxAccessibilityService.instance ?: return
             val nextQuery = when (nextCall.first) {
                 "tap_element", "hold_element" -> (nextCall.second["query"] as? JsonPrimitive)?.contentOrNull.orEmpty()
@@ -1575,23 +1588,26 @@ class LiveSession(internal val app: TarxApp) {
             val began = System.currentTimeMillis()
             var sawEvent = false
             var refreshedAt = 0L
-            while (stopSeq == stopAt && active.value && System.currentTimeMillis() - began < maxWait) {
+            while (stopSeq == stopAt && active.value) {
                 val now = System.currentTimeMillis()
-                if (nextQuery.isNotEmpty() && (com.tarx.app.executor.HotCache.has(svc, nextQuery) || (!ScreenIndex.dirty && ScreenIndex.findLocal(nextQuery) != null))) return
+                val left = maxWait - (now - began)
+                if (left <= 0L) return
+                val curVer = ScreenIndex.version.value
+                val changedCache = curVer != prevVer
+                if (nextQuery.isNotEmpty() && (com.tarx.app.executor.HotCache.has(svc, nextQuery) || (changedCache && ScreenIndex.findLocal(nextQuery) != null))) return
                 val evNow = svc.lastUiEventMs
                 val pkgNow = ScreenIndex.snapshot.pkg
-                if (evNow != prevEv || (prevTool == "launch_app" && pkgNow != prevPkg && pkgNow.isNotBlank())) {
+                if (changedCache || evNow != prevEv || (prevTool == "launch_app" && pkgNow != prevPkg && pkgNow.isNotBlank())) {
                     sawEvent = true
                 }
+                if (sawEvent && nextQuery.isEmpty() && changedCache && !ScreenIndex.hasLoader) return
                 if (sawEvent && ScreenIndex.dirty && now - refreshedAt >= 120L) {
                     refreshedAt = now
                     svc.refreshNow()
                     if (nextQuery.isEmpty()) return
                     if (com.tarx.app.executor.HotCache.has(svc, nextQuery) || ScreenIndex.findLocal(nextQuery) != null) return
-                } else if (sawEvent && nextQuery.isEmpty() && !ScreenIndex.dirty) {
-                    return
                 }
-                delay(25L)
+                withTimeoutOrNull(minOf(left, 80L)) { ScreenIndex.version.first { it != curVer } }
             }
         }
 
@@ -1614,7 +1630,7 @@ class LiveSession(internal val app: TarxApp) {
                     "back" -> "press_key" to args("key" to "BACK")
                     "home" -> "press_key" to args("key" to "HOME")
                     else -> if (x.isEmpty()) null else when (op) {
-                        "open" -> "launch_app" to args("appName" to x)
+                        "open" -> "launch_app" to args("appName" to x, "fast" to "true")
                         "tap" -> "tap_element" to args("query" to x)
                         "hold" -> "hold_element" to args("query" to x)
                         "type" -> "type_text" to args("field" to x, "text" to f.getOrElse(2) { "" })
@@ -1637,13 +1653,14 @@ class LiveSession(internal val app: TarxApp) {
                     val svc = TarxAccessibilityService.instance
                     val prevEv = svc?.lastUiEventMs ?: 0L
                     val prevPkg = ScreenIndex.snapshot.pkg
+                    val prevVer = ScreenIndex.version.value
                     val r = exec(call.first, call.second)
                     val label = if (call.first == "type_text") "type" else line
                     done.append("${i + 1}. $label: ${if (r.ok) "ok" else "stopped"} (${System.currentTimeMillis() - began} ms)\n")
                     if (!r.ok || com.tarx.app.executor.Outcome.bad(r.note) || com.tarx.app.executor.Outcome.noEffect(r.note))
                         return Res(false, "FAILED: stopped at step ${i + 1} of ${plan.size}: ${r.note.take(300)}\nFinish from the current screen; do not repeat earlier steps.\n$done", desc)
                     if (i < plan.lastIndex && call.first in setOf("launch_app", "tap_element", "hold_element", "press_key", "scroll")) {
-                        waitForChainUpdate(call.first, prevEv, prevPkg, plan[i + 1].second, stopAt)
+                        waitForChainUpdate(call.first, prevEv, prevPkg, prevVer, plan[i + 1].second, stopAt)
                     }
                 }
             } finally {
@@ -1788,6 +1805,47 @@ class LiveSession(internal val app: TarxApp) {
             resolved = null; facts = null; thumbAt = null; thumbBefore = null
             val checkable = step.type == StepType.TAP || step.type == StepType.LONG_PRESS
             val size = drv.screenSize()
+            val single = step.type == StepType.TAP && step.mode == null
+            val exactMode = com.tarx.app.data.SpeedMode.accurate(app)
+            // Zero-tree-walk HotCache fast path: if we already have the verified live UiNode (non-switch, outside Accuracy mode),
+            // click it directly using RAM snapshot metadata instead of doing 3-4 redundant Binder full-tree walks.
+            if (single && directNode != null && !exactMode) {
+                val live = runCatching {
+                    val wantLabel = label.split(" · ").first().trim()
+                    directNode.fresh()?.takeIf { n ->
+                        n.visible && n.enabled && n.checked == null &&
+                            (wantLabel.isEmpty() || n.password ||
+                                ScreenReader.labelOf(n).first.contains(wantLabel, ignoreCase = true) ||
+                                n.text?.contains(wantLabel, ignoreCase = true) == true ||
+                                n.contentDesc?.contains(wantLabel, ignoreCase = true) == true)
+                    }
+                }.getOrNull()
+                if (live != null) {
+                    val dupKeyFast = dupCheck(drv, step, label)
+                    val ramTexts = ScreenIndex.snapshot.nodes.mapNotNull { it.label.takeIf { l -> l.isNotBlank() } }.toSet()
+                    val tapNameFast = label.ifBlank { step.target?.text ?: step.target?.contentDesc ?: "" }.split(" · ").first()
+                    val tapPkgFast = ScreenIndex.snapshot.pkg.ifBlank { drv.currentPackage().orEmpty() }
+                    com.tarx.app.executor.MistakeBook.refuse(app.filesDir, tapPkgFast, tapNameFast, ramTexts, userNow())?.let { throw StepFailure(it) }
+                    if (live.click()) {
+                        dupKeyFast?.let { dupGuard.record(it) }
+                        com.tarx.app.executor.MistakeBook.tapped(tapPkgFast, tapNameFast, ramTexts)
+                        val b = live.bounds
+                        resolved = Match(live, b.cx, b.cy, "text")
+                        exploreGate.result(true)
+                        val steady = tapPkgFast.isNotBlank() && tapPkgFast != "android" && !tapPkgFast.contains("systemui") && !tapPkgFast.contains("permissioncontroller")
+                        val savedTarget = Target(
+                            viewId = live.viewId,
+                            text = live.text?.takeIf { it.isNotBlank() } ?: label.takeIf { it.isNotBlank() },
+                            contentDesc = live.contentDesc?.takeIf { it.isNotBlank() },
+                            relX = b.cx.toFloat() / size.first,
+                            relY = b.cy.toFloat() / size.second,
+                        )
+                        val recStep = step.copy(target = savedTarget)
+                        trace.add(if (steady) recStep.copy(pkgAfter = tapPkgFast) else recStep, tapPkgFast)
+                        return "VERIFIED: tapped ${label.ifBlank { step.target?.describe().orEmpty() }}"
+                    }
+                }
+            }
             val root0 = if (checkable) drv.root() else null   // one read, shared by dupCheck, the expected-text check and the F9 state read
             val dupKey = dupCheck(drv, step, label, root0)
             val beforeTexts = if (checkable) Expect.texts(root0, size) else emptySet()
@@ -1796,7 +1854,6 @@ class LiveSession(internal val app: TarxApp) {
             val tapPkg = drv.currentPackage().orEmpty()
             if (checkable) com.tarx.app.executor.MistakeBook.refuse(app.filesDir, tapPkg, tapName, beforeTexts, userNow())?.let { throw StepFailure(it) }
             // F9: a switch / checkbox / lock is read before the tap (already as asked = no tap) and again after it (the real state is reported).
-            val single = step.type == StepType.TAP && step.mode == null
             val chk = if (single) ToggleState.read(root0, step.target, label, size) else null
             val wantNow = if (chk != null) ToggleState.wanted(userNow().ifBlank { trace.hint }, chk.label) else null
             val wordQ = (if (label.isNotBlank()) label else step.target?.text ?: step.target?.contentDesc).orEmpty().split(" · ").first()
@@ -2024,8 +2081,11 @@ class LiveSession(internal val app: TarxApp) {
                                         else (byAlias ?: if (cached != null || com.tarx.app.data.SpeedMode.accurate(app)) null else ScreenMapper.find(q))?.takeIf { it.label.isBlank() || !com.tarx.app.executor.LabelMatch.risky(it.label) }
                                     val chosen = if (ref) cached else mapped
                                     val pkgBefore = ScreenIndex.snapshot.pkg
-                                    val directHandle = if (dbl) null else (chosen ?: cached)?.takeIf { it.idx >= 0 }?.handle
-                                    act(Step(StepType.TAP, if (chosen != null) posTarget(chosen.idx) else Target(text = q, contentDesc = q), mode = if (dbl) "double" else null, timeoutMs = 1800, retries = 0), (chosen ?: cached)?.label.orEmpty(), directHandle)
+                                    val liveHot = if (!dbl && !ref && !com.tarx.app.data.SpeedMode.accurate(app)) com.tarx.app.executor.HotCache.findLive(svc, q) else null
+                                    val directHandle = liveHot?.first ?: if (dbl) null else (chosen ?: cached)?.takeIf { it.idx >= 0 }?.handle
+                                    val tapLbl = liveHot?.second ?: (chosen ?: cached)?.label.orEmpty().ifBlank { q }
+                                    val tapTarget = if (liveHot != null) Target(text = tapLbl, contentDesc = tapLbl) else if (chosen != null) posTarget(chosen.idx) else Target(text = q, contentDesc = q)
+                                    act(Step(StepType.TAP, tapTarget, mode = if (dbl) "double" else null, timeoutMs = 1800, retries = 0), tapLbl, directHandle)
                                         .let { note -> com.tarx.app.executor.TapRecall.note(pkgBefore, chosen ?: cached); note + pinAfterTap() } }
                                 "tap_node" -> { var i = d("index")?.toInt() ?: throw StepFailure("tap_node needs index"); val dbl = b("doubleTap"); desc = (if (dbl) "Double-tap " else "Tap ") + "#$i"
                                     var tapLabel = ScreenIndex.get(i)?.label.orEmpty()
@@ -2816,8 +2876,21 @@ class LiveSession(internal val app: TarxApp) {
                 var same = 0
                 val fast = InstantControls.instantOn(app)
                 val exact = com.tarx.app.data.SpeedMode.accurate(app)
-                while (true) {
-                    screen = com.tarx.app.data.SpeedLog.measure(com.tarx.app.data.SpeedLog.Stage.TREE_READ) { runCatching { drv?.snapshot().orEmpty() }.getOrDefault("") }
+                // If the background HotCache worker already published a fresh snapshot for this screen, reuse it in 0 ms.
+                val hotReuse = if (!exact && !waitLonger && !hasLook && svc != null) {
+                    val snap = ScreenIndex.snapshot
+                    val age = System.currentTimeMillis() - snap.updatedAt
+                    if (snap.description.isNotEmpty() && !ScreenIndex.stamp.moved(snap.mark) && !ScreenIndex.hasLoader && age <= 320L) snap.description else null
+                } else null
+                if (hotReuse != null) {
+                    screen = hotReuse
+                    sig = screen.lines().drop(1).joinToString("\n") { it.substringBefore(" ocr=\"") }
+                } else while (true) {
+                    screen = com.tarx.app.data.SpeedLog.measure(com.tarx.app.data.SpeedLog.Stage.TREE_READ) {
+                        if (svc != null && !exact) {
+                            runCatching { svc.refreshNow(); ScreenIndex.snapshot.description }.getOrDefault("")
+                        } else runCatching { drv?.snapshot().orEmpty() }.getOrDefault("")
+                    }
                     tries++
                     sig = screen.lines().drop(1).joinToString("\n") { it.substringBefore(" ocr=\"") }   // the first line (battery, keyboard...) may tick; the elements decide
                     val evQuiet = drv == null || (System.currentTimeMillis() - drv.lastUiEventMs()) >= com.tarx.app.executor.SettleTime.ms
@@ -3496,7 +3569,9 @@ class LiveSession(internal val app: TarxApp) {
         if (!last && (q.length < 3 || q.split(' ').all { it in NOT_YET_A_NAME })) return
         if (gating() && !addressed(words)) return
         SongPlay.prefetch(app, said)
-        scope.launch(Dispatchers.Main) { songFromLive(words, 0L, fromCaption = true) }   // no wait: a longer name replaces it
+        // Prefetch started at 0 ms; fire play() at 0 ms on end-of-speech (last/onQuiet), or after 260 ms settle on interim words so ExoPlayer never thrashes mid-title.
+        val settleMs = if (last || SongPlay.known(app, q)) 0L else 260L
+        scope.launch(Dispatchers.Main) { songFromLive(words, settleMs, fromCaption = true) }
     }
 
     /** Gemini Live sends no "final" for user speech: play once the transcript has stopped growing. */
@@ -3558,7 +3633,7 @@ class LiveSession(internal val app: TarxApp) {
         // The captions may have started this song already: the slower transcript must not start it again.
         val key = StreamText.squash(Roman.of(q))
         if (System.currentTimeMillis() - playedAt < 5_000L) {
-            val repeat = playedKey.startsWith(key)
+            val repeat = playedKey == key || playedKey.startsWith(key)
             val longer = key.startsWith(playedKey) && key != playedKey
             if (repeat || (!fromCaption && !longer)) return true
         }
@@ -3566,9 +3641,10 @@ class LiveSession(internal val app: TarxApp) {
         armSuppress(); clearPlayback()
         songUntil = System.currentTimeMillis() + SUPPRESS_MS
         SongPlay.prefetch(app, said)
-        songJob = scope.launch {
-            // long enough for the rest of the song name to arrive; a song played before starts at once, and a longer name replaces it
-            // no settle wait: a longer name cancels this and replaces the song
+        val waitMs = if (settle > 0L && !SongPlay.known(app, q)) settle else 0L
+        songJob = scope.launch(Dispatchers.Default) {
+            // Prefetch is already running in parallel; brief settle on mid-sentence partials prevents 3-4 consecutive ExoPlayer teardowns.
+            if (waitMs > 0L) delay(waitMs)
             if (!active.value) return@launch
             armSuppress(); clearPlayback(); muteTurn = true
             songUntil = System.currentTimeMillis() + SUPPRESS_MS
@@ -3937,8 +4013,17 @@ class LiveSession(internal val app: TarxApp) {
     @Volatile private var pinBlocked = false
     @Volatile private var pinCheckedAt = 0L
     private fun streamPinBlocked(): Boolean {
+        val snap = ScreenIndex.snapshot
+        if (snap.nodes.isNotEmpty() && System.currentTimeMillis() - snap.updatedAt < 3_000L) {
+            val b = ScreenIndex.isPinFast()
+            if (b != pinBlocked) {
+                pinBlocked = b
+                Perf.log("stream.privacy", detail = if (b) "PIN/password screen: stream frames paused" else "stream frames resumed")
+            }
+            return b
+        }
         val now = android.os.SystemClock.elapsedRealtime()
-        if (now - pinCheckedAt > 500L) {
+        if (now - pinCheckedAt > 800L) {
             pinCheckedAt = now
             scope.launch(Dispatchers.Default) {
                 val t0 = System.nanoTime()
@@ -3952,16 +4037,25 @@ class LiveSession(internal val app: TarxApp) {
         return pinBlocked
     }
 
-    /** Sends the annotated screenshot waiting after an action, or (when the live stream is on) the freshest stream frame. */
+    /** Sends the annotated screenshot waiting after an action, or (when the live stream is on) the freshest stream frame off the main thread. */
     private fun sendShot(shot: String?) {
         val fresh = shot == null
         if (fresh && !ScreenStream.active) return
         if (fresh && streamPinBlocked()) return
-        val s = shot ?: ScreenStream.forceJpeg() ?: return
-        if (!fresh) numberedShotUntil = android.os.SystemClock.elapsedRealtime() + if (com.tarx.app.executor.AccuracyFlag.on) 900L else 650L
+        if (fresh) {
+            scope.launch(Dispatchers.Default) {
+                val sock = ws ?: return@launch
+                if (!ready || standby || held || sock.queueSize() > 32_768L || streamPinBlocked()) return@launch
+                val s = ScreenStream.forceJpeg() ?: return@launch
+                sock.send("""{"realtimeInput":{"video":{"data":"$s","mimeType":"image/jpeg"}}}""")
+                Perf.log("live.frame.fresh", -1, "${s.length * 3 / 4 / 1024}KB from stream")
+            }
+            return
+        }
+        val s = shot ?: return
+        numberedShotUntil = android.os.SystemClock.elapsedRealtime() + if (com.tarx.app.executor.AccuracyFlag.on) 900L else 650L
         ws?.send("""{"realtimeInput":{"video":{"data":"$s","mimeType":"image/jpeg"}}}""")
-        Perf.log(if (fresh) "live.frame.fresh" else "live.frame.annotated", if (fresh) -1 else android.os.SystemClock.elapsedRealtime() - pendingShotAt,
-            "${s.length * 3 / 4 / 1024}KB" + if (fresh) " from stream" else " captured to sent")
+        Perf.log("live.frame.annotated", android.os.SystemClock.elapsedRealtime() - pendingShotAt, "${s.length * 3 / 4 / 1024}KB captured to sent")
     }
 
     private fun publish(partial: LiveEntry? = null) {

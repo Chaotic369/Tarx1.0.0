@@ -56,17 +56,34 @@ object Guards {
 
     object IndexGuard {
         fun check(e: IndexedNode, root: UiNode?, size: Pair<Int, Int>): IndexCheck {
-            if (root == null) return IndexCheck.Same("the screen could not be re-read, the remembered position was used")
             val (w, h) = size
-            val all = root.walk().filter { visibleOnScreen(it, w, h) }.toList()
+            val label = norm(e.label)
+            val id = e.target.viewId?.takeIf { it.isNotBlank() }
+            // Fast path: verify the live AccessibilityNodeInfo handle directly (1 Binder call, zero tree walk).
+            if (e.handle != null && !(label.isEmpty() && id == null && e.print != null)) {
+                val live = runCatching { e.handle.fresh() }.getOrNull()
+                if (live != null && visibleOnScreen(live, w, h)) {
+                    val ok = when {
+                        e.editable -> live.editable
+                        label.isNotEmpty() -> sameLabel(live, label) && (id == null || live.viewId == id)
+                        id != null -> live.viewId == id
+                        else -> true
+                    }
+                    if (ok) {
+                        val b = live.bounds
+                        return if (e.cx in b.l..b.r && e.cy in b.t..b.b) IndexCheck.Same()
+                        else { val c = b.clip(w, h); IndexCheck.Moved(c.cx, c.cy) }
+                    }
+                }
+            }
+            if (root == null) return IndexCheck.Same("the screen could not be re-read, the remembered position was used")
+            val all = root.walk().take(1800).filter { visibleOnScreen(it, w, h) }.toList()
             val under = all.filter { it.bounds.l <= e.cx && e.cx <= it.bounds.r && it.bounds.t <= e.cy && e.cy <= it.bounds.b }
             val hasBox = e.bounds.r > e.bounds.l && e.bounds.b > e.bounds.t
             val near = if (hasBox) all.filter {
                 (it.bounds.l <= e.cx && e.cx <= it.bounds.r && it.bounds.t <= e.cy && e.cy <= it.bounds.b) ||
                     (it.bounds.cx in e.bounds.l..e.bounds.r && it.bounds.cy in e.bounds.t..e.bounds.b)
             } else under
-            val label = norm(e.label)
-            val id = e.target.viewId?.takeIf { it.isNotBlank() }
             fun centreOf(n: UiNode): IndexCheck.Moved { val c = n.bounds.clip(w, h); return IndexCheck.Moved(c.cx, c.cy) }
             fun atOldPlace(n: UiNode) = e.cx in n.bounds.l..n.bounds.r && e.cy in n.bounds.t..n.bounds.b
             fun placed(n: UiNode) = if (atOldPlace(n)) IndexCheck.Same() else centreOf(n)
@@ -141,7 +158,7 @@ object Guards {
             val txt = norm(t.text).ifEmpty { null }; val desc = norm(t.contentDesc).ifEmpty { null }
             if (txt == null && desc == null) return null
             val (w, h) = size
-            val all = root.walk().filter { visibleOnScreen(it, w, h) && !it.editable }.toList()
+            val all = root.walk().take(1800).filter { visibleOnScreen(it, w, h) && !it.editable }.toList()
             val exact = all.any { (txt != null && norm(it.text) == txt) || (desc != null && norm(it.contentDesc) == desc) }
             if (exact) return null
             val hits = all.filter { (txt != null && norm(it.text).contains(txt)) || (desc != null && norm(it.contentDesc).contains(desc)) }
@@ -179,7 +196,7 @@ object Guards {
         }
         /** No field was named: the focused field wins; otherwise exactly one visible field; otherwise ask. */
         fun pick(root: UiNode, allowAddressBar: Boolean = true): Choice {
-            val fields = root.walk().filter { it.editable && !it.password && it.visible && it.bounds.area > 0 &&
+            val fields = root.walk().take(1800).filter { it.editable && !it.password && it.visible && it.bounds.area > 0 &&
                 (allowAddressBar || !AddressBar.matches(it)) }.toList()
             if (fields.isEmpty()) return Choice.None
             fields.firstOrNull { it.focused }?.let { return Choice.One(it) }

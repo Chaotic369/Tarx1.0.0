@@ -45,6 +45,8 @@ object SongPlay {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var pendingKey = ""
     private var pending: Deferred<String?>? = null
+    private var pendingSaavnKey = ""
+    private var pendingSaavn: Deferred<String?>? = null
 
     private val DESCRIBED = Regex("\\b(?:that|the|a|one|some) (?:song|video song) (?:where|which|that|about|in which|when|with the)\\b|\\b(?:woh|wo|vo) (?:wala )?(?:gana|gaana|song)\\b|\\bwala (?:gana|gaana|song)\\b|\\bjis ?(?:me|mein)\\b|\\b(?:goes|sounds) like\\b|\\blyrics (?:are|go|goes)\\b")
     /** The sentence explains a song rather than naming it. */
@@ -78,8 +80,10 @@ object SongPlay {
         val q = lastQuery.takeIf { it.isNotEmpty() && System.currentTimeMillis() - lastAt < 600_000L } ?: return null
         lastId?.let { turnedDown[it] = System.currentTimeMillis() }
         skippedFor = songKey(q)
-        prefs(ctx).edit().remove(q).remove(songKey(q)).apply()
+        val k = songKey(q)
+        prefs(ctx).edit().remove(q).remove(k).remove("sv:$k").apply()
         pending = null; pendingKey = ""
+        pendingSaavn = null; pendingSaavnKey = ""
         return q
     }
 
@@ -144,7 +148,22 @@ object SongPlay {
         if (q.length < 3) return
         latest = q
         keepWarm()
-        if (outside(ctx, askedPlayer) == null && com.tarx.app.browser.TarxPlayer.saavn(ctx) && !refused(com.tarx.app.browser.FastPlayer.saavnId(q))) { com.tarx.app.browser.TarxPlayer.prepare(ctx, com.tarx.app.browser.FastPlayer.saavnId(q)); if (cached(ctx, q) == null) lookup(ctx, q); return }
+        if (outside(ctx, askedPlayer) == null && com.tarx.app.browser.TarxPlayer.saavn(ctx)) {
+            val svCached = cachedSaavn(ctx, q)
+            if (svCached != null) {
+                com.tarx.app.browser.TarxPlayer.prepare(ctx, svCached)
+                return
+            }
+            val directSv = com.tarx.app.browser.FastPlayer.saavnId(q)
+            if (!refused(directSv)) com.tarx.app.browser.TarxPlayer.prepare(ctx, directSv)
+            val svLookup = lookupSaavn(ctx, q)
+            scope.launch {
+                val id = svLookup.await()
+                if (id != null && latest == q && id != directSv) com.tarx.app.browser.TarxPlayer.prepare(ctx, id)
+            }
+            if (cached(ctx, q) == null) lookup(ctx, q)
+            return
+        }
         val hit = cached(ctx, q)
         if (hit != null) { com.tarx.app.browser.TarxPlayer.prepare(ctx, hit); return }
         val search = lookup(ctx, q)
@@ -185,18 +204,21 @@ object SongPlay {
         var hit: String? = null
         val other = outside(ctx, named)
         val id = try {
-            // JioSaavn and YouTube are asked together; a slow JioSaavn must not hold the song back.
-            val saavn = if (other == null && com.tarx.app.browser.TarxPlayer.saavn(ctx))
-                scope.async { runCatching { com.tarx.app.browser.FastPlayer.findSaavn(ctx, q)?.takeUnless { refused(it) } }.getOrNull() } else null
-            val known = cached(ctx, q)
-            val youtube = if (known == null) lookup(ctx, q) else null
-            // YouTube mode never waits on JioSaavn. JioSaavn mode asks JioSaavn first; YouTube, already searching, is the fallback.
-            if (saavn == null) {
-                hit = known
-                known ?: youtube?.await()
+            val useSaavn = other == null && com.tarx.app.browser.TarxPlayer.saavn(ctx)
+            val knownSaavn = if (useSaavn) cachedSaavn(ctx, q) else null
+            val knownYt = cached(ctx, q)
+            if (knownSaavn != null) {
+                hit = knownSaavn
+                knownSaavn
+            } else if (!useSaavn) {
+                hit = knownYt
+                knownYt ?: lookup(ctx, q).await()
             } else {
-                hit = withTimeoutOrNull(2_000L) { saavn.await() } ?: known
-                hit ?: youtube?.await() ?: saavn.await()
+                // Reuse in-flight Saavn prefetch and race YouTube in parallel: never stall 2+ seconds on a slow Saavn mirror.
+                val saavn = lookupSaavn(ctx, q)
+                val youtube = if (knownYt == null) lookup(ctx, q) else null
+                hit = withTimeoutOrNull(750L) { saavn.await() } ?: knownYt
+                hit ?: youtube?.await() ?: withTimeoutOrNull(1_200L) { saavn.await() }
             }
         } finally { loading-- }
         if (stopped != stops) return true   // "stop" was said while searching
@@ -210,14 +232,23 @@ object SongPlay {
         var tries = 0
         while (!ok && other == null && tried != null && tries++ < 2 && stopped == stops) {
             turnedDown[tried] = System.currentTimeMillis()
-            prefs(ctx).edit().remove(q).remove(songKey(q)).apply()
-            pending = null
-            val next = lookup(ctx, q).await()
+            val k = songKey(q)
+            if (tried.startsWith("sv:")) {
+                prefs(ctx).edit().remove("sv:$k").apply()
+                pendingSaavn = null; pendingSaavnKey = ""
+            } else {
+                prefs(ctx).edit().remove(q).remove(k).apply()
+                pending = null; pendingKey = ""
+            }
+            val next = cached(ctx, q)?.takeUnless { it == tried } ?: lookup(ctx, q).await()
             if (next == null || refused(next) || stopped != stops) break
             tried = next; lastId = next
             ok = com.tarx.app.browser.TarxPlayer.play(ctx, next, q) || com.tarx.app.browser.TarxPlayer.startedLate(ctx, next, q)
         }
-        if (!ok) prefs(ctx).edit().remove(q).remove(songKey(q)).apply()   // never keep an id that did not play: search afresh next time
+        if (!ok) {
+            val k = songKey(q)
+            prefs(ctx).edit().remove(q).remove(k).remove("sv:$k").apply()   // never keep an id that did not play: search afresh next time
+        }
         Perf.log("song.sound", android.os.SystemClock.elapsedRealtime() - t0, if (ok) "playing" else "failed")
         return ok
     }
@@ -226,8 +257,21 @@ object SongPlay {
     /** One entry however the name was spaced, punctuated or scripted: "Tum Hi Ho" and "tumhiho" are the same song. */
     private fun songKey(q: String) = NameKey.squash(NameKey.of(Roman.of(q))).ifEmpty { q }
     private fun cached(ctx: Context, q: String): String? = prefs(ctx).let { it.getString(songKey(q), null) ?: it.getString(q, null) }?.takeUnless { refused(it) }
+    private fun cachedSaavn(ctx: Context, q: String): String? = prefs(ctx).getString("sv:${songKey(q)}", null)?.takeUnless { refused(it) }
     /** This song has been looked up before. */
-    fun known(ctx: Context, q: String): Boolean = cached(ctx, q) != null
+    fun known(ctx: Context, q: String): Boolean = cached(ctx, q) != null || cachedSaavn(ctx, q) != null
+
+    @Synchronized
+    private fun lookupSaavn(ctx: Context, q: String): Deferred<String?> {
+        val k = songKey(q)
+        pendingSaavn?.let { if (pendingSaavnKey == k && !(it.isCompleted && cachedSaavn(ctx, q) == null)) return it }
+        pendingSaavnKey = k
+        return scope.async {
+            val found = runCatching { com.tarx.app.browser.FastPlayer.findSaavn(ctx, q)?.takeUnless { refused(it) } }.getOrNull()
+            if (found != null) prefs(ctx).edit().putString("sv:$k", found).apply()
+            found
+        }.also { pendingSaavn = it }
+    }
 
     @Synchronized
     private fun lookup(ctx: Context, q: String): Deferred<String?> {
