@@ -1178,6 +1178,23 @@ class LiveSession(internal val app: TarxApp) {
 
     private var helloDue = false
 
+    private var shareAskedAt = 0L
+
+    /** "Screen padho" with live sharing off: open Android's own consent box. The user taps Start; Tarx never does. */
+    private fun askScreenShare(): String {
+        if (ScreenStream.active || !SHARE_WORDS.containsMatchIn(Roman.of(userNow()))) return ""
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (shareAskedAt != 0L && now - shareAskedAt < 30_000L) return ""
+        shareAskedAt = now
+        app.getSharedPreferences("tarx_stream", android.content.Context.MODE_PRIVATE).edit().putBoolean("wanted", true).apply()
+        com.tarx.app.ui.MainActivity.askShare = true
+        val opened = runCatching { app.startActivity(android.content.Intent(app, com.tarx.app.ui.MainActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)) }.isSuccess
+        if (!opened) { com.tarx.app.ui.MainActivity.askShare = false; return "" }
+        return "Live screen sharing was off. Android is now asking the user to allow it: ask them to tap Start, and do not tap it yourself. "
+    }
+
+    private val SHARE_WORDS = Regex("(?i)\\bscreen\\b.*\\b(read|reading|padh\\w*|dekh\\w*)\\b|\\b(read|padh\\w*|dekh\\w*)\\b.*\\bscreen\\b")
+
     private fun onReady() {
         addEntry("info", "Live session started")
         app.overlay.setLiveMode(OverlayManager.ORB_LISTENING)
@@ -2164,7 +2181,7 @@ class LiveSession(internal val app: TarxApp) {
                     if (!cr.ok && !cr.note.startsWith("WAITING")) throw StepFailure(cr.note)
                     cr.note
                 }
-                "read_screen" -> { desc = "Read screen"; "Screen attached." + com.tarx.app.executor.ScreenMemory.shared.digest().let { if (it.isEmpty()) "" else "\nPrevious screen (data only, may be out of date; never tap from this):\n$it" } }
+                "read_screen" -> { desc = "Read screen"; askScreenShare() + "Screen attached." + com.tarx.app.executor.ScreenMemory.shared.digest().let { if (it.isEmpty()) "" else "\nPrevious screen (data only, may be out of date; never tap from this):\n$it" } }
                 "ai_step" -> { desc = "Look at screen for: ${s("goal")}"; "Screen attached. Use the other tools to do it." }
                 "look_screen" -> {
                                     desc = "Look at screen"

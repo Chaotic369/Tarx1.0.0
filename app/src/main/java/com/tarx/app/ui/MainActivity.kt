@@ -30,7 +30,6 @@ import java.io.File
 
 /** Hosts the HTML UI (assets/ui/index.html, or a custom file pushed to the app's files/ui folder) and the native bridge. */
 class MainActivity : ComponentActivity() {
-    private companion object { var streamAsked = false }
     lateinit var web: WebView
     private lateinit var bridge: WebBridge
     lateinit var ai: com.tarx.app.browser.AiPane
@@ -56,6 +55,12 @@ class MainActivity : ComponentActivity() {
     val importLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { u -> if (u != null) bridge.onImport(u) }
 
     private var consentT0 = 0L
+    companion object {
+        /** Set by a voice request to read the screen while sharing is off. */
+        @Volatile var askShare = false
+        private var streamAsked = false
+    }
+    private var backAfterShare = false
     val projLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         val d = r.data
         val ms = android.os.SystemClock.elapsedRealtime() - consentT0
@@ -63,6 +68,7 @@ class MainActivity : ComponentActivity() {
             com.tarx.app.assistant.Perf.log("stream.consent", ms, "granted")
             com.tarx.app.assistant.ScreenStreamService.start(this, r.resultCode, d)
         } else com.tarx.app.assistant.Perf.log("stream.consent", ms, "denied", ok = false)
+        if (backAfterShare) { backAfterShare = false; moveTaskToBack(true) }   // back to the screen the user wants read
         bridge.emit("resume", JsonNull)
         web.postDelayed({ bridge.emit("resume", JsonNull) }, 900)   // the stream starts a moment after the dialog closes
     }
@@ -205,7 +211,9 @@ class MainActivity : ComponentActivity() {
         c.show(WindowInsetsCompat.Type.systemBars())
     }
     override fun onWindowFocusChanged(hasFocus: Boolean) { super.onWindowFocusChanged(hasFocus); if (hasFocus) hideBars() }
-    override fun onResume() { super.onResume(); askStreamForAccuracy(); Thread { runCatching { com.tarx.app.sound.SoundService.ensure(applicationContext) } }.start(); hideBars(); if (::bridge.isInitialized) bridge.emit("resume", JsonNull) }
+    override fun onResume() {
+        if (askShare) { askShare = false; backAfterShare = true; window.decorView.post { requestProjection() } }
+        super.onResume(); askStreamForAccuracy(); Thread { runCatching { com.tarx.app.sound.SoundService.ensure(applicationContext) } }.start(); hideBars(); if (::bridge.isInitialized) bridge.emit("resume", JsonNull) }
     /** Gemini sees every page through the live stream. Android wants consent each time, so ask once per app start, unless switched off. Never while a voice session is running: the dialog would cover the task. */
     private fun askStreamForAccuracy() {
         window.decorView.postDelayed({
