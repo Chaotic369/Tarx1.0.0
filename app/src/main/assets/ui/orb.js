@@ -1,9 +1,10 @@
 /* Home orb: a live dotted ring. Black dots in light mode, white dots in dark mode.
    Reacts to voices and music (loudness) and punches on beats. Drawn on a canvas, so it needs no image. */
 (()=>{
-const orb=document.getElementById('orb'),cv=document.getElementById('orbcv'),ph=document.getElementById('ph');
-if(!orb||!cv)return;
-const g=cv.getContext('2d'),N=72,ROWS=11,TAU=Math.PI*2,SCALE=1.5;   // the canvas is larger than the button, so beats can spill out
+const home=document.getElementById('orb'),homeCv=document.getElementById('orbcv'),ph=document.getElementById('ph');
+if(!home||!homeCv)return;
+let orb=home,cv=homeCv,g=cv.getContext('2d');
+const N=72,ROWS=11,TAU=Math.PI*2,SCALE=1.5;   // the canvas is larger than the button, so beats can spill out
 const clamp=v=>v<0?0:v>1?1:v;
 const read=fn=>{try{return window.TarxNative&&TarxNative[fn]?+TarxNative[fn]()||0:0}catch(e){return 0}};
 let level=0,hit=0,kickWas=0,slow=0,detail=0,spin=0,phase=0,last=0,polled=0,target=0,waves=[];
@@ -21,6 +22,8 @@ function hear(now){
 }
 function draw(now){
   requestAnimationFrame(draw);
+  const tu=document.querySelector('#tu .tu-orbcv');   // the tutorial shows this same ring
+  cv=tu||homeCv;orb=tu?tu.parentElement:home;g=cv.getContext('2d');
   if(document.hidden||!orb.offsetParent){last=now;return}
   if(now-last<15)return;
   const dt=Math.min(.05,(now-last)/1000||.016);last=now;

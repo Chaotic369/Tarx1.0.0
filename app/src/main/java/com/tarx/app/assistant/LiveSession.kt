@@ -610,6 +610,7 @@ class LiveSession(internal val app: TarxApp) {
             app.controller.onWakePause?.invoke()
             active.value = true
             userStopped = false
+            helloDue = mic && source != "Always on" && source != "ModeSwitch"
             keepJob?.cancel()
             keepJob = scope.launch { while (isActive && active.value) { delay(2_000L); if (busyNow()) askedAt = System.currentTimeMillis() } }   // a long task keeps the 40 s window fresh, so it starts counting only when the task is over
             if (source != "Always on" && source != "ModeSwitch") standby = false
@@ -1175,6 +1176,8 @@ class LiveSession(internal val app: TarxApp) {
         }
     }
 
+    private var helloDue = false
+
     private fun onReady() {
         addEntry("info", "Live session started")
         app.overlay.setLiveMode(OverlayManager.ORB_LISTENING)
@@ -1184,6 +1187,9 @@ class LiveSession(internal val app: TarxApp) {
         startBuddyLoop()
         startNodeFeed()
         if (micWanted) startMic()
+        // only on a fresh start with nothing already asked; a renewed connection stays quiet
+        if (helloDue && voiceHello == null && typedPending == null && pendingText == null) Hello.note()?.let { h -> ws?.send(buildJsonObject { putJsonObject("realtimeInput") { put("text", h) } }.toString()) }
+        helloDue = false
         voiceHello?.let { h -> voiceHello = null; ws?.send(buildJsonObject { putJsonObject("realtimeInput") { put("text", h) } }.toString()) }
         typedPending?.let { t -> typedPending = null; ws?.send(buildJsonObject { putJsonObject("realtimeInput") { put("text", RuleGuard.expand(app.settings.userRulesCache, t) ?: t) } }.toString()) }
         pendingText?.let { pendingText = null; sendTyped(it) }
@@ -1314,6 +1320,8 @@ class LiveSession(internal val app: TarxApp) {
             val early = java.util.LinkedList<String>()   // speech heard while still connecting
             try {
                 rec.startRecording()
+                val hush = MusicHush(); var song = false; var songAt = 0L
+                val audio = app.getSystemService(android.media.AudioManager::class.java)
                 while (isActive) {
                     val n = rec.read(chunk, 0, chunk.size)
                     if (n < 0) break
@@ -1328,7 +1336,10 @@ class LiveSession(internal val app: TarxApp) {
                     if ((act and AudioGate.BARGE) != 0) clearPlayback()
                     if ((act and AudioGate.SEND) == 0) { cap?.hear(chunk, n); continue }
                     app.overlay.pushLiveLevel(lvl)
-                    val b64 = Base64.encodeToString(chunk, 0, n, Base64.NO_WRAP)
+                    val nowMs = android.os.SystemClock.elapsedRealtime()
+                    if (nowMs - songAt > 500L) { songAt = nowMs; song = !onHeadphones && audio.isMusicActive; if (!song) hush.reset() }
+                    val out = if (song && hush.quiet(nowMs, lvl)) ByteArray(n) else chunk
+                    val b64 = Base64.encodeToString(out, 0, n, Base64.NO_WRAP)
                     val msg = """{"realtimeInput":{"audio":{"data":"$b64","mimeType":"audio/pcm;rate=16000"}}}"""
                     if (ready) { while (early.isNotEmpty()) ws?.send(early.removeFirst()); ws?.send(msg) }
                     else { early.addLast(msg); if (early.size > 500) early.removeFirst() }   // keeps the last 10 s

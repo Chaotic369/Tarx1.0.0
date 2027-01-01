@@ -37,14 +37,15 @@ object Lyrics {
         val mine = java.util.concurrent.FutureTask<Found?> { fetch(title, artist, seconds, video) }
         if (cache.size > 40) cache.clear()
         val task = cache.putIfAbsent(key, mine) ?: mine.also { it.run() }
-        return try { task.get() } catch (e: java.util.concurrent.ExecutionException) { cache.remove(key, task); throw e.cause ?: e }
+        // a miss is not remembered, so the next tap searches again
+        return try { task.get().also { if (it == null) cache.remove(key, task) } } catch (e: java.util.concurrent.ExecutionException) { cache.remove(key, task); throw e.cause ?: e }
     }
 
     private fun fetch(title: String, artist: String, seconds: Long, video: String = ""): Found? {
         val singer = artist.removeSuffix(" - Topic").takeIf { it != "YouTube" }.orEmpty()
         val names = LyricsMatch.names(title).take(3)
         val queries = names.flatMap { name ->
-            listOfNotNull(if (singer.isNotBlank()) "track_name=" + enc(name) + "&artist_name=" + enc(singer) else null, "q=" + enc(name))
+            listOfNotNull(if (singer.isNotBlank()) "track_name=" + enc(name) + "&artist_name=" + enc(singer) else null, "q=" + enc(name), if (singer.isNotBlank()) "q=" + enc("$name $singer") else null)
         }
         var best: String? = null      // already in Latin letters in the source
         var other: String? = null     // another script, to be romanized
@@ -54,6 +55,8 @@ object Lyrics {
         var looseTop = -1e9
         var devanagari: String? = null   // a trusted entry written in Devanagari
         var devaTop = -1e9
+        var last: String? = null      // nearest song name, used only when everything else fails
+        var lastTop = -1e9
         var failed: Throwable? = null
         var answered = false
         for (q in queries) {
@@ -66,6 +69,7 @@ object Lyrics {
                 if (text.isBlank()) continue
                 val score = LyricsMatch.score(title, singer, seconds, c)
                 if (score == null) {
+                    LyricsMatch.fallback(title, singer, seconds, c)?.let { if (it > lastTop) { last = text; lastTop = it } }
                     val l = LyricsMatch.loose(title, seconds, c) ?: continue
                     if (l > looseTop) { looser = text; looseTop = l }
                     continue
@@ -84,6 +88,7 @@ object Lyrics {
         if (fromMusic.isSuccess) answered = true
         fromMusic.getOrNull()?.let { text -> roman(text)?.let { return found(it, text, devanagari) } }
         looser?.let { text -> roman(text)?.let { return found(it, text, devanagari) } }
+        last?.let { text -> roman(text)?.let { return found(it, text, devanagari) } }
         if (!answered) failed?.let { throw it }
         return null
     }

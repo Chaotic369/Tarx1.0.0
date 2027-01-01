@@ -14,7 +14,7 @@ object LabelMatch {
         val keys = lines.map { " " + key(it) + " " }
         val exact = keys.indices.filter { keys[it] == " $q " }
         if (exact.isNotEmpty()) return exact.singleOrNull()
-        return keys.indices.filter { " $q " in keys[it] }.singleOrNull()
+        return keys.indices.filter { " $q " in keys[it] && !ThumbTrap.blocks(q, lines[it]) }.singleOrNull()
     }
 
     private val FILLER = setOf("the", "a", "button", "icon", "tab", "option", "options", "on", "please")
