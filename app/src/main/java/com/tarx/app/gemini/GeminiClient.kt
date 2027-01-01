@@ -228,7 +228,7 @@ class GeminiClient(private val settings: SettingsRepo) {
     private fun filterPlanApps(command: String, apps: List<AppDef>, maxCount: Int = 45): List<AppDef> {
         if (apps.size <= maxCount) return apps
         val low = command.lowercase()
-        val tokens = low.split(Regex("[^\p{L}\p{N}]+")).filter { it.length >= 2 }.toSet()
+        val tokens = low.split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length >= 2 }.toSet()
         val matched = apps.filter { a ->
             val lbl = a.label.lowercase()
             val pkg = a.packageName.lowercase()

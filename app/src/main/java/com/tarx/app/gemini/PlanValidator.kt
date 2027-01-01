@@ -68,7 +68,7 @@ object PlanValidator {
                                 StepType.GLOBAL -> {
                                     val raw = p.value?.trim()?.lowercase()?.replace(' ', '_').orEmpty()
                                     val norm = GLOBAL_ALIASES[raw] ?: raw
-                                    if (norm !in VALID_GLOBALS) errors += "Step $n: invalid GLOBAL "$raw". Valid: ${VALID_GLOBALS.joinToString(", ")}."
+                                    if (norm !in VALID_GLOBALS) errors += "Step $n: invalid GLOBAL \"$raw\". Valid: ${VALID_GLOBALS.joinToString(", ")}."
                                     Step(type, value = norm)
                                 }
                                 StepType.SYSTEM -> {
@@ -80,9 +80,9 @@ object PlanValidator {
                                         Step(StepType.GLOBAL, value = "clear_recents")
                                     } else {
                                         if (k.isEmpty() || !raw.contains('=')) errors += "Step $n: SYSTEM needs key=value (e.g. brightness=50)."
-                                        else if (k !in VALID_SYSTEM_KEYS) errors += "Step $n: unknown SYSTEM key "$k". Valid: ${VALID_SYSTEM_KEYS.joinToString(", ")}."
+                                        else if (k !in VALID_SYSTEM_KEYS) errors += "Step $n: unknown SYSTEM key \"$k\". Valid: ${VALID_SYSTEM_KEYS.joinToString(", ")}."
                                         else if (k == "open_settings" && !v.startsWith("app:") && v.lowercase().replace(' ', '_') !in VALID_SETTINGS_PAGES)
-                                            errors += "Step $n: unknown open_settings page "$v". Valid: ${VALID_SETTINGS_PAGES.joinToString(", ")}."
+                                            errors += "Step $n: unknown open_settings page \"$v\". Valid: ${VALID_SETTINGS_PAGES.joinToString(", ")}."
                                         Step(type, value = "$k=$v")
                                     }
                                 }
