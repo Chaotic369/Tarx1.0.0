@@ -335,6 +335,36 @@ object LocalControls {
             rx9.matches(c) -> return glob("split_screen", "Split screen.")
             rxCloseApp.matches(c) -> return glob("close_app", "App closed.")
             rxClearRecents.matches(c) -> return glob("clear_recents", "Recent apps cleared.")
+            Regex("""^(?:expand|full|open full|pull down)\s+quick settings$""").matches(c) -> return glob("expand_quick_settings", "Quick settings expanded.")
+            Regex("""^expand(?:\s+the)?(?:\s+(?:latest|top|first))?\s+notifications?$""").matches(c) -> return glob("expand_notification", "Expanded.")
+        }
+        Regex("""^(?:close|remove|kill|clear|dismiss)\s+([a-z0-9][a-z0-9 ._-]{1,28}?)\s+from\s+(?:recents?|recent\s+(?:apps?|tasks?))$""").find(c)?.let {
+            return glob("close_recent:${it.groupValues[1].trim()}", "Closed ${it.groupValues[1].trim()}.")
+        }
+        Regex("""^expand(?:\s+the)?\s+(.+?)\s+notifications?$""").find(c)?.let {
+            return glob("expand_notification:${it.groupValues[1].trim()}", "Expanded.")
+        }
+        if (Regex("""^(?:how many notifications|notification count|count notifications|kitni notifications?)$""").matches(c)) {
+            return sys("notification_count", "true", "")
+        }
+        Regex("""^(?:clear|dismiss|remove|delete)\s+(?:all\s+)?(?:the\s+)?(.+?)\s+notifications?$""").find(c)?.let { m ->
+            val q = m.groupValues[1].trim()
+            if (q !in setOf("all", "my", "the", "sab", "saare", "sare")) return sys("dismiss_notification", q, "")
+        }
+        Regex("""^open(?:\s+the)?\s+(?:(.+?)\s+)?notifications?$""").find(c)?.let { m ->
+            val q = m.groupValues[1].trim()
+            if (q.isNotEmpty() && q !in setOf("my", "the", "all")) return sys("open_notification", q, "")
+        }
+        Regex("""^reply(?:\s+to)?(?:\s+the)?(?:\s+(.+?))?\s+notifications?\s+(?:saying|with|that)?\s*(.+)$""").find(c)?.let { m ->
+            return sys("reply_notification", "${m.groupValues[1].trim()}|${m.groupValues[2].trim()}", "")
+        }
+        Regex("""^mark(?:\s+the)?(?:\s+(.+?))?\s+notifications?\s+(?:as\s+)?read$""").find(c)?.let { m ->
+            return sys("action_notification", "${m.groupValues[1].trim()}|mark as read", "")
+        }
+        Regex("""^snooze(?:\s+the)?(?:\s+(.+?))?\s+notifications?(?:\s+for\s+(\d+)\s*(?:m|min|mins|minutes?)?)?$""").find(c)?.let { m ->
+            return sys("snooze_notification", "${m.groupValues[1].trim()}|${m.groupValues[2].toIntOrNull() ?: 15}", "")
+        }
+        when {
             rx10.matches(c) -> return glob("all_apps", "All apps.")
         }
 

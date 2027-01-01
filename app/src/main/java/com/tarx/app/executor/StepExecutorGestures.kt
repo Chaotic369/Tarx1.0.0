@@ -165,7 +165,11 @@ internal suspend fun StepExecutor.scrollOnceRaw(dir: String, amount: Float?, fas
     }
     if (!ok) throw StepFailure("Nothing could be scrolled $dir")
     if (root == null) { react(350); return true }
-    return waitFor(if (fast) 900 else if (slow) 1500 else 1100) { driver.root()?.signature() != before } != null
+    val changed = waitFor(if (fast) 850 else if (slow) 1300 else 950) { driver.root()?.signature() != before } != null
+    if (!changed && sc != null && sc.scrollDir(dir)) {
+        return waitFor(650) { driver.root()?.signature() != before } != null
+    }
+    return changed
 }
 
 internal suspend fun StepExecutor.scrollStep(step: Step): String {
@@ -175,8 +179,12 @@ internal suspend fun StepExecutor.scrollStep(step: Step): String {
     when (mode) {
         "top", "bottom" -> {
             val d = if (mode == "top") "up" else "down"; var stuck = 0; var n = 0
-            // Each pass is two hard flings over about 94% of the list, so even a long feed gets there in a few passes.
-            while (n < 40 && stuck < 2) { n++; if (scrollOnce(d, null, true, container)) stuck = 0 else stuck++ }
+            // Two crisp flings per pass with a short settle pause so lazy-loading lists reach the true top/bottom.
+            while (n < 35 && stuck < 3) {
+                n++
+                if (scrollOnce(d, null, true, container)) { stuck = 0; driver.pause(120) }
+                else { stuck++; driver.pause(180) }
+            }
             return "Reached the ${if (d == "up") "top" else "bottom"} after $n scrolls"
         }
         "until" -> {

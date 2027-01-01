@@ -434,24 +434,103 @@ object OfflineBrain {
             return listOf(Step(StepType.WAIT, value = ms.toString(), retries = 0))
         }
 
-        // 5. Scroll & Swipe (full screen navigation)
-        Regex("""^scroll\s+(?:to\s+)?(top|bottom|up|down|left|right)(?:\s+(fast))?$""", RegexOption.IGNORE_CASE).find(c)?.let { m ->
-            val dir = m.groupValues[1].lowercase()
+        // 4b. Close specific app from recents: "close instagram from recent tasks", "remove youtube from recents", "close instagram"
+        Regex("""^(?:close|kill|remove|dismiss|cut|clear)\s+([a-z0-9][a-z0-9 ._-]{1,30}?)(?:\s+from\s+(?:recents?|recent\s+(?:apps?|tasks?))|\s+app)?$""", RegexOption.IGNORE_CASE).find(c)?.let { m ->
+            val targetApp = m.groupValues[1].trim().lowercase()
+            if (targetApp !in setOf("app", "this app", "all", "all apps", "recents", "recent", "recent apps", "recent tasks", "notifications", "notification", "shade", "timer", "alarm", "panel", "gesture", "file manager")) {
+                val hasRecentsWord = low.contains("recent")
+                if (hasRecentsWord || resolveAppPackage(targetApp, installedApps) != null) {
+                    return listOf(Step(StepType.GLOBAL, value = "close_recent:$targetApp", retries = 0))
+                }
+            }
+        }
+
+        // 4c. Rich notification controls & expansion (zero cloud latency)
+        when (low) {
+            "expand quick settings", "full quick settings", "open full quick settings", "pull down quick settings" ->
+                return listOf(Step(StepType.GLOBAL, value = "expand_quick_settings", retries = 0))
+            "expand notification", "expand notifications", "expand latest notification", "expand top notification" ->
+                return listOf(Step(StepType.GLOBAL, value = "expand_notification", retries = 0))
+            "notification count", "how many notifications", "count notifications", "kitni notifications" ->
+                return listOf(Step(StepType.SYSTEM, value = "notification_count=true", retries = 0))
+            "open latest notification", "open notification", "open top notification" ->
+                return listOf(Step(StepType.SYSTEM, value = "open_notification=latest", retries = 0))
+        }
+        Regex("""^expand\s+(?:the\s+)?(.+?)\s+notifications?$""", RegexOption.IGNORE_CASE).find(c)?.let { m ->
+            val q = m.groupValues[1].trim()
+            if (q.isNotBlank()) return listOf(Step(StepType.GLOBAL, value = "expand_notification:$q", retries = 0))
+        }
+        Regex("""^(?:clear|dismiss|remove|delete)\s+(?:all\s+)?(?:the\s+)?(.+?)\s+notifications?$""", RegexOption.IGNORE_CASE).find(c)?.let { m ->
+            val q = m.groupValues[1].trim()
+            if (q.isNotBlank() && q.lowercase() !in setOf("all", "my", "the")) {
+                return listOf(Step(StepType.SYSTEM, value = "dismiss_notification=$q", retries = 0))
+            }
+        }
+        Regex("""^open\s+(?:the\s+)?(.+?)\s+notifications?$""", RegexOption.IGNORE_CASE).find(c)?.let { m ->
+            val q = m.groupValues[1].trim()
+            if (q.isNotBlank() && q.lowercase() !in setOf("my", "the", "all")) {
+                return listOf(Step(StepType.SYSTEM, value = "open_notification=$q", retries = 0))
+            }
+        }
+        Regex("""^reply\s+(?:to\s+)?(?:the\s+)?(?:(.+?)\s+)?notifications?\s+(?:saying|with|that)?\s*(.+)$""", RegexOption.IGNORE_CASE).find(c)?.let { m ->
+            val q = m.groupValues[1].trim()
+            val msg = m.groupValues[2].trim()
+            if (msg.isNotBlank()) return listOf(Step(StepType.SYSTEM, value = "reply_notification=$q|$msg", retries = 0))
+        }
+        Regex("""^(?:mark\s+(?:the\s+)?(?:(.+?)\s+)?notifications?\s+(?:as\s+)?read|(archive|mute|delete)\s+(?:the\s+)?(?:(.+?)\s+)?notifications?)$""", RegexOption.IGNORE_CASE).find(c)?.let { m ->
+            val act = m.groupValues[2].ifBlank { "mark as read" }.lowercase()
+            val q = (m.groupValues[1].ifBlank { m.groupValues[3] }).trim()
+            return listOf(Step(StepType.SYSTEM, value = "action_notification=$q|$act", retries = 0))
+        }
+        Regex("""^snooze\s+(?:the\s+)?(?:(.+?)\s+)?notifications?(?:\s+for\s+(\d+)\s*(?:m|min|mins|minutes?)?)?$""", RegexOption.IGNORE_CASE).find(c)?.let { m ->
+            val q = m.groupValues[1].trim()
+            val mins = m.groupValues[2].toIntOrNull() ?: 15
+            return listOf(Step(StepType.SYSTEM, value = "snooze_notification=$q|$mins", retries = 0))
+        }
+
+        // 5. Scroll & Swipe (full screen navigation: top/bottom, fast/slow/little/half, multi-count, reels/shorts)
+        Regex("""^(?:next|previous|prev)\s+(?:reel|short|video)(?:\s+(\d+|twice|thrice)\s*(?:times?)?)?$""", RegexOption.IGNORE_CASE).find(c)?.let { m ->
+            val dir = if (low.startsWith("prev")) "up" else "down"
+            val cnt = when (m.groupValues[1].lowercase()) {
+                "twice" -> 2; "thrice" -> 3
+                else -> (m.groupValues[1].toIntOrNull() ?: 1).coerceIn(1, 10)
+            }
+            return List(cnt) { Step(StepType.SCROLL, value = dir, retries = 0) }
+        }
+        Regex("""^(?:(?:go|jump)\s+(?:all\s+the\s+way\s+)?to\s+(?:the\s+)?(top|bottom)|scroll\s+(?:all\s+the\s+way\s+)?(?:to\s+)?(?:the\s+)?(top|bottom))$""", RegexOption.IGNORE_CASE).find(c)?.let { m ->
+            val end = (m.groupValues[1].ifBlank { m.groupValues[2] }).lowercase()
+            return listOf(Step(StepType.SCROLL, value = if (end == "top") "up" else "down", mode = end, retries = 0))
+        }
+        Regex("""^(?:(fast|quick|quickly|hard|slow|slowly|gentle|gently|little|half)\s+)?scroll\s+(?:(fast|quick|quickly|hard|slow|slowly|gentle|gently|a\s+little|little|half)\s+)?(up|down|left|right)(?:\s+(fast|quick|quickly|hard|slow|slowly|gentle|gently|a\s+little|little|half))?(?:\s+(?:(\d+|twice|thrice|two|three|four|five)\s*(?:times?)?))?$""", RegexOption.IGNORE_CASE).find(c)?.let { m ->
+            val dir = m.groupValues[3].lowercase()
+            val spd = listOf(m.groupValues[1], m.groupValues[2], m.groupValues[4]).firstOrNull { it.isNotBlank() }?.lowercase().orEmpty()
             val mode = when {
-                dir == "top" -> "top"
-                dir == "bottom" -> "bottom"
-                m.groupValues[2].isNotBlank() -> "fast"
+                spd in setOf("fast", "quick", "quickly", "hard") -> "fast"
+                spd in setOf("slow", "slowly", "gentle", "gently") -> "slow"
                 else -> null
             }
-            val v = if (dir == "top") "up" else if (dir == "bottom") "down" else dir
-            return listOf(Step(StepType.SCROLL, value = v, mode = mode, retries = 0))
+            val amt = when {
+                spd.contains("little") -> 0.30f
+                spd == "half" -> 0.50f
+                else -> null
+            }
+            val cnt = when (m.groupValues[5].lowercase()) {
+                "twice", "two" -> 2; "thrice", "three" -> 3; "four" -> 4; "five" -> 5
+                else -> (m.groupValues[5].toIntOrNull() ?: 1).coerceIn(1, 10)
+            }
+            return List(cnt) { Step(StepType.SCROLL, value = dir, mode = mode, amount = amt, retries = 0) }
         }
         Regex("""^scroll\s+(?:down\s+)?(?:until|to\s+find|for)\s+(.+)$""", RegexOption.IGNORE_CASE).find(c)?.let { m ->
             val targetText = m.groupValues[1].trim()
             return listOf(Step(StepType.SCROLL, target = Target(text = targetText, contentDesc = targetText), value = "down", mode = "until", timeoutMs = 8000))
         }
-        Regex("""^swipe\s+(up|down|left|right)$""", RegexOption.IGNORE_CASE).find(c)?.let { m ->
-            return listOf(Step(StepType.SWIPE, value = m.groupValues[1].lowercase(), retries = 0))
+        Regex("""^swipe\s+(up|down|left|right)(?:\s+(\d+|twice|thrice)\s*(?:times?)?)?$""", RegexOption.IGNORE_CASE).find(c)?.let { m ->
+            val dir = m.groupValues[1].lowercase()
+            val cnt = when (m.groupValues[2].lowercase()) {
+                "twice" -> 2; "thrice" -> 3
+                else -> (m.groupValues[2].toIntOrNull() ?: 1).coerceIn(1, 10)
+            }
+            return List(cnt) { Step(StepType.SWIPE, value = dir, retries = 0) }
         }
 
         // 6. Tap / Click / Long-press on screen

@@ -252,7 +252,8 @@ object FloatingBrowser {
                     dragging = false; fromHead = e.y <= pad + k.dp(if (mini != null) 30 else 52)
                     downX = e.rawX; downY = e.rawY; startX = p.x; startY = p.y
                 }
-                if (e.actionMasked == MotionEvent.ACTION_MOVE && fromHead && Math.hypot((e.rawX - downX).toDouble(), (e.rawY - downY).toDouble()) > slop) dragging = true
+                val dragSlop = if (music) slop * 2.2 else slop.toDouble()
+                if (e.actionMasked == MotionEvent.ACTION_MOVE && fromHead && Math.hypot((e.rawX - downX).toDouble(), (e.rawY - downY).toDouble()) > dragSlop) dragging = true
                 return dragging
             }
             override fun onTouchEvent(e: MotionEvent): Boolean {

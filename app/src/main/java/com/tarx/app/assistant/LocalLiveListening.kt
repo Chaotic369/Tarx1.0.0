@@ -107,6 +107,10 @@ internal fun LocalLive.earEnd(text: String) {
     val toHandle = if (r.fired == 0) cleaned else r.rest
     live.speechReplace("you", cleaned); live.flushSpeech()
     if (toHandle.isBlank()) { app.overlay.setLiveMode(OverlayManager.ORB_LISTENING); return }
+    if (turnJob?.isActive == true && trySideMultitask(toHandle)) {
+        app.overlay.setLiveMode(OverlayManager.ORB_LISTENING)
+        return
+    }
     val mySeq = ++turnSeq
     turnJob?.cancel()
     turnJob = live.scope.launch {
@@ -275,6 +279,11 @@ internal fun LocalLive.startListening() {
                             live.speechReplace("you", stripped); live.flushSpeech()
                             app.overlay.setLiveMode(OverlayManager.ORB_LISTENING)
                             if (active && wantMic) scheduleListen(0L)
+                            return
+                        }
+                        if (turnJob?.isActive == true && trySideMultitask(toHandle)) {
+                            live.speechReplace("you", stripped); live.flushSpeech()
+                            if (active && wantMic) scheduleListen(30L)
                             return
                         }
                         val mySeq = ++turnSeq

@@ -13,7 +13,8 @@ object PlanValidator {
     private const val MAX_STEPS = 80
     private val VALID_GLOBALS = setOf(
         "home", "back", "recents", "close_app", "clear_recents", "notifications", "dismiss_shade",
-        "quick_settings", "all_apps", "screenshot", "lock_screen", "screen_off", "power_dialog", "split_screen"
+        "quick_settings", "expand_quick_settings", "expand_notification",
+        "all_apps", "screenshot", "lock_screen", "screen_off", "power_dialog", "split_screen"
     )
     private val GLOBAL_ALIASES = mapOf(
         "lock" to "lock_screen", "power" to "power_dialog", "power_menu" to "power_dialog"
@@ -21,7 +22,8 @@ object PlanValidator {
     private val VALID_SYSTEM_KEYS = setOf(
         "brightness", "volume", "mute", "media", "flashlight", "torch", "dnd", "rotation",
         "screen_timeout", "wake_screen", "timer", "alarm", "battery", "time", "date", "ringer",
-        "camera", "clear_notifications", "show_alarms", "show_timers", "dpi", "font_scale",
+        "camera", "clear_notifications", "notification_count", "dismiss_notification", "open_notification",
+        "reply_notification", "action_notification", "snooze_notification", "show_alarms", "show_timers", "dpi", "font_scale",
         "say", "dismiss_timer", "dismiss_alarm", "wifi_state", "bluetooth_state", "storage",
         "current_app", "battery_saver", "hotspot", "dark_mode", "wifi", "bluetooth", "airplane",
         "nfc", "location", "open_settings", "setting_put", "setting_get"
@@ -66,9 +68,11 @@ object PlanValidator {
                                 StepType.PINCH -> Step(type, if (hasTarget) target else null, value = if (p.value?.trim()?.lowercase() == "out") "out" else "in", amount = p.amount)
                                 StepType.SELECT_TEXT -> Step(type, if (hasTarget) target else null, value = p.value?.takeIf { it.isNotBlank() } ?: "all")
                                 StepType.GLOBAL -> {
-                                    val raw = p.value?.trim()?.lowercase()?.replace(' ', '_').orEmpty()
-                                    val norm = GLOBAL_ALIASES[raw] ?: raw
-                                    if (norm !in VALID_GLOBALS) errors += "Step $n: invalid GLOBAL \"$raw\". Valid: ${VALID_GLOBALS.joinToString(", ")}."
+                                    val rawVal = p.value?.trim().orEmpty()
+                                    val lowPrefix = rawVal.lowercase().replace(' ', '_')
+                                    val isParamGlobal = lowPrefix.startsWith("close_recent:") || lowPrefix.startsWith("expand_notification:")
+                                    val norm = if (isParamGlobal) rawVal else (GLOBAL_ALIASES[lowPrefix] ?: lowPrefix)
+                                    if (!isParamGlobal && norm !in VALID_GLOBALS) errors += "Step $n: invalid GLOBAL \"$rawVal\". Valid: ${VALID_GLOBALS.joinToString(", ")}, close_recent:<app>, expand_notification:<app>."
                                     Step(type, value = norm)
                                 }
                                 StepType.SYSTEM -> {

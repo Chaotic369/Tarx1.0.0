@@ -57,9 +57,15 @@ html body #ph#ph #mc#mc #mcbar{height:3px;margin-top:18px;border-radius:99px!imp
 html body #ph#ph #mc#mc.art #mcbar{background:rgba(255,255,255,.45)}
 html body #ph#ph #mc#mc #mcbar i{display:block;height:100%;width:0;border-radius:99px!important;background:currentColor}
 #mc #mcrow{display:flex;justify-content:space-around;margin-top:4px}
+html body #ph#ph #mc#mc #mcmin{width:26px;flex:none}
+#mc #mcmin svg{width:13px;height:13px}
 html body #ph#ph #home#home #mc#mc{margin-top:auto!important;flex:none}
-html body #ph#ph #home#home #mc#mc.mini{margin:auto 0 0!important;padding-bottom:12px}
-html body #ph#ph #mc#mc.mini :is(#mcx,#mcbar,#mcrow){display:none}
+html body #ph#ph #home#home #mc#mc.mini{width:fit-content!important;min-width:156px;max-width:78%;margin:auto auto 2px!important;padding:6px 14px 6px 7px!important;border-radius:999px!important}
+html body #ph#ph #mc#mc.mini #mcart{width:28px!important;height:28px!important;border-radius:50%!important}
+html body #ph#ph #mc#mc.mini #mcart img{border-radius:50%!important}
+html body #ph#ph #mc#mc.mini #mcmeta{margin-left:8px!important}
+html body #ph#ph #mc#mc.mini #mcname{font-size:12px!important}
+html body #ph#ph #mc#mc.mini :is(#mcby,#mcmin,#mcx,#mcbar,#mcrow){display:none!important}
 #mc #mcrow svg{width:14px;height:14px}
 #mc #mcplay svg{width:18px;height:18px}
 #mc #mcrep svg,#mc #mcfull svg{width:14px;height:14px}

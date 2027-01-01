@@ -573,6 +573,7 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
             if (active && wantMic) scheduleListen(120L)
             return
         }
+        if (turnJob?.isActive == true && trySideMultitask(clean)) return
         val mySeq = ++turnSeq
         turnJob?.cancel()
         turnJob = live.scope.launch {
@@ -770,7 +771,91 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
         return true
     }
 
+    private val SIDE_PAUSE_RX = Regex("^(?:wait|ruko|ruk|hold on|ek minute|pause task|pause chess)$", RegexOption.IGNORE_CASE)
+    private val SIDE_CONTINUE_RX = Regex("^(?:continue|carry on|keep going|resume|resume task|resume chess|aage badho|chalu rakho|go on|proceed)$", RegexOption.IGNORE_CASE)
+    private val CARD_OR_PIC_RX = Regex("^(?:(?:show|get|fetch|find|dikhao)\\s+(?:me\\s+)?(?:a\\s+|the\\s+)?(?:picture|pictures|photo|photos|image|images|pic|pics|card|info card|smart card)\\s+(?:of|for|about)?\\s*(.+)|(?:fetch|show)\\s+card\\s+(.+)|(.+?)\\s+(?:ki|ka|ke)\\s+(?:photo|picture|image|pic)\\s+(?:dikhao|batao))$", RegexOption.IGNORE_CASE)
+    private val CHESS_CMD_RX = Regex("^(?:(?:play|start|continue|make(?: a)?|next)\\s+(?:chess(?:\\s+move)?|(?:white|black)\\s+in\\s+chess)|chess\\s+(?:khelo|chalo|move(?: karo)?|play))$", RegexOption.IGNORE_CASE)
+
+    /**
+     * Parallel side-channel multitasking for Local Mode:
+     * When a foreground task (like chess or a multi-step routine) is running in [turnJob],
+     * side requests (pause/continue, music, system steering, notifications, fetch card / show picture)
+     * run immediately on an independent coroutine WITHOUT canceling [turnJob]!
+     */
+    internal fun trySideMultitask(rawText: String): Boolean {
+        val clean = pretty(rawText)
+        if (clean.isEmpty()) return false
+        val low = Roman.of(clean).lowercase().trim().trimEnd('.', '!', '?')
+
+        // 1. Quick pause / continue barge-in
+        if (SIDE_PAUSE_RX.matches(low)) {
+            live.taskPaused = true
+            app.overlay.updateLive("Paused · Say \"continue\" to resume")
+            confirmQuietly("Paused.")
+            return true
+        }
+        if (SIDE_CONTINUE_RX.matches(low)) {
+            live.taskPaused = false
+            app.overlay.updateLive("Continuing…")
+            confirmQuietly("Continuing.")
+            return true
+        }
+
+        // 2. Active gesture popup hands-free voice
+        if (com.tarx.app.executor.GestureTeach.pending()) {
+            com.tarx.app.executor.GestureTeach.voice(clean)?.let { (reply, act) ->
+                live.scope.launch { act(); confirmQuietly(reply) }
+                return true
+            }
+        }
+
+        // 3. Music playback in parallel
+        SongPlay.query(low)?.let { q ->
+            live.scope.launch {
+                val ok = SongPlay.play(app, q)
+                LocalActivity.recordQuick("Multitask", "Play $q", ok)
+                if (ok) confirmQuietly("Playing $q.") else say("Could not play $q.", false)
+            }
+            return true
+        }
+
+        // 4. Fetch card / show picture / quick info card in parallel (FloatingBrowser pops over current app without stopping chess!)
+        CARD_OR_PIC_RX.find(low)?.let { m ->
+            val q = listOf(m.groupValues[1], m.groupValues[2], m.groupValues[3]).firstOrNull { it.isNotBlank() }?.trim().orEmpty()
+            if (q.isNotBlank()) {
+                live.scope.launch {
+                    logBrain("side-card", "parallel fetch", clean)
+                    val (ok, _) = live.runLocalTool("web_fetch", buildJsonObject { put("query", q) })
+                    LocalActivity.recordQuick("Multitask", "Fetch card: $q", ok)
+                    if (ok) sayFetched("Showing $q.") else say("Could not fetch $q.", false)
+                }
+                return true
+            }
+        }
+
+        // 5. System steering & notification controls in parallel (only non-screen-stealing tools!)
+        val norm = rescueFastCommand(normalizeCmd(clean))
+        val itn = matchLocalIntent(norm)
+        if (itn is LocalIntent.Control) {
+            val argsJson = buildJsonObject { itn.args.forEach { (k, v) -> put(k, v) } }
+            if (!LiveSession.needsScreen(itn.tool, argsJson)) {
+                live.scope.launch {
+                    logBrain("side-ctl", itn.tool, clean)
+                    val (ok, note) = live.runLocalTool(itn.tool, argsJson)
+                    LocalActivity.recordQuick("Multitask", "${itn.tool} ${itn.args}", ok, note.take(100))
+                    if (ok) {
+                        val sp = itn.spoken.ifBlank { if (itn.tool == "read_notifications" || itn.args["key"] == "notification_count") spoken(note, 180) else "" }
+                        if (sp.isNotBlank()) say(sp) else Beep.ack(live.scope)
+                    } else say(note.take(120), false)
+                }
+                return true
+            }
+        }
+        return false
+    }
+
     internal fun cancelTurn() {
+        live.taskPaused = false
         turnSeq++
         turnJob?.cancel(); turnJob = null
         stopSpeaking()
@@ -850,6 +935,59 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
             val known = matchLocalIntent(normalizeCmd(text)).let { it is LocalIntent.Control || it is LocalIntent.OpenApp || it is LocalIntent.CallContact || it is LocalIntent.RunAction }
             if (!known) text = plain
         }
+        // 0a. Hands-free Gesture recording / naming / playback (works 100% offline by voice in Local Mode!)
+        com.tarx.app.executor.GestureTeach.voice(text)?.let { (reply, act) ->
+            logBrain("gesture", reply.take(40), text)
+            act()
+            if (reply.isNotBlank()) confirmQuietly(reply)
+            scheduleListen(80L)
+            return
+        }
+
+        // 0b. Quick pause / continue task
+        run {
+            val lowCmd = Roman.of(text).lowercase().trim().trimEnd('.', '!', '?')
+            if (SIDE_PAUSE_RX.matches(lowCmd)) {
+                live.taskPaused = true
+                confirmQuietly("Paused. Say continue when ready.")
+                return
+            }
+            if (SIDE_CONTINUE_RX.matches(lowCmd)) {
+                live.taskPaused = false
+                val prior = task?.takeIf { System.currentTimeMillis() - taskAt < TASK_RESUME_MS }
+                if (prior != null && !app.settings.prefsNow().localOffline && !app.settings.geminiKey().isNullOrBlank()) {
+                    logBrain("resume-task", prior.goal.take(40), text)
+                    runGeminiTurn("Continue the previous task from where it left off.", LocalIntent.None, mySeq)
+                    return
+                }
+                confirmQuietly("Continuing.")
+                return
+            }
+            // 0c. Direct Chess command in Local Mode
+            if (CHESS_CMD_RX.matches(lowCmd)) {
+                logBrain("chess", "local chess_play", text)
+                val color = when {
+                    lowCmd.contains("white") -> "white"
+                    lowCmd.contains("black") -> "black"
+                    else -> ""
+                }
+                val args = buildJsonObject { if (color.isNotEmpty()) put("color", color) }
+                val (ok, note) = live.runLocalTool("chess_play", args)
+                if (ok) confirmQuietly(spoken(note, 120)) else say(spoken(note, 140), false)
+                return
+            }
+            // 0d. Direct Fetch Card / Show Picture in Local Mode (opens FloatingBrowser card without leaving current app)
+            CARD_OR_PIC_RX.find(lowCmd)?.let { m ->
+                val q = listOf(m.groupValues[1], m.groupValues[2], m.groupValues[3]).firstOrNull { it.isNotBlank() }?.trim().orEmpty()
+                if (q.isNotBlank()) {
+                    logBrain("card-fetch", q.take(40), text)
+                    val (ok, note) = live.runLocalTool("web_fetch", buildJsonObject { put("query", q) })
+                    if (ok) sayFetched("Showing $q.") else say(note.take(120), false)
+                    return
+                }
+            }
+        }
+
         // "4th video", "hold the last chat", "option 2": works offline, from the tree and on-device OCR
         com.tarx.app.executor.ScreenItems.parse(Roman.of(text))?.let { cmd ->
             com.tarx.app.executor.TarxAccessibilityService.instance?.let { svc ->
@@ -1289,21 +1427,38 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
                 history += res.content
                 // Mid-task chatter keeps the mic blocked and burns time: show it on the overlay, speak only the final answer.
                 if (res.calls.isEmpty()) {
-                    // Truth check: a time, size or count no tool returned, or an asked-for step that never ran, is corrected once before anything is spoken.
+                    // Strict anti-hallucination audit BEFORE speaking anything to the user!
+                    val replyTxt = res.text.trim()
+                    val romReply = Roman.of(replyTxt)
                     val proof = ReplyGuard.evidence()
-                    val wrong = if (res.text.isBlank()) emptyList() else ReplyGuard.unbacked(res.text, userText, proof)
+                    val wrong = if (replyTxt.isBlank()) emptyList() else ReplyGuard.unbacked(replyTxt, userText, proof)
                     val skipped = ReplyGuard.missingSteps(userText, proof)
-                    if ((wrong.isNotEmpty() || skipped.isNotEmpty()) && ReplyGuard.mayCorrect()) {
-                        live.addEntry("info", "Not backed by any result: " + (wrong + skipped.map { "step not done: $it" }).joinToString(", "), false)
-                        val fix = "(App note: do not speak yet. " +
-                            (if (wrong.isNotEmpty()) "Your draft said " + wrong.joinToString(", ") + " but no tool result in this request shows that. " else "") +
-                            (if (skipped.isNotEmpty()) "No tool result shows these asked-for steps ran: " + skipped.joinToString(", ") + ". Call the right tool for each missing step now, in the order the user asked. " else "") +
-                            "Then answer using only values copied from tool results.)"
+                    val isFalseOk = replyTxt.isNotBlank() && ReplyGuard.falseSuccess(romReply)
+                    val isNoToolClaim = replyTxt.isNotBlank() && ReplyGuard.claimWithoutTool(romReply)
+                    val isEmptyPromise = replyTxt.isNotBlank() && ReplyGuard.emptyPromise(romReply)
+                    val isUnaudited = replyTxt.isNotBlank() && ReplyGuard.unauditedDone(romReply)
+                    val isUntriedRefusal = replyTxt.isNotBlank() && ReplyGuard.refusedUntried(romReply)
+                    if ((isFalseOk || isNoToolClaim || isEmptyPromise || isUnaudited || isUntriedRefusal || wrong.isNotEmpty() || skipped.isNotEmpty()) && ReplyGuard.mayCorrect()) {
+                        val reason = when {
+                            isFalseOk -> "Last step failed or was unconfirmed — do NOT say it worked! Read the screen, fix the failed step with a tool, or report the exact error."
+                            isNoToolClaim -> "You claimed you completed an action, but NO tool ran for it! Call the actual tool now or state clearly that it was not done."
+                            isEmptyPromise -> "You promised to do it instead of calling a tool. Call the tool for the next step NOW."
+                            isUnaudited -> "You ran multiple actions and claimed it is done without verifying the final screen. Call read_screen now to verify before confirming."
+                            isUntriedRefusal -> "You refused without trying any tool. Try carrying out the task with the available tools or screen actions first."
+                            else -> buildString {
+                                if (wrong.isNotEmpty()) append("Your draft stated ${wrong.joinToString(", ")} with no tool proof. ")
+                                if (skipped.isNotEmpty()) append("Missing requested steps: ${skipped.joinToString(", ")}. Call the tools for them now. ")
+                            }
+                        }
+                        live.addEntry("info", "Blocked hallucinated reply: ${reason.take(90)}", false)
+                        val freshScreen = runCatching { live.screenAfter(false, quick = true) }.getOrDefault("")
+                        val fix = "(App note — do NOT speak yet: $reason Answer only from verified tool results.)" +
+                            if (freshScreen.isNotBlank()) "\n[fresh screen]\n$freshScreen" else ""
                         history += buildJsonObject { put("role", "user"); putJsonArray("parts") { addJsonObject { put("text", fix) } } }
                         think = true
                         continue
                     }
-                    if (res.text.isNotBlank()) say(res.text)
+                    if (replyTxt.isNotBlank()) say(replyTxt)
                 }
                 else if (res.text.isNotBlank()) app.overlay.updateLive(res.text.take(110))
                 if (res.calls.isEmpty()) {
@@ -1333,9 +1488,11 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
                         val a = c.args
                         if (ok && !com.tarx.app.executor.Outcome.bad(note) && Shortcuts.replayable(c.name, a)) learned += Shortcuts.Step(c.name, a) else learnable = false
                     }
+                    if (ok && (c.name == "read_screen" || c.name == "look_screen")) ReplyGuard.sawScreen()
+                    else if (ok && c.name != "ai_step") ReplyGuard.acted()
                     outs += Triple(c, ok, note)
                 }
-                allOk = outs.all { it.second }
+                allOk = outs.all { it.second && !com.tarx.app.executor.Outcome.bad(it.third) && !com.tarx.app.executor.Outcome.noEffect(it.third) }
                 outs.forEach { (c, ok, note) -> cur.log += "${c.name}(${c.args.toString().take(60)}) ${if (ok) "ok" else "FAILED: " + note.take(50)}"; while (cur.log.size > 30) cur.log.removeAt(0) }
                 failStreak = if (allOk) 0 else failStreak + 1
                 if (failStreak >= MAX_FAIL_STREAK) {
@@ -1344,6 +1501,7 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
                 }
                 val needRecoveryShot = outs.any { !it.second } || repeatCount >= 2 || unchangedCount >= 1 || looping
                 var screen = live.screenForCalls(res.calls.map { it.name to it.args }, forceShot = needRecoveryShot)
+                if (allOk && !screen.startsWith("screen_changed=unknown") && com.tarx.app.executor.ScreenIndex.last.isNotEmpty()) ReplyGuard.sawScreen()
                 unchangedCount = if (screen.startsWith("screen_changed=false")) unchangedCount + 1 else 0
                 if (repeatCount >= 2 || unchangedCount >= 2 || looping) {
                     screen += "\n[recovery hint: the previous action repeated or did not change the screen. Do NOT repeat the same search or tap, and do NOT scroll unless the target is off-screen. Inspect the attached Set-of-Mark screenshot, dismiss any popup/ad/keyboard, or pick a different element or exact xNorm/yNorm coordinates.]"

@@ -103,7 +103,7 @@ class MainActivity : ComponentActivity() {
         }
         window.attributes = window.attributes.apply { preferredRefreshRate = 120f }
         if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true)   // chrome://inspect to edit the UI live
-        val bg = if (isDark) Color.parseColor("#000000") else Color.parseColor("#F3F4F9")
+        val bg = if (isDark) Color.parseColor("#000000") else Color.parseColor("#F3F3F3")
         window.decorView.setBackgroundColor(bg)
         WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = !isDark
         WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightNavigationBars = !isDark
@@ -113,16 +113,21 @@ class MainActivity : ComponentActivity() {
         @Suppress("DEPRECATION") run { window.statusBarColor = Color.TRANSPARENT; window.navigationBarColor = Color.TRANSPARENT }
         if (Build.VERSION.SDK_INT >= 29) { window.isStatusBarContrastEnforced = false; window.isNavigationBarContrastEnforced = false }
         web = WebView(this).apply {
+            alpha = 0f   // stay hidden until all head stylesheets finish first styled frame (zero flash/jitter)
             settings.javaScriptEnabled = true; settings.domStorageEnabled = true; settings.allowFileAccess = true
             settings.textZoom = com.tarx.app.SmallText.zoom(0.9f)   // smaller text only; boxes, icons and spacing keep their size
             setBackgroundColor(bg); overScrollMode = WebView.OVER_SCROLL_NEVER
             webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView, url: String?) {
+                    view.post { if (view.alpha < 1f) view.alpha = 1f }
+                }
                 // A dead renderer (GPU / shader crash) must not take the app down: rebuild the screen.
                 override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
                     (view.parent as? android.view.ViewGroup)?.removeView(view)
                     recreate(); return true
                 }
             }
+            postDelayed({ if (alpha < 1f) alpha = 1f }, 450L)
             webChromeClient = object : WebChromeClient() {
                 override fun onGeolocationPermissionsShowPrompt(origin: String, callback: android.webkit.GeolocationPermissions.Callback) =
                     com.tarx.app.browser.Geo.ask(this@MainActivity, origin, callback)
@@ -194,7 +199,7 @@ class MainActivity : ComponentActivity() {
 
     /** Paints everything behind the web page for the Tarx theme (black / white). */
     private fun applyChrome(dark: Boolean) {
-        val c = Color.parseColor(if (dark) "#000000" else "#F3F4F9")
+        val c = Color.parseColor(if (dark) "#000000" else "#F3F3F3")
         window.decorView.setBackgroundColor(c)
         if (::web.isInitialized) web.setBackgroundColor(c)
         val ic = WindowCompat.getInsetsController(window, window.decorView)

@@ -12,6 +12,11 @@ object LiveTap {
         one(svc, name)?.let { RealNode(it, svc).longClick() } ?: false
     }.getOrDefault(false)
 
+    /** Returns the single live clickable/matching UiNode for [name], or null if missing/ambiguous. */
+    fun findNode(svc: TarxAccessibilityService, name: String): UiNode? = runCatching {
+        one(svc, name)?.let { RealNode(it, svc) }
+    }.getOrNull()
+
     /** Exactly one thing on screen has this name right now. Asks the app, so a stale cache does not matter. */
     fun has(svc: TarxAccessibilityService, name: String): Boolean = runCatching { one(svc, name) != null }.getOrDefault(false)
 

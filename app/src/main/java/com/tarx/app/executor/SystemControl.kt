@@ -331,12 +331,35 @@ object SystemControl {
                 if (!start(ctx, i)) throw StepFailure("No camera app found"); driver.pause(500); "Camera opened (${v.ifBlank { "photo" }}). The shutter is yours to press"
             }
             "clear_notifications" -> {
-                val n = NotificationCleaner.instance
+                val n = NotificationCleaner.instance ?: NotificationCleaner.reconnect(ctx)
                 if (n == null) { start(ctx, Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)); throw StepFailure("Tarx needs Notification access to clear notifications. I opened that page; tell the user to switch Tarx on, then retry.") }
-                val before = n.activeNotifications.size
-                n.cancelAllNotifications(); delay(300)
-                val left = n.activeNotifications.size
-                if (left == 0) "Cleared $before notifications." else "Cleared ${before - left} of $before; $left ongoing ones cannot be dismissed."
+                val filter = v.trim().takeIf { it.isNotEmpty() && !it.equals("true", true) && !it.equals("all", true) }
+                if (filter != null) {
+                    NotificationCleaner.clearMatching(ctx, filter)
+                } else {
+                    val before = n.activeNotifications.size
+                    n.cancelAllNotifications(); delay(300)
+                    val left = n.activeNotifications.size
+                    if (left == 0) "Cleared $before notifications." else "Cleared ${before - left} of $before; $left ongoing ones cannot be dismissed."
+                }
+            }
+            "notification_count" -> NotificationCleaner.count(ctx)
+            "dismiss_notification" -> NotificationCleaner.clearMatching(ctx, v)
+            "open_notification" -> NotificationCleaner.openMatching(ctx, v)
+            "reply_notification" -> {
+                val appQ = if (v.contains('|')) v.substringBefore('|').trim() else ""
+                val msg = if (v.contains('|')) v.substringAfter('|').trim() else v.trim()
+                NotificationCleaner.replyMatching(ctx, appQ, msg)
+            }
+            "action_notification" -> {
+                val appQ = if (v.contains('|')) v.substringBefore('|').trim() else ""
+                val act = if (v.contains('|')) v.substringAfter('|').trim() else v.trim()
+                NotificationCleaner.actionMatching(ctx, appQ, act)
+            }
+            "snooze_notification" -> {
+                val appQ = if (v.contains('|')) v.substringBefore('|').trim() else ""
+                val mins = (if (v.contains('|')) v.substringAfter('|').trim() else v.trim()).toIntOrNull() ?: 15
+                NotificationCleaner.snoozeMatching(ctx, appQ, mins)
             }
             "show_alarms" -> { if (!start(ctx, Intent(AlarmClock.ACTION_SHOW_ALARMS))) throw StepFailure("No clock app found"); "Showing alarms" }
             "show_timers" -> if (BlackoutOverlay.hasTimer) "VERIFIED: " + BlackoutOverlay.timerStatus() + " (read from the timer itself, not the screen)" else { if (!start(ctx, Intent(AlarmClock.ACTION_SHOW_TIMERS))) throw StepFailure("No clock app found"); "Showing timers (no Tarx timer is running; the Clock app's list was opened)" }

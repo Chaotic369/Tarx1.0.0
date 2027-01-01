@@ -70,7 +70,7 @@ html[data-theme=light] #acglow{background:radial-gradient(85% 85% at 50% 0%,colo
 #banner,#edgefx{display:none}
 main{position:relative;z-index:1;flex:1;min-height:0}
 .scr{position:absolute;inset:0;display:none;flex-direction:column;min-height:0}
-.scr.on{display:flex;animation:scrIn .28s var(--ease)}
+.scr.on{display:flex}
 @keyframes scrIn{from{opacity:0;transform:translateY(7px)}}
 .body{display:flex;flex-direction:column;gap:12px;min-width:0}
 .body>*{flex:none}
@@ -909,6 +909,15 @@ html *:not(#_):not(#_):not(#_):not(#_):not(#_),html *:not(#_):not(#_):not(#_):no
   animation-duration:0s!important;animation-delay:0s!important;animation-iteration-count:1!important;
   transition-duration:0s!important;transition-delay:0s!important;scroll-behavior:auto!important}
 </style>
+<style id="bootbg">html,body,#ph{background:#000!important}html[data-theme=light],html[data-theme=light] body,html[data-theme=light] #ph{background:#f3f3f3!important}</style>
+<link rel="stylesheet" href="fx.css">
+<link rel="stylesheet" href="tour.css">
+<link rel="stylesheet" href="polish.css">
+<link rel="stylesheet" href="guide.css">
+<link rel="stylesheet" href="flat.css">
+<link rel="stylesheet" href="art.css">
+<link rel="stylesheet" href="still.css">
+<link rel="stylesheet" href="round.css">
 </head><body>
 <div id="ph" data-tab="home">
  <div id="acglow" aria-hidden="true"></div>
@@ -2922,20 +2931,12 @@ const sync=()=>{const a=S.asst||{},m=S.live?S.liveMode:0;
   if(x&&x.textContent!==w){x.textContent=w;x.previousElementSibling.style.cssText=noKey?'background:var(--warn);':''}};
 setInterval(sync,150);sync()})();
 </script>
-<link rel="stylesheet" href="fx.css">
 <script src="fx.js"></script>
 <script src="set.js"></script>
 <script src="pv.js"></script>
-<link rel="stylesheet" href="tour.css">
-<link rel="stylesheet" href="polish.css">
 <script src="tour.js"></script>
 <script src="polish.js"></script>
-<link rel="stylesheet" href="guide.css">
 <script src="guide.js"></script>
-<link rel="stylesheet" href="flat.css">
-<link rel="stylesheet" href="art.css">
-<link rel="stylesheet" href="still.css">
-<link rel="stylesheet" href="round.css">
 <script src="orb.js"></script>
 <script src="mcard.js"></script>
 </body></html>
