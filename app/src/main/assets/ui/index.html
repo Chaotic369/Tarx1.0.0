@@ -2326,7 +2326,7 @@ try{native('liveChat').then(v=>{S.lchat=v||[];renderChat()}).catch(()=>{})}catch
     $('npn').textContent=name;$('nps').textContent=sub;
     if($('npvn'))$('npvn').textContent=name;if($('npvs'))$('npvs').textContent=sub;
     $('npb').style.display=ctl?'flex':'none';
-    $('npp').innerHTML=ic(pl?'mpause':'mplay');
+    $('npp').innerHTML=ic(pl?'mpause':'mplay');$('npp').dataset.pl=pl?'1':'0';
     $('npp2').innerHTML=ic(pl?'mpause':'mplay');
   }
   function poll(force){

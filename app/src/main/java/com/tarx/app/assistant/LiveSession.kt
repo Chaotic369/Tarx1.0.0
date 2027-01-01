@@ -4172,7 +4172,8 @@ class LiveSession(internal val app: TarxApp) {
         MediaFast.parse(said)?.let { m ->
             // Local media command: wait a moment so "stop the timer" is not taken for "stop"; more words cancel this job.
             // A bare "play" is often the start of a song request: more words cancel this job before it resumes anything.
-            if (!InstantControls.noWait(app)) delay(if (m == "play") 900 else 260)
+            // only a bare English "play" can be the start of "play <song>"; every other media word runs at once
+            if (said.trim().trimEnd('.', '!', '?').equals("play", ignoreCase = true)) delay(600) else if (!InstantControls.noWait(app)) delay(if (m == "play") 900 else 260)
             if (!active.value || fastDone) return false
             fastDone = true
             instantKey = InstantControls.core(said); instantAt = System.currentTimeMillis()

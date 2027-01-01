@@ -29,6 +29,8 @@ class TarxApp : Application() {
         super.onCreate()
         SmallText.apply(resources)
         CrashGuard.start(this)
+        com.tarx.app.executor.Reminders.init(this)
+        runCatching { com.tarx.app.executor.Reminders.sync(this) }
         // Once: remove what the old self-patch / hot push left behind.
         runCatching {
             java.io.File(filesDir, "hot").deleteRecursively()

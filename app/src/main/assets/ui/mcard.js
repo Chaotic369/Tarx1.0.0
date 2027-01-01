@@ -30,7 +30,7 @@ function paint(){
   if(src!==art||!$m('mcart').firstChild){art=src;$m('mcart').innerHTML=src?'<img alt="" src="'+src+'">':svg(NOTE);box.classList.toggle('art',!!src);const bg=$m('mcbg');bg.hidden=!src;if(src)bg.src=src;else bg.removeAttribute('src')}
   fill.style.width=old.querySelector('#nppg').style.width||'0%';
   /* the old play button holds the latest play / pause state */
-  const paused=old.querySelector('#npp').innerHTML!==ic('mpause');
+  const paused=old.querySelector('#npp').dataset.pl!=='1';
   if($m('mcplay').dataset.p!==String(paused)){$m('mcplay').dataset.p=paused;$m('mcplay').innerHTML=svg(paused?PLAY:PAUSE,1)}
 }
 const ph=document.getElementById('ph');
@@ -39,7 +39,9 @@ let shown=0;
 const askRepeat=tap=>{if(HAS)native('mediaRepeat',{tap}).then(repeat).catch(()=>{});else if(tap){shown=(shown+1)%3;repeat(shown)}else repeat(shown)};
 box.addEventListener('click',e=>{
   const b=e.target.closest('button');e.stopPropagation();
-  if(!b){big=!big;try{localStorage.setItem('tarx.mcBig',big?'1':'0')}catch(x){}size();return}
+  if(!b){big=!big;try{localStorage.setItem('tarx.mcBig',big?'1':'0')}catch(x){}
+    const from=box.offsetHeight;size();const to=box.offsetHeight;
+    if(box.animate)box.animate([{height:from+'px'},{height:to+'px'}],{duration:220,easing:'ease-out'});return}
   if(b.id==='mcx')ACT.mClose();
   else if(b.id==='mcprev')ACT.mPrev();
   else if(b.id==='mcnext')ACT.mNext();

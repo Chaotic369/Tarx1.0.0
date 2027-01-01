@@ -1,5 +1,5 @@
 /* Loaded last: round corners, small round controls, the overlay-style music card and the live orb. */
-@font-face{font-family:McFont;src:url("../fonts/josefin_light.ttf")}
+@font-face{font-family:McFont;src:url("../fonts/inter_regular.ttf")}
 
 /* chat bubbles, cards and rows */
 html body #ph #msgs#msgs .m{border-radius:20px!important}
@@ -57,6 +57,7 @@ html body #ph#ph #mc#mc #mcbar{height:3px;margin-top:18px;border-radius:99px!imp
 html body #ph#ph #mc#mc.art #mcbar{background:rgba(255,255,255,.45)}
 html body #ph#ph #mc#mc #mcbar i{display:block;height:100%;width:0;border-radius:99px!important;background:currentColor}
 #mc #mcrow{display:flex;justify-content:space-around;margin-top:4px}
+html body #ph#ph #home#home #mc#mc{margin-top:auto!important;flex:none}
 html body #ph#ph #home#home #mc#mc.mini{margin:auto 0 0!important;padding-bottom:12px}
 html body #ph#ph #mc#mc.mini :is(#mcx,#mcbar,#mcrow){display:none}
 #mc #mcrow svg{width:14px;height:14px}

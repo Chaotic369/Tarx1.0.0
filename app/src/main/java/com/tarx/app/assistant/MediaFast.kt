@@ -18,6 +18,8 @@ object MediaFast {
     private val CHANGE = setOf("change", "badlo", "badal", "बदलो", "बदल")
     private val NOUN = setOf("song", "songs", "music", "track", "gana", "gaana", "गाना", "गाने")
 
+    private val POINTING = setOf("ye", "yeh", "yah", "wo", "woh", "vo", "voh", "wahi", "vahi", "that", "this", "same", "ये", "यह", "वो", "वह", "वही")
+
     private fun words(s: String) = s.lowercase()
         .replace(Regex("[\\p{P}\\p{S}]+"), " ").replace(Regex("\\s+"), " ").trim()
         .split(" ").filter { it.isNotEmpty() }
@@ -38,6 +40,8 @@ object MediaFast {
         }
         // "back" alone is the Back button, not "previous song"
         if (kinds == setOf("previous") && w.all { it == "back" || it == "पीछे" }) return null
+        // "ye gana bajao" / "play that song" points at a song talked about earlier: the AI, which heard it, decides
+        if (kinds == setOf("play") && words(said).let { all -> all.any { it in POINTING } && all.any { it in NOUN } }) return null
         return kinds.singleOrNull()
     }
 }

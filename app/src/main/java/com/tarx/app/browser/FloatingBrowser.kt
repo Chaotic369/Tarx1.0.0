@@ -96,7 +96,19 @@ object FloatingBrowser {
         if (!ensure(ctx, atPill = true)) return
         music = true; ready = true; keepUntil = 0L
         val k = kit ?: return
-        put(MusicCard.view(k) { hide() })
+        // the overlay card rises from the bottom of the screen and sinks back there
+        params?.let { p ->
+            p.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL; p.x = 0; p.y = k.dp(42)
+            root?.let { r -> runCatching { wm?.updateViewLayout(r, p) } }
+        }
+        var card: android.view.View? = null
+        val view = MusicCard.view(k) {
+            card?.let { v -> v.animate().translationY(v.height.toFloat()).alpha(0f).setDuration(180L).withEndAction { hide() }.start() } ?: hide()
+        }
+        card = view
+        view.translationY = k.dp(180).toFloat()
+        view.animate().translationY(0f).setDuration(220L).start()
+        put(view)
         // the pill leaves only after the card has drawn over it, so there is no blink
         root?.postDelayed({ if (music && root != null) TarxApp.get(ctx).overlay.standAside(true) }, 48L)
         arm()

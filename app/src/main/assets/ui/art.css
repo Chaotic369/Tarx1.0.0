@@ -96,8 +96,8 @@ html[data-theme=light][data-theme] body :is(#_a#_b#_c#_d,#nv button,#nv button :
 html[data-theme=light][data-theme] body :is(#_a#_b#_c#_d,#nv button.on,#nv .lgs){background:#eee!important}
 html[data-theme=light][data-theme] body :is(#_a#_b#_c#_d#_e,#nv *,#nvfab *){color:#000!important;fill:currentColor!important}
 /* thin retro type (Josefin Sans). Other scripts fall back to the system font. */
-@font-face{font-family:Retro;font-weight:100 500;src:url("../fonts/josefin_light.ttf")}
-@font-face{font-family:Retro;font-weight:501 900;src:url("../fonts/josefin_regular.ttf")}
+@font-face{font-family:Retro;font-weight:100 500;src:url("../fonts/inter_regular.ttf")}
+@font-face{font-family:Retro;font-weight:501 900;src:url("../fonts/inter_medium.ttf")}
 html[data-theme][data-theme] body *:not(code):not(pre):not(textarea){font-family:Retro,sans-serif!important;font-weight:300!important;font-synthesis:none;letter-spacing:.02em!important}
 html[data-theme][data-theme] body #ph :is(h1,h2,.htimer-t){font-weight:200!important;letter-spacing:.01em!important}
 html[data-theme][data-theme] body #ph :is(small,#hdate,#nps,.btn,.todo-top h2){font-weight:400!important}

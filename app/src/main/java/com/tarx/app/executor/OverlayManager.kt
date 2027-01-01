@@ -94,7 +94,7 @@ private var fontMedium: Typeface? = null
 internal fun uiFont(c: Context, medium: Boolean): Typeface {
     (if (medium) fontMedium else fontRegular)?.let { return it }
     val name = if (medium) "inter_medium" else "inter_regular"
-    val face = runCatching { Typeface.createFromAsset(c.assets, "fonts/josefin_light.ttf") }.getOrDefault(Typeface.DEFAULT)
+    val face = runCatching { Typeface.createFromAsset(c.assets, "fonts/$name.ttf") }.getOrDefault(Typeface.DEFAULT)
     if (medium) fontMedium = face else fontRegular = face
     return face
 }
@@ -102,12 +102,12 @@ internal fun uiFont(c: Context, medium: Boolean): Typeface {
 private var boldFace: Typeface? = null
 /** Manrope bold for the caption's title line. */
 internal fun captionBold(c: Context): Typeface = boldFace
-    ?: runCatching { Typeface.createFromAsset(c.assets, "fonts/josefin_regular.ttf") }.getOrDefault(uiFont(c, true)).also { boldFace = it }
+    ?: runCatching { Typeface.createFromAsset(c.assets, "fonts/inter_medium.ttf") }.getOrDefault(uiFont(c, true)).also { boldFace = it }
 
 private var captionFace: Typeface? = null
 /** Manrope for the You / Tarx captions. */
 internal fun captionFont(c: Context): Typeface = captionFace
-    ?: runCatching { Typeface.createFromAsset(c.assets, "fonts/josefin_light.ttf") }.getOrDefault(uiFont(c, true)).also { captionFace = it }
+    ?: runCatching { Typeface.createFromAsset(c.assets, "fonts/inter_regular.ttf") }.getOrDefault(uiFont(c, true)).also { captionFace = it }
 
 /** 24x24 vector icon (solid or stroke); caches scaled Path outside onDraw. */
 internal class SvgIconView(c: Context, d: String, private val filled: Boolean = false) : View(c) {
@@ -239,7 +239,7 @@ class OverlayManager(internal val ctx: Context) {
     fun floatingHost(): Pair<Context, Int>? = if (canDraw()) (svc ?: ctx) to overlayType() else null
 
     fun attach(s: TarxAccessibilityService) { svc = s }
-    fun detach() { BlackoutOverlay.close(); main.post { hideAll(); svc = null } }
+    fun detach() { Reminders.keepTimer = true; try { BlackoutOverlay.close() } finally { Reminders.keepTimer = false }; main.post { hideAll(); svc = null } }
 
     internal fun wm(): WindowManager? = (svc ?: ctx).getSystemService(Context.WINDOW_SERVICE) as? WindowManager
     internal fun canDraw() = svc != null || Settings.canDrawOverlays(ctx)
@@ -275,7 +275,7 @@ class OverlayManager(internal val ctx: Context) {
         }
     internal fun chip(text: String, bg: Int = Color.parseColor("#111827"), fg: Int = Color.WHITE) = TextView(svc ?: ctx).apply {
         this.text = text; setTextColor(fg); textSize = 12.5f
-        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        typeface = uiFont(c, true)
         setPadding(dp(14), dp(7), dp(14), dp(7))
         background = GradientDrawable().apply { cornerRadius = dp(999).toFloat(); setColor(bg) }
     }

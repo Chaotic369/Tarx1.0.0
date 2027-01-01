@@ -116,22 +116,14 @@ object Planner {
         return "VERIFIED: added \"${title.trim()}\" ${WhenSpeak.describe(startMs, System.currentTimeMillis())}."
     }
 
-    /** A reminder: a calendar event with an alert at the exact time; with no calendar access, a labelled alarm in the clock app (within 24 h). */
+    /** A reminder that Tarx notifies itself, with the app open or closed. */
     fun remind(c: Context, text: String, atMs: Long): String {
         val now = System.currentTimeMillis()
         if (atMs <= now) throw StepFailure("FAILED: that time has already passed.")
-        if (has(c, Manifest.permission.WRITE_CALENDAR)) {
-            val r = runCatching { addEvent(c, "Reminder: ${text.trim()}", atMs, 5, 0) }
-            if (r.isSuccess) return r.getOrThrow().replace("added \"Reminder: ", "reminder set: \"").replace("VERIFIED: added", "VERIFIED:")
-            if (atMs - now > 24 * 3_600_000L) throw StepFailure(r.exceptionOrNull()?.message ?: "FAILED: could not set the reminder.")
-        } else if (atMs - now > 24 * 3_600_000L) throw StepFailure("FAILED: reminders more than a day ahead need the Calendar permission. Open Tarx's app info and allow Calendar.")
-        val cal = Calendar.getInstance().apply { timeInMillis = atMs }
-        val ok = runCatching {
-            c.startActivity(Intent(AlarmClock.ACTION_SET_ALARM).putExtra(AlarmClock.EXTRA_HOUR, cal.get(Calendar.HOUR_OF_DAY)).putExtra(AlarmClock.EXTRA_MINUTES, cal.get(Calendar.MINUTE))
-                .putExtra(AlarmClock.EXTRA_MESSAGE, text.trim()).putExtra(AlarmClock.EXTRA_SKIP_UI, true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        }.isSuccess
-        if (!ok) throw StepFailure("FAILED: no clock app could set the reminder.")
-        return "UNCONFIRMED: set a labelled alarm \"${text.trim()}\" for ${WhenSpeak.describe(atMs, now)} in the clock app (it cannot be read back)."
+        Reminders.add(c, text.trim(), atMs)
+        val allowed = c.getSystemService(android.app.NotificationManager::class.java).areNotificationsEnabled()
+        return "VERIFIED: reminder set: \"${text.trim()}\" for ${WhenSpeak.describe(atMs, now)}." +
+            if (allowed) "" else " Notifications are OFF for Tarx: tell the user to allow them or it will not show."
     }
 
     // ---------------------------------------------------------------- timed Do Not Disturb

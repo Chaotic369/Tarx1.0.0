@@ -189,7 +189,7 @@ internal class Donut(k: Kit, private val values: List<Double>, private val color
 
 /** A subject with the parts it is made of, drawn as a trunk and branches. */
 internal class TreeView(private val k: Kit, private val root: String, private val kids: List<String>) : View(k.c) {
-    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = uiFont(k.c, false) }
     private val pill = RectF()
 
     override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(MeasureSpec.getSize(w), k.dp(36) + kids.size * k.dp(30))
