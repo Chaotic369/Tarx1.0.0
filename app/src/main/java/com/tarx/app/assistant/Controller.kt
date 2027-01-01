@@ -157,7 +157,7 @@ class Controller(private val ctx: Context, private val repo: Repo, private val s
         val missing = InputTemplate.missing(steps, inputs)
         // Everything runs directly; only missing inputs wait for the user.
         // Saved actions and AI plans that could pay wait for a tap on Run, unless Auto PIN/Pay is on.
-        val ruled = AskRules.matching(settings.userRulesCache, "run_skill", "$title ${steps.joinToString(" ") { it.value }}") != null
+        val ruled = AskRules.matching(settings.userRulesCache, "run_skill", "$title ${steps.joinToString(" ") { it.value.orEmpty() }}") != null
         val pay = ruled || (a != null || fromAi) && !prefs.autoPinPay && com.tarx.app.data.Safety.needsPayApproval(title, steps)
         if (missing.isEmpty() && !pay) { execute(title, steps, inputs, launch); return }
         set { it.copy(pending = Pending(title, steps, inputs, missing, fromAi, if (pay) risky + "payment" else risky, launch), status = "Waiting for your approval") }
