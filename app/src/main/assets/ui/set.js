@@ -18,9 +18,24 @@ function decorate(){const p=S.prefs||{};snap={...p};
 const render=renderSettings;
 renderSettings=function(){render();try{decorate()}catch(e){}};
 const open=ACT.sec;
-ACT.sec=(d,el)=>{const opening=!S.sec.has(d.s);
+/* the scrolling box that holds the settings list */
+const box=()=>{let n=$('setb');while(n&&!/(auto|scroll)/.test(getComputedStyle(n).overflowY))n=n.parentElement;return n||document.scrollingElement};
+/* keep a tapped row at the same spot on screen while things around it open or close */
+let pin=0;
+const hold=(find,top)=>{const id=++pin,end=performance.now()+450;
+  const step=()=>{const n=find();if(id!==pin||!n)return;box().scrollTop+=n.getBoundingClientRect().top-top;if(performance.now()<end)requestAnimationFrame(step)};step()};
+addEventListener('touchstart',()=>pin++,{passive:true});addEventListener('wheel',()=>pin++,{passive:true});
+ACT.sec=(d,el)=>{const opening=!S.sec.has(d.s),top=el?.getBoundingClientRect().top;
   if(opening&&!S.sq){S.sec.clear();document.querySelectorAll('#setb .acc.open').forEach(c=>c.classList.remove('open'))}
-  open(d,el);if(opening)setTimeout(()=>el.parentElement?.scrollIntoView({block:'nearest',behavior:'auto'}),120)};
+  open(d,el);
+  if(el)hold(()=>document.querySelector('#setb [data-a="sec"][data-s="'+CSS.escape(d.s)+'"]'),top)};
+/* folds inside a section follow the same rule: one open at a time */
+document.addEventListener('toggle',e=>{const d=e.target;if(!d.open||!d.closest?.('#setb'))return;
+  d.parentElement.querySelectorAll(':scope>details[open]').forEach(o=>{if(o!==d)o.open=false})},true);
+/* redraws after a tap keep the scroll position */
+const draw=renderSettings;
+renderSettings=function(){const b=box(),y=b.scrollTop,page=!!S.ovPage;draw();if(page===draw.page)b.scrollTop=y;draw.page=page};
+draw.page=false;
 addEventListener('click',e=>{e.target.closest('#setb .mut')?.classList.toggle('all')});
 try{renderSettings()}catch(e){}
 })();

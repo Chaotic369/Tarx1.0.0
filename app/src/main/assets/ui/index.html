@@ -1870,6 +1870,7 @@ EV.resume=()=>{refreshPerms();applyTheme();reload()};
 EV.theme=m=>{if(!S.prefs)return;S.prefs.theme=String(m);applyTheme();renderSettings()};
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{if(themeMode()==='system'){applyTheme();renderSettings()}});
 EV.toast=toast;
+EV.widgets=w=>{if(!S.prefs)return;S.prefs.widgets=w;applyWidgetColors();renderHome();if(window.__loadTodos)window.__loadTodos()};
 EV.recording=d=>{
   ED={p:d.p,id:0,name:'',steps:d.steps||[],phrases:[],rec:true};
   tab('acts');

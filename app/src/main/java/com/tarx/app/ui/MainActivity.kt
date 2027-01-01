@@ -180,6 +180,8 @@ class MainActivity : ComponentActivity() {
                 launch { app.recorder.review.collect { pkg -> if (pkg != null) { bridge.emit("recording", bridge.recordingJson(pkg)); app.recorder.review.value = null } } }
                                 launch { app.live.active.collect { bridge.emit("live", kotlinx.serialization.json.JsonPrimitive(it)) } }
                 launch { com.tarx.app.assistant.Perf.json.collect { bridge.emit("perf", kotlinx.serialization.json.Json.parseToJsonElement(it)); kotlinx.coroutines.delay(250) } }
+                // Home cards turned on or off by voice appear at once, without reopening the app
+                launch { app.settings.prefs.map { it.widgets }.distinctUntilChanged().collect { bridge.emit("widgets", kotlinx.serialization.json.JsonPrimitive(it)) } }
                 launch { app.live.micOn.collect { bridge.emit("liveMic", kotlinx.serialization.json.JsonPrimitive(it)) } }
                 launch { app.live.chat.collect { bridge.emit("liveChat", com.tarx.app.assistant.LiveHistory.chatJson(it)) } }
                 launch { com.tarx.app.executor.LiveStatus.text.collect { bridge.emit("liveStatus", kotlinx.serialization.json.JsonPrimitive(it)) } }
