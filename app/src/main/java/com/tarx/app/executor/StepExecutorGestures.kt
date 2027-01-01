@@ -116,13 +116,6 @@ internal suspend fun StepExecutor.scrollOnceRaw(dir: String, amount: Float?, fas
         }
         return changed
     }
-    if (sc != null && amount == null && !fast && !slow && !isWebUi) {
-        val evScroll = driver.lastUiEventMs()
-        if (sc.scrollDir(dir)) {
-            if (waitFor(600) { driver.root()?.signature() != before } != null) return true
-            if (driver.lastUiEventMs() != evScroll) return true   // the app reacted: a swipe now would scroll twice
-        }
-    }
     val ignoreThinWebStrip = isWebUi && container == null && (dir == "up" || dir == "down") && sc != null && (sc.bounds.b - sc.bounds.t) < h * 0.35f
     val targetBounds = if (sc != null && !ignoreThinWebStrip) sc.bounds.clip(w, h)
     else if (container.isSet() && root != null) NodeFinder.find(root, container!!, w to h)?.node?.bounds?.clip(w, h)
@@ -145,7 +138,7 @@ internal suspend fun StepExecutor.scrollOnceRaw(dir: String, amount: Float?, fas
         val yLo = cl(cy - span / 2, topSafe, botSafe)
         val yHi = cl(cy + span / 2, topSafe, botSafe)
         // Keep downward finger drag (scroll up) below the top 28% of screen so pull-to-refresh isn't triggered accidentally.
-        val y1 = if (fwd) yHi else maxOf(yLo, (h * 0.28).toInt().coerceAtMost(botSafe))
+        val y1 = if (fwd) yHi else if (BrowserGuard.isBrowser(pkg)) maxOf(yLo, (h * 0.28).toInt().coerceAtMost(botSafe)) else yLo
         val y2 = if (fwd) yLo else yHi
         driver.swipeBy(b.cx, y1, b.cx, y2, dur) || driver.swipe(if (fwd) "up" else "down", gentle = true)
     } else {

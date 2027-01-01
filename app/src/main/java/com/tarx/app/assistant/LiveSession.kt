@@ -47,7 +47,7 @@ class LiveSession(internal val app: TarxApp) {
         private val SCREEN_SYSTEM_KEYS = setOf("camera", "open_settings", "show_alarms", "show_timers", "dark_mode")
         private val SCREEN_FREE_GLOBAL = setOf("lock_screen", "screen_off", "screenshot", "dismiss_shade")
         /** Tools hidden from the model: still handled, but calling them only costs an extra round trip. */
-        internal val HIDDEN_TOOLS = setOf("task_start")
+        internal val HIDDEN_TOOLS = if (GITHUB_ON) setOf("task_start") else setOf("task_start", "git_manage")
         internal fun needsScreen(name: String, a: JsonObject): Boolean {
             fun s(k: String) = (a[k] as? JsonPrimitive)?.contentOrNull?.trim()?.lowercase().orEmpty()
             return when (name) {
@@ -2858,6 +2858,7 @@ class LiveSession(internal val app: TarxApp) {
                 }
                 "git_manage" -> {
                     desc = "Git " + s("action")
+                    if (!GITHUB_ON) throw StepFailure("GitHub features are switched off for now.")
                     val r = withContext(Dispatchers.IO) { GitVoiceTools.run(app) { k -> s(k) } }
                     val text = if (r.details.isBlank()) r.say else r.say + "\n" + r.details
                     if (!r.ok) throw StepFailure(text)

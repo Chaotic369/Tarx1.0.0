@@ -17,7 +17,7 @@ import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-/** The floating Live mark: the home screen's particle vortex (assets/ui/orb.js), with fewer, larger dots for its small size. */
+/** The floating Live mark: the home screen's particle vortex (assets/ui/orb.js): same fine dots and loose motes, only fewer of them. */
 class OrbView(ctx: Context) : View(ctx) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
 
@@ -64,6 +64,8 @@ class OrbView(ctx: Context) : View(ctx) {
     private val waveAt = FloatArray(4)
     private val waveSize = FloatArray(4)
     private var pts = FloatArray(0)
+    // loose motes, as on the home orb: angle (turns), place in the flow, seed
+    private val dust = java.util.Random(7).let { rnd -> FloatArray(150 * 3) { rnd.nextFloat() } }
 
     private fun hear(now: Long) {
         if (now - polled < 33L) return
@@ -105,8 +107,8 @@ class OrbView(ctx: Context) : View(ctx) {
         while (hf >= 1f) { hf -= 1f; System.arraycopy(hist, 0, hist, 1, hist.size - 1); hist[0] = level }
 
         val big = min(width, height) > 80 * resources.displayMetrics.density
-        val spokes = if (big) 110 else 40
-        val rings = if (big) 20 else 8
+        val spokes = if (big) 88 else 56
+        val rings = if (big) 18 else 14
         if (pts.size != spokes * 2) pts = FloatArray(spokes * 2)
         val r = min(width, height) / 2f
         val cx = width / 2f
@@ -136,8 +138,21 @@ class OrbView(ctx: Context) : View(ctx) {
             }
             val fade = min(1f, z / .07f) * (1f - ((z - .62f) / .38f).coerceIn(0f, 1f))
             paint.alpha = ((fade * (.65f + .3f * (1f - z) + e * .4f + lift * .6f)).coerceIn(0f, 1f) * 255).toInt()
-            paint.strokeWidth = r * (if (big) .012f + .030f * z.pow(1.3f) else .05f + .07f * z) * (1f + e * .35f + lift * .7f)
+            // the home orb's dot size; a small view needs a little more to stay visible
+            paint.strokeWidth = max(1f, r * (.010f + .030f * z.pow(1.3f)) * (if (big) 1f else 1.6f) * (1f + e * .35f + lift * .7f + level * .15f))
             c.drawPoints(pts, paint)
+        }
+        val motes = if (big) 150 else 50
+        for (k in 0 until motes) {
+            val a = dust[k * 3]
+            val seed = dust[k * 3 + 2]
+            val z = (dust[k * 3 + 1] + flow * (1 + (seed * 3).toInt())) % 1f
+            val ang = a * turn + spin * .4f + sw * (.3f + z * .7f) + z * .5f + sin(p1 + seed * 40f) * .06f
+            val d = min(r * (hole + z.pow(1.35f) * .82f + (seed * 13.7f % 1f - .5f) * .16f), r * 1.6f)
+            val fade = min(1f, z / .07f) * (1f - ((z - .62f) / .38f).coerceIn(0f, 1f))
+            paint.alpha = (fade * .4f * 255).toInt()
+            paint.strokeWidth = max(1f, r * (.010f + .030f * z.pow(1.3f)) * (if (big) 1f else 1.6f) * (.5f + seed * .9f))
+            c.drawPoint(cx + cos(ang) * d, cy + sin(ang) * d, paint)
         }
         var waving = false
         for (w in waveSize.indices) if (waveSize[w] > 0f) { waveAt[w] += dt * 1.5f; if (waveAt[w] >= 1.15f) waveSize[w] = 0f else waving = true }

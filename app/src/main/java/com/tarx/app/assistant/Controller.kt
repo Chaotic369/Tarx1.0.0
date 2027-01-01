@@ -65,7 +65,7 @@ class Controller(private val ctx: Context, private val repo: Repo, private val s
         scope.launch {
             set { it.copy(heard = command, error = null, status = "Understanding…", log = emptyList()) }
             if (com.tarx.app.update.ReleaseUpdate.handle(ctx, command) { r -> set { it.copy(status = r, error = null) } }) return@launch
-            com.tarx.app.git.GitProfiles.handle(ctx, command)?.let { r -> set { it.copy(status = r, error = null) }; return@launch }
+            (if (GITHUB_ON) com.tarx.app.git.GitProfiles.handle(ctx, command) else null)?.let { r -> set { it.copy(status = r, error = null) }; return@launch }
             if (com.tarx.app.browser.BrowserVoice.handle(command) { r -> set { it.copy(status = r, error = null) } }) return@launch
             AppVoice.handle(ctx, command)?.let { v -> set { it.copy(status = v.say, error = null) }; return@launch }
                         val (apps, actions, aliases) = repo.snapshot()

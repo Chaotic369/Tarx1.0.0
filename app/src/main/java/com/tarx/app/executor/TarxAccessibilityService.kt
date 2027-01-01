@@ -765,6 +765,13 @@ class TarxAccessibilityService : AccessibilityService() {
         override suspend fun global(action: String): Boolean {
             when (action.trim().lowercase().replace(' ', '_')) {
                 "split_screen" -> return (performGlobalAction(GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN) || WindowOps.splitCurrent(this@TarxAccessibilityService)).also { if (it) ScreenIndex.invalidate() }
+                // one app: open recents, then fling the centre card (the app that was in front) up and away
+                "close_app" -> {
+                    if (!performGlobalAction(GLOBAL_ACTION_RECENTS)) return false
+                    kotlinx.coroutines.delay(900)
+                    val (w, h) = realScreenSize()
+                    return swipeBy(w / 2, (h * 0.55f).toInt(), w / 2, (h * 0.08f).toInt(), 200).also { if (it) ScreenIndex.invalidate() }
+                }
                 "clear_recents" -> return RecentsCleaner.run(this@TarxAccessibilityService).also { if (it) ScreenIndex.invalidate() }
             }
             val a = when (action.trim().lowercase().replace(' ', '_')) {

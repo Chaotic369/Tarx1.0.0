@@ -7,10 +7,10 @@ internal object BrowserGuard {
         return listOf("chrome", "browser", "firefox", "brave", "emmx", "edge", "opera").any { it in p }
     }
 
-    /** The page is at the top when its largest scrollable area cannot scroll up (or none is exposed). */
+    /** The page is at the top when its largest scrollable area cannot scroll up (unknown when none is exposed, so the swipe still runs). */
     fun atTop(root: UiNode?): Boolean {
         val page = root?.walk()?.filter { it.visible && it.scrollable }?.maxByOrNull { it.bounds.area }
-        return page == null || !page.canScrollUp
+        return page != null && !page.canScrollUp
     }
 
     private class Typed(val pkg: String, val url: String?, val probes: List<String>, val at: Long)

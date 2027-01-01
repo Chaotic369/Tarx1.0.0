@@ -67,6 +67,7 @@ object LocalControls {
     private val rx7 = Regex("""^(?:lock(?: the)?(?: phone| screen)?|screen off|turn off(?: the)? screen|sleep|screen band(?: karo)?)$""")
     private val rx8 = Regex("""^(?:take (?:a )?)?screen ?shot(?: lo| le)?$""")
     private val rx9 = Regex("""^(?:split screen|split the screen)$""")
+    private val rxCloseApp = Regex("""^(?:(?:close|kill|cut) (?:this |the )?app|(?:(?:ye|yeh|is) )?app (?:ko )?(?:kaat|kat|band) (?:do|kar do|karo))$""")
     private val rxClearRecents = Regex("""^(?:(?:clear|close|remove|cut) (?:all )?(?:the )?(?:recents|recent apps|recent tabs|recent tasks)|recent(?: apps)? (?:clear|saaf|band) (?:karo|kar do))$""")
     private val rxSplitTwo = Regex("""^split screen (?:of |with )?(.+?) (?:and|aur) (.+)$""")
     private val rx10 = Regex("""^(?:all apps|app drawer|open app drawer|show all apps)$""")
@@ -332,6 +333,7 @@ object LocalControls {
             rx7.matches(c) -> return glob("lock_screen", "Screen off.")
             rx8.matches(c) -> return glob("screenshot", "Screenshot taken.")
             rx9.matches(c) -> return glob("split_screen", "Split screen.")
+            rxCloseApp.matches(c) -> return glob("close_app", "App closed.")
             rxClearRecents.matches(c) -> return glob("clear_recents", "Recent apps cleared.")
             rx10.matches(c) -> return glob("all_apps", "All apps.")
         }
