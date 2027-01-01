@@ -54,8 +54,6 @@ html[data-theme][data-theme] body #ph #home#home :is(.htimer-card,.np:not(.open)
 /* talk button: particle ring */
 html[data-theme][data-theme] body #ph #home#home #pxOrbWrap{height:190px!important;min-height:0!important;flex:none;display:flex;align-items:center;justify-content:center;margin:0!important}
 html[data-theme][data-theme] body #ph #home#home #orb{position:relative!important;inset:auto!important;transform:none!important;scale:1!important;width:190px!important;height:190px!important;min-height:0!important;margin:0!important;padding:0!important;background:none!important;border:0!important}
-/* square corners everywhere */
-html:root:not(#_a#_b#_c#_d#_e#_f#_g#_h) :is(*,*::before,*::after){border-radius:0!important}
 /* home timer: large digits, hairline progress along the bottom */
 html[data-theme][data-theme] body #ph #home#home .htimer-card{position:relative;padding:10px 8px 12px 14px!important}
 html[data-theme][data-theme] body #ph .htimer-t{font-size:32px!important;font-weight:800;letter-spacing:-.03em;font-variant-numeric:tabular-nums}

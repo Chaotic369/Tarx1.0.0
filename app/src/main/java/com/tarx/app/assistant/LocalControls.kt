@@ -210,6 +210,8 @@ object LocalControls {
      */
     fun earlyDelayMs(spoken: String, c: LocalIntent.Control): Int? {
         val key = c.args["key"]
+        // Next / previous wait for the whole sentence: "previous session on Claude" starts with "previous".
+        if (key == "media" && (c.args["value"] == "next" || c.args["value"] == "previous")) return null
         if (c.tool == "app_quick") return if (c.args["op"] in setOf("search", "type")) null else EARLY_FAST_MS   // words may still be coming
         if (c.tool == "tarx_timer" || c.tool == "window_manage" || c.tool.startsWith("save_") || c.tool == "type_password" || c.tool == "set_auto_pin_pay" || c.tool == "remember_rule" || c.tool == "forget_rule" || c.tool == "call" || c.tool == "send_sms" || c.tool == "tap_element" || c.tool == "hold_element" || c.tool == "web_search" || c.tool == "open_url") return null
         if (c.tool == "system_action" && key == "say") return null
@@ -287,7 +289,7 @@ object LocalControls {
     )
 
     fun match(said: String): LocalIntent.Control? =
-        matchExact(said) ?: PhraseBook.canon(said)?.takeIf { it != said }?.let { matchExact(it) }
+        SkipWords.of(Roman.of(said))?.let { sys("media", it, "") } ?: matchExact(said) ?: PhraseBook.canon(said)?.takeIf { it != said }?.let { matchExact(it) }
 
     private fun matchExact(said: String): LocalIntent.Control? {
         AppCommands.parse(said)?.takeIf { it.op != "search" && it.op != "type" }?.let { return LocalIntent.Control("app_quick", mapOf("op" to it.op), "") }
@@ -305,7 +307,7 @@ object LocalControls {
 
 
         // ---- file manager sheet (file tasks also pop it up by themselves). "open file manager" is ALWAYS Tarx's own sheet, never an installed Files app.
-        Regex("""^(?:please )?(?:open|show|launch|start|bring up|pull up)(?: the| my)? (?:file manager|files|file explorer|file overlay|file sheet|file window)(?: pop ?up| sheet| window| overlay| panel)?(?: please)?$|^(?:file manager|files|file explorer) (?:kholo|khol do|khol|open)$|^(?:file manager|file explorer) (?:pop ?up|sheet|window|overlay|panel)$""").find(c)?.let { return LocalIntent.Control("files", mapOf("op" to "open_manager"), "") }
+        Regex("""^(?:please )?(?:open|show|launch|start|bring up|pull up)(?: the| my)?(?: tar[sxz])? (?:file manager|files|file explorer|file overlay|file sheet|file window)(?: pop ?up| sheet| window| overlay| panel)?(?: please)?$|^(?:file manager|files|file explorer) (?:kholo|khol do|khol|open)$|^(?:file manager|file explorer) (?:pop ?up|sheet|window|overlay|panel)$""").find(c)?.let { return LocalIntent.Control("files", mapOf("op" to "open_manager"), "") }
         Regex("""^(?:please )?(?:close|hide|dismiss|exit|stop)(?: the| my)? (?:file manager|files|file explorer|file overlay|file sheet|file window)(?: pop ?up| sheet| window| overlay| panel)?(?: please)?$|^(?:file manager|files|file explorer) (?:band karo|close|band kar do)$""").find(c)?.let { return LocalIntent.Control("files", mapOf("op" to "close_manager"), "") }
 
         // ---- find a file or folder by name, without the AI. Searches inside file contents ("... that mentions x") stay with the AI.

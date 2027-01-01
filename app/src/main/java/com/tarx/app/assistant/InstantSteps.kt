@@ -15,6 +15,9 @@ object InstantSteps {
 
     private val CONTROL = setOf(StepType.IF, StepType.ELSE, StepType.END_IF, StepType.LOOP, StepType.END_LOOP, StepType.END, StepType.SET_VAR, StepType.IF_PRESENT, StepType.ON_ERROR)
 
+    /** No branches or loops, so it can be continued from any step. */
+    fun resumable(steps: List<Step>): Boolean = steps.none { it.type in CONTROL }
+
     /** What the model is told when a saved skill stops at [failed] (0-based), or null when it cannot be resumed part-way. */
     fun handOver(skill: String, steps: List<Step>, failed: Int, inputs: Map<String, String>, why: String): String? {
         if (failed !in steps.indices || steps.any { it.type in CONTROL }) return null

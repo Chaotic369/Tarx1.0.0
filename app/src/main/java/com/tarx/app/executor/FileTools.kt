@@ -83,11 +83,14 @@ object FileTools {
     /** Calls that only hand a file to another app: the overlay steps aside instead of showing them. */
     private val OTHER_APP = setOf("open", "share", "send", "sharezip", "share_zip")
 
+    private fun systemFiles(c: Context) =
+        if (com.tarx.app.assistant.OwnApps.openSystemFiles(c)) "VERIFIED: the phone's file manager is open." else "FAILED: no file manager could be opened."
+
     fun run(c: Context, op: String, a: (String) -> String): String {
         val o = op.lowercase().trim()
         try {
             when (o) {
-                "manager", "open_manager", "file_manager", "files" -> { val fo = ops(c); return FileManagerOverlay.open(c, a("path").let { p -> if (p.isBlank()) "" else fo.displayPath(fo.resolve(p, FileManagerOverlay.baseFor(fo))) }) }
+                "manager", "open_manager", "file_manager", "files" -> { if (!com.tarx.app.assistant.OwnApps.files(c)) return systemFiles(c); val fo = ops(c); return FileManagerOverlay.open(c, a("path").let { p -> if (p.isBlank()) "" else fo.displayPath(fo.resolve(p, FileManagerOverlay.baseFor(fo))) }) }
                 "close_manager", "close_files" -> { FileManagerOverlay.close(); return "VERIFIED: closed the file manager." }
             }
             val live = o !in OTHER_APP
@@ -187,7 +190,7 @@ object FileTools {
                 if (fo.dupPartial) return "NOT DONE YET. The duplicate scan ran out of time, so nothing was deleted. Run delete_duplicates again: it carries on from what it already read."
                 gate("delete the extra copies of", extra) ?: extra.joinToString("\n") { fo.delete(it) } }
             "open" -> { val f = target()
-                if (f.isDirectory) return FileManagerOverlay.open(c, "/" + fo.displayPath(f).trimStart('/'))
+                if (f.isDirectory) return if (!com.tarx.app.assistant.OwnApps.files(c)) systemFiles(c) else FileManagerOverlay.open(c, "/" + fo.displayPath(f).trimStart('/'))
                 FileManagerOverlay.close()
                 val mt = mime(f); val media = mt.startsWith("audio/") || mt.startsWith("video/")
                 val am = c.getSystemService(android.media.AudioManager::class.java)

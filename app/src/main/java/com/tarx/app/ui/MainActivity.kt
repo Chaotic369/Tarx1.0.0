@@ -118,6 +118,8 @@ class MainActivity : ComponentActivity() {
                 }
             }
             webChromeClient = object : WebChromeClient() {
+                override fun onGeolocationPermissionsShowPrompt(origin: String, callback: android.webkit.GeolocationPermissions.Callback) =
+                    com.tarx.app.browser.Geo.ask(this@MainActivity, origin, callback)
                 override fun onShowFileChooser(view: WebView?, callback: android.webkit.ValueCallback<Array<android.net.Uri>>?, params: FileChooserParams?): Boolean {
                     fileCallback?.onReceiveValue(null); fileCallback = callback
                     imageLauncher.launch("image/*"); return true
@@ -214,7 +216,7 @@ class MainActivity : ComponentActivity() {
         }, 1_500L)
     }
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); handleIntent(intent) }
-    private fun handleIntent(i: Intent?) { if (i?.getBooleanExtra("browser", false) == true) { i.removeExtra("browser"); window.decorView.post { workspace.set("full") } }; if (i?.getBooleanExtra("player", false) == true) { i.removeExtra("player"); window.decorView.post { workspace.openPlayer() } }; i?.getStringExtra("listen")?.let { src -> window.decorView.post { TarxApp.get(this).live.start(src) } } }
+    private fun handleIntent(i: Intent?) { if (i?.getBooleanExtra("askLocation", false) == true) { i.removeExtra("askLocation"); permsLauncher.launch(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION)) }; if (i?.getBooleanExtra("browser", false) == true) { i.removeExtra("browser"); window.decorView.post { workspace.set("full") } }; if (i?.getBooleanExtra("player", false) == true) { i.removeExtra("player"); window.decorView.post { workspace.openPlayer() } }; i?.getStringExtra("listen")?.let { src -> window.decorView.post { TarxApp.get(this).live.start(src) } } }
     override fun onPause() { ai.flush(); secondPane?.flush(); fetchPane?.flush(); playerPane?.flush(); super.onPause() }
     override fun onDestroy() { if (::web.isInitialized) { com.tarx.app.browser.TarxPlayer.activityGone(); ai.destroy(); secondPane?.destroy(); fetchPane?.destroy(); playerPane?.destroy(); if (com.tarx.app.browser.BrowserVoice.space === workspace) com.tarx.app.browser.BrowserVoice.space = null; web.removeJavascriptInterface("TarxNative"); web.destroy() }; super.onDestroy() }
 }

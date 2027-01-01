@@ -98,6 +98,7 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
         val now = System.currentTimeMillis()
         val other = otherRan.remove(key(step))
         if (other != null && now - other < 2_500L) return
+        if (listOfNotNull(earlyTaps[key(step)], mainRan[key(step)]).any { now - it < 2_500L }) return
         voskRan[key(step)] = now
         voskSaid[InstantControls.core(said)] = now
         WordTimer.action("vosk", step.toString().take(60)); onFound?.invoke(step); queue.trySend(step)
@@ -124,9 +125,8 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
         engine.swallow(words)
         if (t.text == typedNow) return true   // the same sentence, heard again
         typedNow = t.text
-        live.scope.launch {
-            live.runLocalTool("type_text", buildJsonObject { put("text", t.text); put("submit", "true") })
-        }
+        if (worker?.isActive == true) queue.trySend(InstantStep.Macro("type", t.text))   // in order: after an app that is still opening
+        else live.scope.launch { live.runLocalTool("type_text", buildJsonObject { put("text", t.text); put("submit", "true") }) }
         return true
     }
 
@@ -153,6 +153,13 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
         target.swallow(words)
         val step = InstantStep.Act(hit.action)
         if (byVosk(step)) return true
+        if (!live.localMode) {
+            val fromCaptions = target !== engine
+            val other = if (fromCaptions) mainRan else earlyTaps
+            val at = other.remove(key(step))
+            if (at != null && System.currentTimeMillis() - at < 6_000L) return true
+            (if (fromCaptions) earlyTaps else mainRan)[key(step)] = System.currentTimeMillis()
+        }
         if (live.localMode) otherRan[key(step)] = System.currentTimeMillis()
         WordTimer.action("matched", step.toString().take(60)); onFound?.invoke(step); queue.trySend(step)
         return true
@@ -289,6 +296,7 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
         val now0 = direct(step) || (step is InstantStep.Open && !Shortcuts.aiFirst(app))
         if (captionMuted || (live.modelWorking && touchesScreen(step))) return
         if (captionHeld || !now0) { captionHeld = true; return }
+        if (byVosk(step)) return
         val done = mainRan.remove(key(step))
         if (done != null && System.currentTimeMillis() - done < 3_000L) return
         val now = System.currentTimeMillis()
@@ -399,6 +407,7 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
     private suspend fun runMacro(m: InstantStep.Macro): Boolean {
         val svc = TarxAccessibilityService.instance
         return when (m.kind) {
+            "type" -> tool("type_text", buildJsonObject { put("text", m.text); put("submit", "true") })
             "open_url" -> {
                 val host = com.tarx.app.executor.AppAtlas.extractHost(m.text)
                 if (host != null) com.tarx.app.executor.AppAtlas.predict("web:$host")

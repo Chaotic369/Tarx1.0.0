@@ -21,6 +21,10 @@ object BrowserVoice {
         if (url == openedLink && now - openedAt < 5_000L) return
         openedLink = url; openedAt = now
         val main = android.os.Handler(android.os.Looper.getMainLooper())
+        if (!com.tarx.app.assistant.OwnApps.browser(ctx)) {
+            main.post { FloatingBrowser.hide(); com.tarx.app.executor.Automation.openUrl(ctx, url) }
+            return
+        }
         main.post {
             FloatingBrowser.hide()
             if (space?.isOnScreen() != true) runCatching {
@@ -140,6 +144,16 @@ object BrowserVoice {
         val uri = Uri.parse(url)
         if (uri.scheme?.lowercase() !in setOf("http", "https")) return false
         if (pkg != null && BROWSERS.none { pkg.contains(it, true) }) return false
+        // Tarx's browser only when asked for, or made the default.
+        if (!com.tarx.app.assistant.OwnApps.browser(ctx)) {
+            val plain = pkg == null && uri.host.orEmpty().contains("google.") && uri.path == "/search" &&
+                uri.getQueryParameter("tbm") == null && uri.getQueryParameter("udm") == null
+            val words = if (plain) uri.getQueryParameter("q").orEmpty() else ""
+            if (words.isBlank() || com.tarx.app.assistant.OwnApps.wantsOutside(ctx)) return false
+            // A plain search shows its fetch card, without opening any app.
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch { WebData.fetch(ctx.applicationContext, words) }
+            return true
+        }
         if (pkg == null && APP_HOSTS.containsMatchIn(uri.host.orEmpty())) return false
         val main = android.os.Handler(android.os.Looper.getMainLooper())
         if (space?.isOnScreen() != true) runCatching {
@@ -179,6 +193,7 @@ object BrowserVoice {
         val hit = BrowserPhrases.parse(phrase) ?: return false
         if (hit.action == "show_player" && !TarxPlayer.active) return false
         if (!s.isOpen && !hit.worksClosed) return false
+        if (!s.isOpen && hit.action == "open" && !com.tarx.app.assistant.OwnApps.browser(s.activity)) return false
         command(hit.action, hit.target, hit.text, hit.pane) { r -> say(reply(hit.action, r)) }
         return true
     }

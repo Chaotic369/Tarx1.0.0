@@ -915,6 +915,7 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
             say(com.tarx.app.browser.TarxPlayer.qualityAnswer(), false)
             return
         }
+        OwnApps.learn(app, norm)
         DefaultsTalk.newDefault(norm)?.let {
             confirmQuietly("Saved: songs play in ${Defaults.choose(app, it, norm)}.")
             return

@@ -144,6 +144,7 @@ class WebBridge(private val a: MainActivity) {
     @JavascriptInterface fun audioLevel(): String = com.tarx.app.assistant.OrbAudio.read(a).toString()
     @JavascriptInterface fun audioMusic(): Boolean = com.tarx.app.assistant.OrbAudio.audible()
     @JavascriptInterface fun audioDetail(): String = com.tarx.app.assistant.OrbAudio.detail.toString()
+    @JavascriptInterface fun audioKick(): String = com.tarx.app.assistant.OrbAudio.kick.toString()
     @JavascriptInterface fun uiPoll(): String = com.tarx.app.assistant.AppVoice.takeUi()
     @JavascriptInterface fun topInsetPx(): Int = cachedTopInsetPx
     @JavascriptInterface fun bottomInsetPx(): Int = cachedBottomInsetPx
@@ -561,6 +562,8 @@ class WebBridge(private val a: MainActivity) {
         "media" -> withContext(Dispatchers.Default) { mediaJson(q.bool("fresh")) }
         "mediaCtl" -> { mediaCtl(q.str("c"), q["ms"]?.jsonPrimitive?.longOrNull ?: 0L); JsonNull }
         "mediaDuck" -> { mediaDuck(q.bool("on")); JsonNull }
+        "mediaRepeat" -> withContext(Dispatchers.Main) { if (q.bool("tap")) com.tarx.app.browser.Repeat.next(a); JsonPrimitive(com.tarx.app.browser.Repeat.mode) }
+        "mediaFull" -> withContext(Dispatchers.Main) { JsonPrimitive(com.tarx.app.browser.LyricsPanel.show(a, true)) }
         "mediaVol" -> { val am = a.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager; val mx = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC); am.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, ((q["v"]?.jsonPrimitive?.float ?: 0f) * mx + 0.5f).toInt().coerceIn(0, mx), 0); JsonNull }
         "icon" -> JsonPrimitive(iconData(q.str("p")))
         "installed" -> withContext(Dispatchers.Default) { buildJsonArray { app.repo.installedApps().forEach { x -> addJsonObject { put("p", x.packageName); put("label", x.label) } } } }

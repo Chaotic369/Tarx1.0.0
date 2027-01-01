@@ -83,6 +83,9 @@ object IntentBypass {
             pkg = com.tarx.app.assistant.SongPlay.packages(media).firstOrNull { ctx.packageManager.getLaunchIntentForPackage(it) != null } ?: pkg
         }
         if (com.tarx.app.browser.BrowserVoice.web(ctx, target, pkg)) return true
+        // A web link goes to the browser the user named, else the one in front, else the system default.
+        if (target.startsWith("http", true) && pkg == null)
+            pkg = com.tarx.app.assistant.OwnApps.named(ctx)?.takeIf { it.isNotEmpty() && ctx.packageManager.getLaunchIntentForPackage(it) != null } ?: AppActions.frontBrowser()
         return try {
             val compose = target.startsWith("mailto:", true) || target.startsWith("smsto:", true) || target.startsWith("sms:", true)
             val i = Intent(if (compose) Intent.ACTION_SENDTO else Intent.ACTION_VIEW, Uri.parse(target)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -144,7 +147,7 @@ object IntentBypass {
 
     /** Web search in the user's default browser (plain https URL, no Google app or Google API). */
     fun searchWeb(ctx: Context, query: String, preferredPackage: String? = null): Boolean {
-        val wantChrome = runCatching { TarxApp.get(ctx).latestPrefs.searchBrowser }.getOrDefault("chrome") != "default"
+        val wantChrome = runCatching { TarxApp.get(ctx).latestPrefs.searchBrowser }.getOrDefault("default") != "default"
         val pkg = preferredPackage ?: if (wantChrome) CHROME else null
         return openUrl(ctx, "https://www.google.com/search?q=" + Uri.encode(com.tarx.app.assistant.CommonSense.searchQuery(query)), pkg)
     }

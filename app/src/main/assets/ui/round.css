@@ -1,0 +1,65 @@
+/* Loaded last: round corners, small round controls, the overlay-style music card and the live orb. */
+@font-face{font-family:McFont;src:url("../fonts/josefin_light.ttf")}
+
+/* chat bubbles, cards and rows */
+html body #ph #msgs#msgs .m{border-radius:20px!important}
+html body #ph #msgs#msgs .m.u{border-bottom-right-radius:6px!important}
+html body #ph #msgs#msgs .m:not(.u){border-bottom-left-radius:6px!important}
+html body #ph #lstat#lstat{border-radius:16px!important}
+html body #ph #ctlPg#ctlPg .card{border-radius:22px!important}
+html body #ph #set#set #setb .accb .card,html body #ph #set#set #setb .accb>.row,html body #ph #sheet#sheet .card{border-radius:14px!important}
+html body #ph #hcap#hcap,html body #ph #hcap#hcap>*{border-radius:18px!important}
+html body #ph#ph input:not([type=range]):not([type=checkbox]):not([type=radio]),html body #ph#ph textarea{border-radius:999px}
+
+/* dots are circles */
+html body #ph #hstate#hstate i,html body #ph #lstat#lstat .wbar,html body #ph#ph #hcap b::before,html body #ph#ph .cap b::before{border-radius:50%!important}
+
+/* small toggles */
+html[data-theme] body #ph#ph#ph .sw{width:34px!important;height:20px!important;min-width:34px;min-height:0!important;border-radius:99px!important;transform:none!important}
+html[data-theme] body #ph#ph#ph .sw::after{width:14px!important;height:14px!important;top:3px!important;left:3px!important;border-radius:50%!important}
+html[data-theme] body #ph#ph#ph .sw.on::after{transform:translateX(14px)!important}
+
+/* small round check marks (the tap area stays large) */
+html body #ph#ph#ph .chk{width:20px!important;height:20px!important;min-width:20px;border-radius:50%!important}
+html body #ph#ph#ph .chk.on::after{left:7px!important;top:4px!important;width:4px!important;height:9px!important}
+html body #ph#ph#ph .chk svg{width:12px;height:12px}
+html body #ph#ph#ph .chk:not(.on){background:var(--sf3)!important}
+
+/* ---------- live orb ---------- */
+html[data-theme][data-theme] body #ph#ph #home#home #orb#orb{-webkit-mask:none!important;mask:none!important;background:none!important;overflow:visible!important;position:relative!important;border-radius:50%!important}
+html[data-theme][data-theme] body #ph#ph #home#home #orb#orb>canvas#orbcv{display:block!important;position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);pointer-events:none}
+html[data-theme][data-theme] body #ph#ph #home#home #pxOrbWrap#pxOrbWrap{margin:24px 0!important;overflow:visible}
+html[data-theme][data-theme] body #ph#ph #home#home.busy #pxOrbWrap#pxOrbWrap{margin:8px 0!important}
+
+/* ---------- music card, as on the overlay ---------- */
+html body #ph#ph #home#home .np{display:none!important}
+html body #ph#ph #mc#mc{position:relative;isolation:isolate;overflow:hidden;box-sizing:border-box;width:100%;flex:none;order:9;margin:4px 0!important;cursor:pointer;padding:12px 12px 10px;border-radius:20px!important;background:#fff;color:#000}
+html[data-theme=dark] body #ph#ph #mc#mc{background:#161616;color:#fff}
+html body #ph#ph #mc#mc.art,html[data-theme=dark] body #ph#ph #mc#mc.art{background:#1c0f0a;color:#fff}
+html body #ph#ph #mc#mc[hidden]{display:none}
+html body #ph#ph #mc#mc *:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_){font-family:McFont,sans-serif!important;font-weight:300!important;letter-spacing:0!important}
+#mc #mcbg{position:absolute;left:-15%;top:-15%;width:130%;height:130%;object-fit:cover;filter:blur(22px) saturate(1.3);z-index:-2;pointer-events:none}
+#mc #mcbg[hidden]{display:none}
+#mc #mcshade{display:none;position:absolute;inset:0;z-index:-1;background:rgba(15,8,6,.6);pointer-events:none}
+#mc.art #mcshade{display:block}
+#mc #mchead{display:flex;align-items:center}
+html body #ph#ph #mc#mc #mcart{width:40px;height:40px;flex:none;overflow:hidden;border-radius:10px!important;display:grid;place-items:center;background:rgba(128,128,128,.2)}
+#mc #mcart img{width:100%;height:100%;object-fit:cover;display:block}
+#mc #mcart svg{width:18px;height:18px;opacity:.6}
+#mc #mcmeta{flex:1;min-width:0;margin-left:10px;line-height:1.2}
+#mc #mcname,#mc #mcby{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#mc #mcname{font-size:13px}
+#mc #mcby{font-size:11px;margin-top:4px;opacity:.7}
+html body #ph#ph #mc#mc button{display:grid;place-items:center;width:40px;height:32px;min-height:0;padding:0;background:none!important;color:inherit!important}
+html body #ph#ph #mc#mc #mcx{width:26px;flex:none}
+#mc #mcx svg{width:13px;height:13px}
+html body #ph#ph #mc#mc #mcbar{height:3px;margin-top:18px;border-radius:99px!important;background:rgba(128,128,128,.3);overflow:hidden}
+html body #ph#ph #mc#mc.art #mcbar{background:rgba(255,255,255,.45)}
+html body #ph#ph #mc#mc #mcbar i{display:block;height:100%;width:0;border-radius:99px!important;background:currentColor}
+#mc #mcrow{display:flex;justify-content:space-around;margin-top:4px}
+html body #ph#ph #home#home #mc#mc.mini{margin:auto 0 0!important;padding-bottom:12px}
+html body #ph#ph #mc#mc.mini :is(#mcx,#mcbar,#mcrow){display:none}
+#mc #mcrow svg{width:14px;height:14px}
+#mc #mcplay svg{width:18px;height:18px}
+#mc #mcrep svg,#mc #mcfull svg{width:14px;height:14px}
+#mc #mcrep.off{opacity:.5}

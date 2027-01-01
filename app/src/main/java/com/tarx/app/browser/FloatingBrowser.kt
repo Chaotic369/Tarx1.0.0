@@ -94,10 +94,11 @@ object FloatingBrowser {
         // the music card takes the pill's place, so it gets its own window there
         hide()
         if (!ensure(ctx, atPill = true)) return
-        TarxApp.get(ctx).overlay.standAside(true)
         music = true; ready = true; keepUntil = 0L
         val k = kit ?: return
         put(MusicCard.view(k) { hide() })
+        // the pill leaves only after the card has drawn over it, so there is no blink
+        root?.postDelayed({ if (music && root != null) TarxApp.get(ctx).overlay.standAside(true) }, 48L)
         arm()
     }
 
@@ -210,7 +211,7 @@ object FloatingBrowser {
         val id = c.resources.getIdentifier("status_bar_height", "dimen", "android")
         val bar = if (id != 0) c.resources.getDimensionPixelSize(id) else k.dp(32)
         val top = maxOf(bar, overlay?.let { it.bottom + k.dp(6) - pad } ?: k.dp(72))
-        val above = overlay != null && overlay.top > screen / 2
+        val above = !atPill && overlay != null && overlay.top > screen / 2   // a card in the pill's place grows downwards from it
         val room = if (atPill && overlay != null) (if (above) overlay.bottom - k.dp(48) else screen - overlay.top - k.dp(64))
             else if (above) overlay!!.top - k.dp(48) else screen - top - k.dp(64)
         limit = (room - k.dp(64)).coerceIn(k.dp(120), maxOf(k.dp(120), (screen * 0.45f).toInt()))
@@ -290,17 +291,18 @@ object FloatingBrowser {
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT).apply {
             gravity = (if (above) Gravity.BOTTOM else Gravity.TOP) or Gravity.CENTER_HORIZONTAL
-            y = if (atPill && overlay != null) (if (above) screen - overlay.bottom else overlay.top) - pad
+            y = if (atPill && overlay != null) minOf(overlay.top - pad, screen - k.dp(140))
                 else if (above) screen - overlay!!.top else top
             if (overlay != null) {
                 val free = maxOf(0, (dm.widthPixels - width - pad * 2) / 2)
                 x = (overlay.centerX() - dm.widthPixels / 2).coerceIn(-free, free)
             }
         }
+        if (android.os.Build.VERSION.SDK_INT >= 34) runCatching {
+            WindowManager.LayoutParams::class.java.getMethod("setCanPlayMoveAnimation", Boolean::class.javaPrimitiveType).invoke(p, false)
+        }
         manager.addView(frame, p)
         lp = p; params = p
-        s.alpha = 0f; s.translationY = -k.dp(8).toFloat()
-        s.animate().alpha(1f).translationY(0f).setDuration(0L).start()
         root = frame; slot = s; kit = k; wm = manager; web = w; agent = a
         TarxApp.get(c).overlay.extraWindow = frame
         if (url.isNotEmpty()) w.loadUrl(url)

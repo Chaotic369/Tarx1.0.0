@@ -58,7 +58,9 @@ class LiveService : Service() {
             .setContentText(if (system) "Listening with the Android speech recogniser. Tap to open." else if (local) "Listening on this phone (local mode). Tap to open." else "The microphone is streaming to Gemini. Tap to open.").setOngoing(true)
             .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)).build()
         // Android may refuse a microphone service started from the background: that must not crash the app.
-        val shown = runCatching { startForeground(42, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE) }.isSuccess
+        val located = checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        val shown = (located && runCatching { startForeground(42, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION) }.isSuccess) ||
+            runCatching { startForeground(42, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE) }.isSuccess
         pending = false
         if (!shown || stopWanted) { stopWanted = false; stopSelf(); return START_NOT_STICKY }
                 // Wake the display for a few seconds so the Live orb and caption show on the lock screen.

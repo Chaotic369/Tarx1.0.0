@@ -24,6 +24,11 @@ object AppActions {
 
     fun isBrowser(pkg: String) = pkg in BROWSERS
 
+    /** Chrome, Brave etc. when it is the app the user is in, else null. Tarx's non-focusable overlays are not counted. */
+    fun frontBrowser(): String? = runCatching {
+        TarxAccessibilityService.instance?.rootInActiveWindow?.packageName?.toString()?.takeIf { it in BROWSERS }
+    }.getOrNull()
+
     private fun walk(n: AccessibilityNodeInfo?, out: MutableList<AccessibilityNodeInfo>, depth: Int = 0) {
         if (n == null || depth > 40 || out.size > 1500) return
         if (n.isVisibleToUser) out.add(n)
