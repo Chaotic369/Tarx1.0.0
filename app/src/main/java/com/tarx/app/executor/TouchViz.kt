@@ -35,19 +35,13 @@ object TouchViz {
             val wm = s.getSystemService(WindowManager::class.java)
             val v = object : View(s) {
                 val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xAA4F8CFF.toInt(); style = Paint.Style.STROKE; strokeWidth = 14f; strokeCap = Paint.Cap.ROUND }
-                val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xCC4F8CFF.toInt() }
                 override fun onDraw(c: Canvas) {
                     val t = SystemClock.uptimeMillis()
                     val o = IntArray(2); getLocationOnScreen(o); c.translate(-o[0].toFloat(), -o[1].toFloat())
                     segs.removeAll { t > it.from + it.dur + 500 }
-                    for (g in segs) {
-                        if (t < g.from) continue
-                        val m = PathMeasure(g.path, false)
-                        val d = m.length * ((t - g.from).toFloat() / g.dur).coerceIn(0f, 1f)
-                        val part = Path(); m.getSegment(0f, d, part, true); c.drawPath(part, line)
-                        val p = FloatArray(2); if (m.getPosTan(d, p, null)) c.drawCircle(p[0], p[1], 30f, dot)
-                    }
-                    if (segs.isNotEmpty()) postInvalidateOnAnimation()
+                    for (g in segs) c.drawPath(g.path, line)
+                    // the whole path at once, then one redraw to clear it: nothing moves
+                    if (segs.isNotEmpty()) postInvalidateDelayed(maxOf(16L, segs.minOf { it.from + it.dur + 500 } - t + 1))
                     else main.post { if (segs.isEmpty()) { runCatching { wm.removeView(this) }; view = null } }
                 }
             }

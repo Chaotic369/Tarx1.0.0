@@ -97,6 +97,7 @@ class BrowserSheet(private val a: Activity) {
     fun show() {
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
         val scroll = ScrollView(a).apply {
+            overScrollMode = android.view.View.OVER_SCROLL_NEVER
             val r = dp(22).toFloat()
             background = GradientDrawable().apply {
                 setColor(Color.parseColor(k.bg))
@@ -107,6 +108,7 @@ class BrowserSheet(private val a: Activity) {
         dialog.setContentView(scroll)
         dialog.show()
         dialog.window?.run {
+            setWindowAnimations(0)
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             setGravity(Gravity.BOTTOM)
             setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)

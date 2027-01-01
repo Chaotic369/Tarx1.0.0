@@ -210,6 +210,7 @@ object LocalControls {
      */
     fun earlyDelayMs(spoken: String, c: LocalIntent.Control): Int? {
         val key = c.args["key"]
+        if (c.tool == "app_quick") return if (c.args["op"] in setOf("search", "type")) null else EARLY_FAST_MS   // words may still be coming
         if (c.tool == "tarx_timer" || c.tool == "window_manage" || c.tool.startsWith("save_") || c.tool == "type_password" || c.tool == "set_auto_pin_pay" || c.tool == "remember_rule" || c.tool == "forget_rule" || c.tool == "call" || c.tool == "send_sms" || c.tool == "tap_element" || c.tool == "hold_element" || c.tool == "web_search" || c.tool == "open_url") return null
         if (c.tool == "system_action" && key == "say") return null
         if (c.tool == "files" && c.args["op"] == "search") return null   // wait for the whole name
@@ -289,6 +290,7 @@ object LocalControls {
         matchExact(said) ?: PhraseBook.canon(said)?.takeIf { it != said }?.let { matchExact(it) }
 
     private fun matchExact(said: String): LocalIntent.Control? {
+        AppCommands.parse(said)?.takeIf { it.op != "search" && it.op != "type" }?.let { return LocalIntent.Control("app_quick", mapOf("op" to it.op), "") }
         GestureWords.parse(said)?.let { return GestureWords.control(it) }
         val c0 = HINGLISH[said.trim().removePrefix("zara ").removeSuffix(" please")] ?: said
         if (c0.isBlank() || c0.length > 80) return null
@@ -472,6 +474,8 @@ object LocalControls {
         rxYoutube.find(c)?.let { return LocalIntent.Control("open_url", mapOf("url" to "https://www.youtube.com/results?search_query=" + enc(it.groupValues[1])), "Searching YouTube.") }
         rxMaps.find(c)?.let { m -> val q = m.groupValues.drop(1).firstOrNull { it.isNotBlank() }.orEmpty().trim(); if (q.isNotEmpty()) return LocalIntent.Control("open_url", mapOf("url" to "https://www.google.com/maps/search/?api=1&query=" + enc(q)), "Opening Maps.") }
         rxSite.find(c)?.let { return LocalIntent.Control("open_url", mapOf("url" to "https://${it.groupValues[1]}.${it.groupValues[2]}"), "Opening ${it.groupValues[1]}.${it.groupValues[2]}.") }
+        // search / type / tabs in the app that is in front
+        AppCommands.parse(c)?.let { a -> return LocalIntent.Control("app_quick", mapOf("op" to a.op, "text" to a.text, "submit" to a.submit.toString()), "") }
         rxGoogle.find(c)?.let { m ->
             val q = m.groupValues[1].trim()
             val multiStep = Regex("""\b(?:and|then)\b.*\b(?:download|save|share|send|tap|click|open|play|scroll|copy|screenshot|message|forward)\b|\b(?:download|save)\s+(?:it|its|the|a|an|that|this|photo|image|pic|picture|video|file)\b""").containsMatchIn(q)

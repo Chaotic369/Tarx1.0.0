@@ -176,73 +176,17 @@ object BrowserVoice {
         CardCommands.run(phrase)?.let { say(it.take(400)); return true }
         if (app?.let { openResult(it, phrase) } == true) { say("Done"); return true }
         val s = space?.takeIf { it.isOnScreen() } ?: return false
-        var t = phrase.trim().trimEnd('.', '!', '?')
-        var pane = ""
-        Regex("(?i)\\s+(?:in|on) (gemini|claude|chatgpt|chat gpt)$").find(t)?.let { pane = it.groupValues[1]; t = t.substring(0, it.range.first) }
-        fun match(r: String) = Regex(r, RegexOption.IGNORE_CASE).matchEntire(t)?.groupValues
-        fun go(action: String, target: String = "", text: String = ""): Boolean {
-            command(action, target, text, pane) { r -> if (action.startsWith("copy_") && action != "copy_url" && !r.startsWith("error")) copy(r); say(if (r == "ok") "Done" else r.take(400)) }
-            return true
-        }
-        match("open (?:both(?: in half)?|gemini and claude(?: in half)?)")?.let { return go("dual") }
-        match("(?:split (.+)|open (.+) in half)")?.let { return go("open", it[1].ifEmpty { it[2] }) }
-        match("open (?:the )?(browser|chrome|claude|chatgpt|gemini)(?: browser)?")?.let { return go("open", if (it[1].lowercase() in setOf("browser", "chrome")) "" else it[1]) }
-        match("(?:search|google)(?: for)? (.+?) (?:in|on) (?:the )?(?:browser|chrome)")?.let { return go("open", WebData.searchUrl(it[1])) }
-        match("(?:open|show)(?: me)?(?: the| my)? (?:player|video)")?.let { if (TarxPlayer.active) return go("show_player") }
-        if (!s.isOpen) return false
-        // the hold-menu actions, straight from speech
-        val picture = "((?:(?:first|second|third|fourth|\\d+(?:st|nd|rd|th)?) )?(?:image|photo|picture))"
-        match("(download|save|share|copy|search) (?:the |this |that )?$picture")?.let {
-            val verb = when (it[1].lowercase()) { "share" -> "share_image"; "copy" -> "copy_image"; "search" -> "search_image"; else -> "save_image" }
-            return go("act", it[2], verb)
-        }
-        match("(translate|bookmark|share) (?:this|the) page")?.let { return go("act", "page", it[1].lowercase()) }
-        match("(download|share|copy|bookmark|translate) (?:the )?link (?:of |for |to )?(.+)")?.let {
-            return go("act", it[2], it[1].lowercase().let { v -> if (v == "copy") "copy_link" else v })
-        }
-        match("open (.+) in (?:the )?background")?.let { return go("act", it[1], "background_tab") }
-        match("(show|hide) numbers")?.let { return go("${it[1].lowercase()}_numbers") }
-        match("(?:hide|close) (?:the )?browser")?.let { return go("hide") }
-        match("(?:exit|close|leave) full ?screen")?.let { return go("exit_full") }
-        match("(?:make (?:it|the browser) |browser )?full ?screen(?: the browser)?")?.let { return go("full") }
-        match("give (?:the )?browser (\\d+) ?(?:%|percent)")?.let { return go("split", text = it[1]) }
-        match("(?:switch|next) account")?.let { return go("next_account") }
-        match("go forward")?.let { return go("forward") }
-        match("stop loading")?.let { return go("stop_loading") }
-        match("swap (?:the )?(?:panes|screens)")?.let { return go("swap") }
-        match("(?:start (?:a )?)?new chat")?.let { return go("new_chat") }
-        match("zoom (in|out|reset)")?.let { return go("zoom_" + it[1].lowercase()) }
-        match("fix (?:the )?log ?in")?.let { return go("fix_login") }
-        match("copy (?:the )?(?:link|url|address)")?.let { return go("copy_url") }
-        match("share (?:this )?(?:page|link)")?.let { return go("share_url") }
-        match("open (?:this )?(?:page )?(?:in (?:chrome|my browser)|outside)")?.let { return go("open_external") }
-        match("read (?:this |the )?page")?.let { return go("read_page") }
-        match("copy (?:the )?(?:last )?reply")?.let { return go("copy_reply") }
-        match("stop (?:generating|the reply)")?.let { return go("stop_reply") }
-        match("send(?: it| (?:the )?message)?|press enter")?.let { return go("send") }
-        match("(?:scroll|go) to (?:the )?(top|bottom)")?.let { return go(it[1].lowercase()) }
-        match("scroll to (.+)")?.let { return go("scroll_to", it[1]) }
-        match("add (?:a )?(?:new )?account")?.let { return go("add_account") }
-        match("which account(?: am i on)?")?.let { return go("which_account") }
-        match("switch account to (.+)|switch to (.+?) account")?.let { return go("switch_account", it[1].ifEmpty { it[2] }) }
-        match("(?:account|browser) (?:menu|settings)")?.let { return go("account_menu") }
-        match("(?:open (?:a )?)?new tab")?.let { return go("new_tab") }
-        match("close (?:this )?tab")?.let { return go("close_tab") }
-        match("(?:show|list) (?:my )?tabs")?.let { return go("tabs") }
-        match("(?:switch to |go to )?tab (\\d+)")?.let { return go("switch_tab", text = it[1]) }
-        match("bookmark (?:this|the)(?: page)?")?.let { return go("bookmark") }
-        match("(?:show|open) (?:my )?(bookmarks|history)")?.let { return go(it[1].lowercase()) }
-        match("(?:find )?next match")?.let { return go("find_next") }
-        match("scroll (up|down)")?.let { return go("scroll_" + it[1].lowercase()) }
-        match("go back")?.let { return go("back") }
-        match("reload|refresh")?.let { return go("reload") }
-        match("read (?:the )?(?:last )?reply")?.let { return go("read_reply") }
-        match("copy code(?: block)? ?(\\d*)")?.let { return go("copy_code", text = it[1]) }
-        match("find (.+?) on (?:the )?page")?.let { return go("find", text = it[1]) }
-        match("(?:click|tap) (.+)")?.let { return go("click", it[1]) }
-        match("type (.+) and send")?.let { return go("type_send", text = it[1]) }
-        match("type (.+)")?.let { return go("type", text = it[1]) }
-        return false
+        val hit = BrowserPhrases.parse(phrase) ?: return false
+        if (hit.action == "show_player" && !TarxPlayer.active) return false
+        if (!s.isOpen && !hit.worksClosed) return false
+        command(hit.action, hit.target, hit.text, hit.pane) { r -> say(reply(hit.action, r)) }
+        return true
+    }
+
+    /** What to say for a browser result; copy actions also put it on the clipboard. */
+    fun reply(action: String, r: String): String {
+        if (action.startsWith("copy_") && action != "copy_url" && !r.startsWith("error")) copy(r)
+        return if (r == "ok") "Done" else r.take(400)
     }
 
     private fun copy(text: String) {

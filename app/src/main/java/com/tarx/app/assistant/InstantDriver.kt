@@ -564,6 +564,8 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
                     else why = "The music app could not be opened."
                 }
             }
+            // No place named: the search box of the app in front comes first.
+            else if (!s.play && s.target == null && !live.isOffScreen() && tool("app_quick", buildJsonObject { put("op", "search"); put("text", s.query) })) true
             // A place the user named is kept: if it cannot open, say so instead of searching somewhere else.
             else if (route != null && !live.isOffScreen() && InstantControls.view(app, route.url, route.pkg, !s.play && s.target in setOf("maps", "ytmusic", "spotify", "flipkart", "playstore"))) {
                 route.pkg?.let { lastPkg = it; lastPkgAt = System.currentTimeMillis() }

@@ -283,6 +283,10 @@ internal suspend fun LiveSession.handleTarxSettingImpl(action: String, rawKey: S
             saveWidget { it.put("orb", boolVal) }
             return "Blackout orb set to $boolVal."
         }
+        "homeboth" -> {
+            saveWidget { it.put("homeTodo", boolVal); it.put("homeStats", boolVal) }
+            return if (boolVal) "To-do and status bar are now shown on Home." else "To-do and status bar are now hidden."
+        }
         "hometodo", "todocard", "showtodo", "todo" -> {
             saveWidget { it.put("homeTodo", boolVal) }
             return if (boolVal) "To-do is now shown on Home." else "To-do is now hidden."

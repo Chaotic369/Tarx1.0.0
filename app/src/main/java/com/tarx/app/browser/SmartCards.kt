@@ -438,6 +438,7 @@ internal object SmartCards {
                 thumbs += k.picture(src, 8).apply { layoutParams = LinearLayout.LayoutParams(k.dp(52), k.dp(52)); setOnClickListener { show(i); host.keep(30) } }
             }
             k.put(body, android.widget.HorizontalScrollView(k.c).apply {
+                overScrollMode = android.view.View.OVER_SCROLL_NEVER
                 isHorizontalScrollBarEnabled = false
                 addView(k.row().apply { thumbs.forEach { addView(it, LinearLayout.LayoutParams(k.dp(52), k.dp(52)).apply { marginEnd = k.dp(5) }) } })
             }, 6)

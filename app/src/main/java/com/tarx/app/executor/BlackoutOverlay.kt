@@ -969,6 +969,7 @@ object BlackoutOverlay {
 
         // First open: paint exact dim color immediately on frame 0 while HTML finishes booting
         val v = WebView(s)
+        v.overScrollMode = android.view.View.OVER_SCROLL_NEVER
         v.settings.javaScriptEnabled = true
         v.setBackgroundColor(initialDimColor(s))
         v.addJavascriptInterface(Bridge(s.applicationContext), "N")

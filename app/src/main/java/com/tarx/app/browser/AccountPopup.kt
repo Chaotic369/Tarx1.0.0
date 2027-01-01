@@ -45,7 +45,7 @@ class AccountPopup(private val a: Activity, private val accounts: AccountProfile
         val ready = Color.parseColor("#22A06B"); val limited = Color.parseColor("#E5484D")
         fun shape(color: Int, r: Int) = GradientDrawable().apply { setColor(color); cornerRadius = dp(r).toFloat() }
         fun text(value: String, size: Float, color: Int) = TextView(a).apply { text = value; textSize = size; setTextColor(color); maxLines = 1 }
-        val pop = PopupWindow(a)
+        val pop = PopupWindow(a).apply { animationStyle = 0 }
         val body = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(10), dp(10), dp(10), dp(8)) }
         val ticks = ArrayList<() -> Unit>()
         val active = accounts.active
@@ -103,10 +103,10 @@ class AccountPopup(private val a: Activity, private val accounts: AccountProfile
         }
         ticks.forEach { it() }
         body.postDelayed(tick, 1000L)
-        pop.contentView = ScrollView(a).apply { addView(body) }
+        pop.contentView = ScrollView(a).apply { overScrollMode = android.view.View.OVER_SCROLL_NEVER; addView(body) }
         pop.width = dp(272); pop.height = -2
         pop.isFocusable = true; pop.isOutsideTouchable = true
-        pop.setBackgroundDrawable(shape(Color.parseColor(k.panel), 14).apply { setStroke(dp(1), Color.parseColor(k.line)) })
+        pop.setBackgroundDrawable(shape(Color.parseColor(k.panel), 14).apply { setStroke(0, Color.parseColor(k.line)) })
         pop.setOnDismissListener { body.removeCallbacks(tick) }
         window = pop
         pop.showAsDropDown(anchor, 0, dp(2), Gravity.END)
@@ -121,6 +121,8 @@ class AccountPopup(private val a: Activity, private val accounts: AccountProfile
         }, now.get(Calendar.HOUR_OF_DAY), now.get(Calendar.MINUTE), false).apply {
             setTitle("$site resets at")
             setButton(android.content.DialogInterface.BUTTON_NEUTRAL, "Mark available") { _, _ -> prefs.edit().remove(key(id, site)).apply() }
-        }.show()
+            show()
+            window?.setWindowAnimations(0)
+        }
     }
 }

@@ -91,7 +91,7 @@ internal class SolidView(private val k: Kit, kind: String, private val tint: Int
         }
     }
 
-    private fun animated() = android.os.Build.VERSION.SDK_INT < 26 || ValueAnimator.areAnimatorsEnabled()
+    private fun animated() = false
 
     private fun shade(f: Float): Int {
         val base = ColorUtils.blendARGB(Color.BLACK, tint, f.coerceAtMost(1f))

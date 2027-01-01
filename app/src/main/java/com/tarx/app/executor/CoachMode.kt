@@ -199,7 +199,7 @@ object CoachMode {
         val box = LinearLayout(s).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(px(18), px(16), px(18), px(12))
-            background = GradientDrawable().apply { setColor(Color.parseColor(if (dark) "#F5131722" else "#FAFFFFFF")); cornerRadius = 22 * d; setStroke(px(1), if (dark) 0x1FFFFFFF else 0x1F121624) }
+            background = GradientDrawable().apply { setColor(Color.parseColor(if (dark) "#F5131722" else "#FAFFFFFF")); cornerRadius = 22 * d; setStroke(0, if (dark) 0x1FFFFFFF else 0x1F121624) }
             addView(TextView(s).apply { text = line; textSize = 15.5f; setTextColor(Color.parseColor(if (dark) "#F4F6FB" else "#121624")) })
             addView(LinearLayout(s).apply {
                 addView(button("Reply") {

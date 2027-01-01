@@ -103,7 +103,7 @@ internal object ReportCard {
 
             val details = k.column().apply { visibility = View.GONE }
             val strip = k.row()
-            k.put(details, HorizontalScrollView(k.c).apply { isHorizontalScrollBarEnabled = false; addView(strip) })
+            k.put(details, HorizontalScrollView(k.c).apply { overScrollMode = android.view.View.OVER_SCROLL_NEVER; isHorizontalScrollBarEnabled = false; addView(strip) })
             if (photos.length() == 0) k.put(details, k.text("No photo matched this place by name.", 11f, k.mute))
             val info = p.getJSONObject("info")
             val marks = p.optJSONArray("highlights")

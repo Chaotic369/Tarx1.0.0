@@ -73,7 +73,7 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
 
     private fun confirm(what: String, yes: () -> Unit) {
         AlertDialog.Builder(a).setMessage(what).setNegativeButton("Cancel", null)
-            .setPositiveButton("Yes") { _, _ -> yes() }.show()
+            .setPositiveButton("Yes") { _, _ -> yes() }.show().window?.setWindowAnimations(0)
     }
 
     private class Item(val icon: Int, val name: String, val checked: Boolean? = null, val tap: () -> Unit)
@@ -85,7 +85,7 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
         popup?.dismiss()
         if (!menuButton.isAttachedToWindow) return
         val list = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(4), 0, dp(4)) }
-        val window = PopupWindow(a)
+        val window = PopupWindow(a).apply { animationStyle = 0 }
         val k = Skin(a)
         fun tint(v: ImageView, color: String) = v.apply { setColorFilter(Color.parseColor(color)) }
         fun divider() = list.addView(View(a).apply { setBackgroundColor(Color.parseColor(k.line)) },
@@ -104,9 +104,6 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
             val line = LinearLayout(a).apply {
                 gravity = android.view.Gravity.CENTER_VERTICAL
                 setPadding(dp(16), 0, dp(16), 0)
-                setBackgroundResource(android.util.TypedValue().also {
-                    a.theme.resolveAttribute(android.R.attr.selectableItemBackground, it, true)
-                }.resourceId)
                 setOnClickListener { window.dismiss(); item.tap() }
             }
             line.addView(tint(ImageView(a).apply { setImageResource(item.icon) }, k.mute), LinearLayout.LayoutParams(dp(18), dp(18)))
@@ -128,13 +125,13 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
             }
             list.addView(line, LinearLayout.LayoutParams(-1, dp(46)))
         }
-        window.contentView = ScrollView(a).apply { addView(list) }
+        window.contentView = ScrollView(a).apply { overScrollMode = android.view.View.OVER_SCROLL_NEVER; addView(list) }
         window.width = dp(224)
         window.height = ViewGroup.LayoutParams.WRAP_CONTENT
         window.isFocusable = true
         window.isOutsideTouchable = true
         window.elevation = 0f
-        window.setBackgroundDrawable(GradientDrawable().apply { setColor(Color.parseColor(k.panel)); cornerRadius = dp(14).toFloat(); setStroke(dp(1), Color.parseColor(k.line)) })
+        window.setBackgroundDrawable(GradientDrawable().apply { setColor(Color.parseColor(k.panel)); cornerRadius = dp(14).toFloat(); setStroke(0, Color.parseColor(k.line)) })
         popup = window
         window.showAsDropDown(menuButton, 0, -menuButton.height, android.view.Gravity.END)
     }
@@ -227,7 +224,7 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
     private fun renameDialog() {
         val input = EditText(a)
         AlertDialog.Builder(a).setTitle("Account name").setView(input).setNegativeButton("Cancel", null)
-            .setPositiveButton("Save") { _, _ -> accounts.rename(input.text.toString()); show() }.show()
+            .setPositiveButton("Save") { _, _ -> accounts.rename(input.text.toString()); show() }.show().window?.setWindowAnimations(0)
     }
 
     private fun copy(value: String, said: String) {
@@ -465,7 +462,7 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
 
         override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message): Boolean {
             if (!isUserGesture) return false
-            val child = WebView(a)
+            val child = WebView(a).apply { overScrollMode = android.view.View.OVER_SCROLL_NEVER }
             accounts.bind(child)
             val dialog = Dialog(a, if (com.tarx.app.data.ThemeMode.isDark(a)) android.R.style.Theme_Black_NoTitleBar else android.R.style.Theme_Light_NoTitleBar)
             LoginWebView.setup(child, object : LoginWebView.Client() {
@@ -479,6 +476,7 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
             dialog.setContentView(child)
             dialog.setOnDismissListener { LoginWebView.flush(child); child.destroy() }
             dialog.show()
+            dialog.window?.setWindowAnimations(0)
             (resultMsg.obj as WebView.WebViewTransport).webView = child
             resultMsg.sendToTarget()
             return true
@@ -527,7 +525,7 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
         includeFontPadding = false
         setTextColor(Color.parseColor("#ECECEC"))
         setTypeface(typeface, android.graphics.Typeface.BOLD)
-        background = InsetDrawable(GradientDrawable().apply { setStroke(dp(2), Color.parseColor("#ECECEC")); cornerRadius = dp(4).toFloat() }, dp(7), dp(11), dp(7), dp(11))
+        background = InsetDrawable(GradientDrawable().apply { setStroke(dp(1), Color.parseColor("#ECECEC")); cornerRadius = dp(4).toFloat() }, dp(7), dp(11), dp(7), dp(11))
         contentDescription = "Tabs"
         setOnClickListener { showTabs() }
     }
@@ -732,7 +730,7 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
         }
         inkIcons(toolbar); inkIcons(findBar)
         tabButton.setTextColor(ink)
-        tabButton.background = InsetDrawable(GradientDrawable().apply { setStroke(dp(2), ink); cornerRadius = dp(4).toFloat() }, dp(7), dp(11), dp(7), dp(11))
+        tabButton.background = InsetDrawable(GradientDrawable().apply { setStroke(dp(1), ink); cornerRadius = dp(4).toFloat() }, dp(7), dp(11), dp(7), dp(11))
         progress.progressTintList = ColorStateList.valueOf(Color.parseColor(k.accent))
         markSite()
     }
@@ -804,7 +802,7 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
     }.also {
         it.settings.mediaPlaybackRequiresUserGesture = false
         it.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
-    }).also { AdBlock.install(it) }
+    }).also { it.overScrollMode = android.view.View.OVER_SCROLL_NEVER; AdBlock.install(it) }
 
     fun js(code: String, done: (String) -> Unit) {
         val w = webs[key()] ?: return done("")

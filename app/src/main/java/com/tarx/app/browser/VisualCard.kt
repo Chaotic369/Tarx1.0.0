@@ -56,7 +56,7 @@ internal object VisualCard {
                         }
                     })
                 }
-                k.put(body, android.widget.HorizontalScrollView(k.c).apply { addView(grid) }, 8)
+                k.put(body, android.widget.HorizontalScrollView(k.c).apply { overScrollMode = android.view.View.OVER_SCROLL_NEVER; addView(grid) }, 8)
                 k.put(body, k.text("* differs", 10f, k.mute), 4)
             }
             "chart" -> {
@@ -134,7 +134,7 @@ internal object VisualCard {
                 if (strip.childCount == 0) load()
             }
         })
-        k.put(details, android.widget.HorizontalScrollView(k.c).apply { addView(strip) }, 6)
+        k.put(details, android.widget.HorizontalScrollView(k.c).apply { overScrollMode = android.view.View.OVER_SCROLL_NEVER; addView(strip) }, 6)
         r.getOrNull(2)?.let { k.put(details, k.text(it, 13f), 6) }
         k.put(details, button("More photos") { limit += 6; load() }, 4)
         k.put(details, button("More info and sources") { open(WebData.searchUrl(name)) }, 0)

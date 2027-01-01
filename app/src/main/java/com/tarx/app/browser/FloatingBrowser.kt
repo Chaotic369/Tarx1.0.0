@@ -216,6 +216,7 @@ object FloatingBrowser {
         limit = (room - k.dp(64)).coerceIn(k.dp(120), maxOf(k.dp(120), (screen * 0.45f).toInt()))
 
         val w = WebView(c).apply {
+            overScrollMode = android.view.View.OVER_SCROLL_NEVER
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             alpha = 0.01f

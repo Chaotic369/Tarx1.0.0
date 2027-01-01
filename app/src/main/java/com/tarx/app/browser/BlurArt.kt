@@ -34,7 +34,8 @@ internal class BlurArt(val art: Bitmap, private val radius: Float, private val o
 
     override fun draw(c: Canvas) {
         box.set(bounds)
-        path.reset(); path.addRoundRect(box, radius, radius, Path.Direction.CW)
+        val r = minOf(radius, box.width() / 2f, box.height() / 2f)
+        path.reset(); path.addRoundRect(box, r, r, Path.Direction.CW)
         val save = c.saveLayerAlpha(box, opacity)
         c.clipPath(path)
         c.drawColor(ColorUtils.blendARGB(base, Color.BLACK, 0.5f))
@@ -58,7 +59,7 @@ internal class BlurArt(val art: Bitmap, private val radius: Float, private val o
         fun prime(art: Bitmap) { blurred(art); ArtColor.of(art) }
     }
 
-    override fun getOutline(outline: Outline) { outline.setRoundRect(bounds, radius); outline.alpha = opacity / 255f }
+    override fun getOutline(outline: Outline) { outline.setRoundRect(bounds, minOf(radius, bounds.width() / 2f, bounds.height() / 2f)); outline.alpha = opacity / 255f }
     override fun setAlpha(alpha: Int) {}
     override fun setColorFilter(filter: ColorFilter?) {}
     @Deprecated("Deprecated in Java")

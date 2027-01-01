@@ -55,7 +55,7 @@ internal class PopCard(private val c: Context, private val type: Int, private va
         val surface = Color.parseColor(com.tarx.app.data.ThemeMode.surface(c, style.bg))
         setColor(ColorUtils.setAlphaComponent(surface, style.opacity.coerceIn(0, 100) * 255 / 100))
         cornerRadius = dp(if (style.radius == 20) 24 else style.radius.coerceIn(0, 34)).toFloat()
-        if (style.outline) setStroke(dp(1), overlay.edgeColor())
+        if (style.outline) setStroke(0, overlay.edgeColor())
     }
 
     /** Settings changed while the card is open. */
@@ -67,7 +67,7 @@ internal class PopCard(private val c: Context, private val type: Int, private va
         val light = ColorUtils.calculateLuminance(surface) > 0.35
         val ink = Color.parseColor(if (light) "#111827" else "#F2F4F8")
         val mute = Color.parseColor(if (light) "#4B5263" else "#A7AFC2")
-        val accent = overlay.orbAccent ?: runCatching { Color.parseColor(TarxApp.get(c).latestPrefs.accent) }.getOrDefault(Color.parseColor("#EA580C"))
+        val accent = overlay.orbAccent ?: runCatching { Color.parseColor(TarxApp.get(c).latestPrefs.accent) }.getOrDefault(Color.parseColor("#71717A"))
 
         // Lay the card out around the overlay orb, so the orb itself never moves.
         val spot = overlay.orbSpot() ?: intArrayOf(dm.widthPixels / 2, dp(72), dp(40))

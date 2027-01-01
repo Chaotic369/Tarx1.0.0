@@ -177,7 +177,7 @@ object AppVoice {
 
     private fun parse(raw: String): Cmd? {
         HomeCards.parse(raw)?.let { (k, on) ->
-            val name = if (k == "homeTodo") "To-do" else "Status bar"
+            val name = when (k) { "homeTodo" -> "To-do"; "homeStats" -> "Status bar"; else -> "To-do and status bar" }
             return Cmd(k, "$name ${if (on) "shown" else "hidden"}.", 0L) { a -> a.live.handleTarxSetting("set", k, on.toString()) }
         }
         val w0 = raw.lowercase().replace(NOISE, " ").trim().split(SPLIT).filter { it.isNotEmpty() }
@@ -304,7 +304,7 @@ object AppVoice {
         // The orb colour also takes "dark red", "more blue" or a hex code, and black / white bring their theme.
         if (sp.key == "accent") {
             val said = r.joinToString(" ")
-            if (ColorWords.resolve(said, "#EA580C") == null) return null
+            if (ColorWords.resolve(said, "#71717A") == null) return null
             return Cmd(sp.key, "Colour $said.", 0L) { a -> a.live.handleTarxSetting("set", "accent", said) }
         }
         val hex = r.firstNotNullOfOrNull { x -> COLORS[x] ?: (if (x == "default" || x == "reset") sp.def else if (HEX.matches(x)) x else null) } ?: return null

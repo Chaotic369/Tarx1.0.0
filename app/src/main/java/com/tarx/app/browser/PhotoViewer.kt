@@ -45,6 +45,6 @@ internal object PhotoViewer {
         }
         d.setContentView(page)
         draw()
-        runCatching { d.show() }
+        runCatching { d.show(); d.window?.setWindowAnimations(0) }
     }
 }

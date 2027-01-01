@@ -208,7 +208,7 @@ class OverlayManager(internal val ctx: Context) {
     internal data class TimerFace(val label: String, val clock: String, val paused: Boolean, val done: Boolean)
 
     @Volatile internal var accentLight = Color.parseColor("#64748B")
-    @Volatile internal var liveAccent = Color.parseColor("#EA580C")
+    @Volatile internal var liveAccent = Color.parseColor("#71717A")
     @Volatile internal var lastAccentHex = ""
 
     internal val idleToTimer = Runnable { liveTalking = false; syncSlot() }
@@ -331,7 +331,6 @@ class OverlayManager(internal val ctx: Context) {
         var capW = 0; private set
         private var capH = 0
         private var wideW = 0
-        private var wideH = 0
         val cap = LinearLayout(c)
         private val talkRow = LinearLayout(c)
         private val tBtns = LinearLayout(c)
@@ -433,18 +432,12 @@ class OverlayManager(internal val ctx: Context) {
             want[cap] = open && (captionsOn || slotted)
             paintSlot()
             songRow.visibility = if (slotted) VISIBLE else GONE
-            // The timer keeps the fixed caption box. A song is one line that sizes to its own name, so it can never be
-            // squeezed down to a letter by a weighted zero-width text.
+            // Timer and song are one line, sized to their own text (the clock uses equal-width digits, so it holds still).
             val wrap = LinearLayout.LayoutParams.WRAP_CONTENT
-            val boxW = if (timer) wideW else wrap
-            val boxH = if (timer) wideH else maxOf(smallOrbPx, dp(28))
-            songRow.layoutParams = songRow.layoutParams.apply { width = boxW; height = boxH }
-            songName.layoutParams = (songName.layoutParams as LinearLayout.LayoutParams).also {
-                it.width = if (timer) 0 else wrap
-                it.weight = if (timer) 1f else 0f
-            }
-            songName.minWidth = if (timer) 0 else dp(64)
-            songName.maxWidth = if (timer) Int.MAX_VALUE else (wideW - dp(30)).coerceAtLeast(dp(96))
+            songRow.layoutParams = songRow.layoutParams.apply { width = wrap; height = maxOf(smallOrbPx, dp(28)) }
+            songName.layoutParams = (songName.layoutParams as LinearLayout.LayoutParams).also { it.width = wrap; it.weight = 0f }
+            songName.minWidth = dp(64)
+            songName.maxWidth = (wideW - dp(30)).coerceAtLeast(dp(96))
             tv.layoutParams = tv.layoutParams.apply { width = capW; height = maxOf(smallOrbPx, dp(28)) }
             tv.visibility = if (slotted) GONE else VISIBLE
             cap.visibility = if (want[cap] == true) VISIBLE else GONE
@@ -700,13 +693,13 @@ class OverlayManager(internal val ctx: Context) {
             val a = style.opacity.coerceIn(0, 100) * 255 / 100
             bg.shape = GradientDrawable.RECTANGLE
             // A true capsule unless the corner radius was changed in Settings.
-            val corner = 0   // square corners
+            val corner = when (style.radius) { 0 -> 0; 20 -> dp(26); else -> dp(style.radius) }
             bg.cornerRadius = corner.toFloat()
             val fill = Color.argb(a, Color.red(base), Color.green(base), Color.blue(base))
             bg.setColor(fill)
             surfRadius = corner; surfColor = Color.argb(a, Color.red(base), Color.green(base), Color.blue(base))
             // a hairline edge; the accent outline only when it is switched on in Settings
-            bg.setStroke(if (style.outline) dp(1) else 0, liveAccent)
+            bg.setStroke(0, liveAccent)
             lift = if (a > 24 && isLight) dp(10).toFloat() else 0f
             val orbPx = dp(style.orb.coerceIn(44, 100)) * 2 / 5
             smallOrbPx = orbPx
@@ -714,7 +707,6 @@ class OverlayManager(internal val ctx: Context) {
             tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, (style.text * 0.76f).coerceIn(10f, 12f))
             // The timer and long song names keep the wide box.
             wideW = minOf(dp(172), dm.widthPixels - pad * 2 - shH * 2 - orbPx - dp(2))
-            wideH = tv.lineHeight * 3 + dp(6)
             // Talk box: one line, as wide as the minimised song row.
             capW = dp(94)
             capH = maxOf(smallOrbPx, dp(28))

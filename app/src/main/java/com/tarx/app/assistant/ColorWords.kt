@@ -14,7 +14,7 @@ object ColorWords {
         "salmon" to "#FA8072", "rose" to "#FB7185", "amber" to "#F59E0B", "silver" to "#CBD5E1", "olive" to "#808000",
         "beige" to "#D9C8A0", "tan" to "#C8A27A", "plum" to "#8E4585", "chocolate" to "#7B3F00", "mustard" to "#D4A017",
         "white" to "#FFFFFF", "black" to "#000000", "gray" to "#9CA3AF", "grey" to "#9CA3AF",
-        "default" to "#EA580C", "reset" to "#EA580C",
+        "default" to "#71717A", "reset" to "#71717A",
     )
     /** "redder", "browner", "reddish": the colour a comparative leans towards. */
     private val LEAN = mapOf(

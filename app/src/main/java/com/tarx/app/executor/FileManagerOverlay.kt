@@ -159,6 +159,7 @@ object FileManagerOverlay {
         val host = svc ?: c.applicationContext
         val manager = host.getSystemService(WindowManager::class.java) ?: return@onMain false
         val v = WebView(host)
+        v.overScrollMode = android.view.View.OVER_SCROLL_NEVER
         v.settings.javaScriptEnabled = true
         v.setBackgroundColor(0)
         v.isFocusableInTouchMode = true

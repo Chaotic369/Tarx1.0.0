@@ -1,0 +1,21 @@
+/* Loaded last. One still ring wherever Tarx shows itself, no press movement, tighter spacing. */
+html:root[data-theme][data-theme] body #ph :is(#home#home #orb,.acc-orb,.tu-orb):not(#_){
+  background:var(--tx)!important;border:0!important;border-radius:0!important;box-shadow:none!important;filter:none!important;
+  -webkit-mask:url(ring.png) center/contain no-repeat;mask:url(ring.png) center/contain no-repeat}
+.acc-orb>*,.tu-orb>*{display:none!important}
+html body #ph :is(button,summary):not(#tuB):active{transform:none!important;scale:none!important}
+/* nav: four equal, fixed tabs, so a tap changes colour only */
+html body #ph #nv#nv button,html body #ph #nv#nv button.on{flex:1 1 0!important;flex-direction:column!important;gap:2px!important;min-width:0}
+html body #ph #nv#nv .nl{display:block!important;font-size:10.5px!important}
+/* tighter spacing */
+html body #ph .scr h1{font-size:24px!important;line-height:1.15!important}
+html[data-theme][data-theme] body #ph #home#home #pxOrbWrap{height:168px!important}
+html[data-theme][data-theme] body #ph #home#home #orb{width:160px!important;height:160px!important}
+html[data-theme][data-theme] body #ph #home#home.busy #pxOrbWrap{height:112px!important}
+html[data-theme][data-theme] body #ph #home#home.busy #orb{width:104px!important;height:104px!important}
+html[data-theme] body #ph .card{margin-bottom:4px!important;padding-top:8px!important;padding-bottom:8px!important}
+html body #ph .scr .bar{padding-top:6px!important;padding-bottom:4px!important}
+html body #ph .scr .body{gap:6px!important}
+/* the empty toast showed as a small black box */
+html body #ph #toast:not(.on):not(.show){display:none!important}
+html[data-theme][data-theme] body #ph #setb .slist .acc summary{min-height:46px!important;padding-top:6px!important;padding-bottom:6px!important}

@@ -95,6 +95,16 @@ object DeepLinks {
     private val rxWiki = Regex("^(?:$verb (.+?) (?:on|in) wikipedia|wikipedia (.+)|wiki (.+))$")
     private val rxImages = Regex("^(?:search |find |show (?:me )?)(?:for )?(?:images|pictures|photos|pics) (?:of|for) (.+)$")
 
+    private val SITES = mapOf(
+        "instagram" to "https://www.instagram.com/explore/search/keyword/?q=", "reddit" to "https://www.reddit.com/search/?q=",
+        "twitter" to "https://x.com/search?q=", "x" to "https://x.com/search?q=",
+        "linkedin" to "https://www.linkedin.com/search/results/all/?keywords=", "ebay" to "https://www.ebay.com/sch/i.html?_nkw=",
+        "myntra" to "https://www.myntra.com/", "meesho" to "https://www.meesho.com/search?q=",
+        "netflix" to "https://www.netflix.com/search?q=", "github" to "https://github.com/search?q=",
+        "pinterest" to "https://www.pinterest.com/search/pins/?q=", "bing" to "https://www.bing.com/search?q=",
+        "duckduckgo" to "https://duckduckgo.com/?q=")
+    private val rxSites = Regex("^(?:search|find|look up)(?: for)? (.+?) (?:on|in) (" + SITES.keys.joinToString("|") + ")$")
+
     fun match(c: String): Link? {
         rxSpotify.find(c)?.let { return Link("https://open.spotify.com/search/" + enc(it.groupValues[1]), "Spotify.") }
         rxYtMusic.find(c)?.let { return Link("https://music.youtube.com/search?q=" + enc(it.groupValues[1]), "YouTube Music.") }
@@ -108,6 +118,7 @@ object DeepLinks {
             val q = m.groupValues.drop(1).firstOrNull { it.isNotBlank() }.orEmpty().trim()
             if (q.isNotEmpty()) return Link("https://en.wikipedia.org/w/index.php?search=" + enc(q), "Wikipedia.")
         }
+        rxSites.find(c)?.let { return Link(SITES.getValue(it.groupValues[2]) + enc(it.groupValues[1]), it.groupValues[2].replaceFirstChar(Char::uppercase) + ".") }
         rxImages.find(c)?.let { return Link("https://www.google.com/search?tbm=isch&q=" + enc(it.groupValues[1]), "Images.") }
         return null
     }

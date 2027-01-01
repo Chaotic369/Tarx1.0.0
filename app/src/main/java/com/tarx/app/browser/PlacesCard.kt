@@ -97,7 +97,7 @@ internal object PlacesCard {
                 else {
                     val strip = k.row()
                     for (i in 0 until list.length()) strip.addView(k.picture(list.getString(i), 14), LinearLayout.LayoutParams(k.dp(240), k.dp(170)).apply { marginEnd = k.dp(8) })
-                    k.put(body, HorizontalScrollView(c).apply { isHorizontalScrollBarEnabled = false; addView(strip) })
+                    k.put(body, HorizontalScrollView(c).apply { overScrollMode = android.view.View.OVER_SCROLL_NEVER; isHorizontalScrollBarEnabled = false; addView(strip) })
                     k.put(body, k.text("Web photos matched by name. Swipe for more.", 9.5f, k.mute))
                 }
             }

@@ -14,6 +14,7 @@ internal fun Kit.chip(label: String, on: Boolean = false, tap: () -> Unit) = tex
 
 /** One line of chips that slides sideways when it does not fit. */
 internal fun Kit.chipRow(views: List<View>): HorizontalScrollView = HorizontalScrollView(c).apply {
+    overScrollMode = android.view.View.OVER_SCROLL_NEVER
     isHorizontalScrollBarEnabled = false
     addView(row().apply { views.forEach { addView(it, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(6) }) } })
 }

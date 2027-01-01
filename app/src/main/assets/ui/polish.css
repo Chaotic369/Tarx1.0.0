@@ -1,7 +1,7 @@
 /* Polish: soft tints, flat grouped lists */
 .btn:not(.g):not(.d),.chip.p{background:color-mix(in srgb,var(--ac) 18%,transparent);color:color-mix(in srgb,var(--ac) 80%,var(--tx))}
 .chip{background:color-mix(in srgb,var(--tx) 6%,transparent)}
-.chip.p{box-shadow:0 0 0 1px color-mix(in srgb,var(--ac) 40%,transparent) inset}
+.chip.p{box-shadow:0 0 0 .5px color-mix(in srgb,var(--ac) 40%,transparent) inset}
 .sw.on{background:color-mix(in srgb,var(--ac) 42%,var(--sf))}
 .sw.on::after{background:var(--ac)}
 /* settings: no boxes, hairline rows */
@@ -9,18 +9,18 @@
 #setb .acc.open .acch{background:none}
 #setb .accb>.card{padding:12px 0}
 #setb .accb>.row{padding:10px 0;min-height:52px;gap:12px}
-#setb .accb>.row+.row,#setb .accb>.card+.card{border-top:1px solid var(--line)}
+#setb .accb>.row+.row,#setb .accb>.card+.card{border-top:.5px solid var(--line)}
 .pl-ic{width:30px;height:30px;flex:none;border-radius:10px;display:grid;place-items:center;background:color-mix(in srgb,var(--c,var(--ac)) 14%,transparent);color:var(--c,var(--ac))}
 .pl-ic svg.i{width:16px;height:16px}
 /* tutorial */
 .tu-row,.tu-pad{background:none}
 .tu-row{border-radius:0;padding:12px 2px}
-.tu-row+.tu-row{border-top:1px solid var(--line)}
+.tu-row+.tu-row{border-top:.5px solid var(--line)}
 #tuP{gap:0!important}
-.tu-pad{border:1px dashed var(--line2)}
+.tu-pad{border:.5px dashed var(--line2)}
 .tu-badge{align-self:center;width:52px;height:52px;border-radius:17px}
 .tu-badge svg.i{width:24px;height:24px}
-#tuB{background:color-mix(in srgb,var(--ac) 45%,var(--sf));border:2px solid var(--ac)}
+#tuB{background:color-mix(in srgb,var(--ac) 45%,var(--sf));border:1px solid var(--ac)}
 #spC .row .btn{box-shadow:none}
 /* no icon boxes, no background glow */
 .pl-ic,.acci{background:none!important}
@@ -62,7 +62,7 @@ html[data-theme] #setb>.card,html[data-theme] #setb .slist,html[data-theme] #set
 html[data-theme] #setb>.card{padding:16px}
 html[data-theme] #setb .slist{overflow:hidden}
 html[data-theme] #setb .slist>.acc{background:none!important;border-radius:0!important}
-html[data-theme] #setb .slist>.acc+.acc{border-top:1px solid var(--line)!important}
+html[data-theme] #setb .slist>.acc+.acc{border-top:.5px solid var(--line)!important}
 .tu-row>.sw{flex:none}
 
 /* Light theme: white cards and a white caption box on the home screen, lifted by a visible shadow.

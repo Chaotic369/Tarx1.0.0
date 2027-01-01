@@ -172,7 +172,7 @@ class PlayerService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val n = Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_player)
-            .setColor(runCatching { android.graphics.Color.parseColor(com.tarx.app.TarxApp.get(this).latestPrefs.accent) }.getOrDefault(0xFF6C72F5.toInt()))
+            .setColor(runCatching { android.graphics.Color.parseColor(com.tarx.app.TarxApp.get(this).latestPrefs.accent) }.getOrDefault(0xFF71717A.toInt()))
             .setContentTitle(title)
             .setContentText(channel.ifBlank { if (paused) "Paused" else "Playing in Tarx" })
             .setLargeIcon(art)

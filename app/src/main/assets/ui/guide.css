@@ -11,7 +11,7 @@
 .gd-card small{color:var(--tx2)}.gd-card em{position:absolute;left:0;right:0;bottom:0;height:3px;background:var(--c);transform-origin:left}
 .gd-ic{width:44px;height:44px;border-radius:15px;display:grid;place-items:center;background:color-mix(in srgb,var(--c) 20%,transparent);color:var(--c)}.gd-ic svg.i{width:23px;height:23px}
 .gd-stage{position:relative;display:flex;flex-direction:column;align-items:center;gap:14px;padding:26px 16px 16px;text-align:center;font-weight:600}
-.gd-stage>i{position:absolute;top:14px;left:50%;width:68px;height:68px;margin-left:-34px;border-radius:50%;border:2px solid var(--c);animation:gdPulse 2.4s ease-out infinite}
+.gd-stage>i{position:absolute;top:14px;left:50%;width:68px;height:68px;margin-left:-34px;border-radius:50%;border:1px solid var(--c);animation:gdPulse 2.4s ease-out infinite}
 .gd-stage>i+i{animation-delay:1.2s}.gd-stage.live>i{animation-duration:.9s}.gd-stage p{min-height:42px}
 @keyframes gdPulse{from{opacity:.7;transform:scale(.6)}to{opacity:0;transform:scale(1.7)}}
 .gd-list{display:flex;flex-direction:column;gap:6px}
@@ -32,5 +32,5 @@
 .tu-body>*{animation:tuUp .5s var(--ease) backwards}.tu-body>:nth-child(2){animation-delay:.06s}.tu-body>:nth-child(3){animation-delay:.12s}.tu-body>:nth-child(4){animation-delay:.18s}.tu-body>:nth-child(5){animation-delay:.24s}
 @keyframes tuUp{from{opacity:0;transform:translateY(16px)}}
 .tu-body h1{font-size:32px;line-height:38px}.tu-foot .btn{min-height:54px;border-radius:999px}
-#spH::after{content:"";position:absolute;inset:0;border-radius:inherit;border:2px solid var(--ac);animation:spP 1.6s ease-out infinite}
+#spH::after{content:"";position:absolute;inset:0;border-radius:inherit;border:1px solid var(--ac);animation:spP 1.6s ease-out infinite}
 @keyframes spP{to{opacity:0;transform:scale(1.18)}}

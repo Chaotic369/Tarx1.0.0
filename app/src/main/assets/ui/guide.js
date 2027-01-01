@@ -19,7 +19,7 @@ let el=null,cat=null,timer=0;
 const calm=()=>matchMedia('(prefers-reduced-motion:reduce)').matches;
 const count=c=>c[3].filter(f=>seen.has(f.split('~')[0])).length;
 const ring=p=>'<svg class="gd-ring" viewBox="0 0 36 36"><circle cx="18" cy="18" r="15"/><circle class="v" cx="18" cy="18" r="15" pathLength="100" style="--p:'+Math.round(p*100)+'"/></svg>';
-const stagger=()=>{if(!calm())el.querySelectorAll('.gd-in').forEach((n,j)=>n.animate([{opacity:0,transform:'translateY(18px) scale(.96)'},{opacity:1,transform:'none'}],{duration:420,delay:Math.min(j,9)*45,easing:'cubic-bezier(.2,1.2,.3,1)',fill:'backwards'}))};
+const stagger=()=>{};
 const item=(f,j)=>{const[n,d,s]=f.split('~');return '<div class="gd-item gd-in'+(seen.has(n)?' seen':'')+'"><button data-gd="item" data-v="'+j+'" aria-expanded="false"><i></i><span><b>'+n+'</b><small>'+d+'</small></span>'+ic('chev')+'</button><div class="gd-more"><div><div class="gd-say">'+s+'</div>'+(s[0]==='“'?'<button class="chip p" data-gd="try" data-v="'+j+'">'+ic('play')+' See it</button>':'')+'</div></div></div>'};
 function head(title){return '<div class="gd-head"><button class="chip icbtn" data-gd="back" aria-label="Back">'+ic('back')+'</button><h2>'+title+'</h2></div>'}
 function hub(){cat=null;clearTimeout(timer);
@@ -32,11 +32,8 @@ function hub(){cat=null;clearTimeout(timer);
 function view(j,from,open){cat=CATS[j];
   el.innerHTML=head(cat[2])+'<div class="gd-body" style="--c:var(--c-'+cat[1]+')"><div class="gd-stage gd-in"><i></i><i></i><span class="gd-ic">'+ic(cat[0])+'</span><p id="gdS" aria-live="polite">Tap a feature to learn it</p></div><div class="gd-list">'+cat[3].map(item).join('')+'</div>'
   +'<button class="btn gd-in" data-gd="cat" data-v="'+(j+1)%CATS.length+'">Next: '+CATS[(j+1)%CATS.length][2]+'</button></div>';
-  if(from&&!calm()){const r=from.getBoundingClientRect(),o=ph.getBoundingClientRect(),at=(r.left+r.width/2-o.left)+'px '+(r.top+r.height/2-o.top)+'px';
-    el.animate([{clipPath:'circle(0 at '+at+')'},{clipPath:'circle(150% at '+at+')'}],{duration:480,easing:'cubic-bezier(.4,0,.2,1)'})}
   stagger();if(open!=null)el.querySelector('[data-gd=item][data-v="'+open+'"]').click()}
-function burst(){if(calm())return;for(let j=0;j<28;j++){const d=document.createElement('i');d.className='gd-dot';d.style.background=ACC[j%8][1];el.appendChild(d);const a=j/28*6.283,r=90+Math.random()*110;
-  d.animate([{transform:'none',opacity:1},{transform:'translate('+Math.cos(a)*r+'px,'+Math.sin(a)*r+'px) scale(.2)',opacity:0}],{duration:800,easing:'cubic-bezier(.1,.8,.3,1)'}).onfinish=()=>d.remove()}}
+function burst(){}
 function open(){if(el)return;el=document.createElement('div');el.id='gd';['pointerdown','pointermove','pointerup','touchstart','touchmove','touchend'].forEach(n=>el.addEventListener(n,e=>e.stopPropagation(),{passive:true}));ph.appendChild(el);hub()}
 function close(){clearTimeout(timer);el?.remove();el=null}
 ph.addEventListener('click',e=>{const t=e.target.closest('[data-gd]');if(!t)return;const a=t.dataset.gd,v=+t.dataset.v;
@@ -45,7 +42,7 @@ ph.addEventListener('click',e=>{const t=e.target.closest('[data-gd]');if(!t)retu
     box.classList.toggle('open',on);t.setAttribute('aria-expanded',on);const n=cat[3][v].split('~')[0];
     if(!seen.has(n)){seen.add(n);box.classList.add('seen');try{localStorage.setItem('tarx.seen',JSON.stringify([...seen]))}catch(x){}if(count(cat)===cat[3].length){burst();$('gdS').textContent='You know all of '+cat[2]}}}
   if(a==='try'){clearTimeout(timer);const s=cat[3][v].split('~')[2],out=$('gdS'),stage=el.querySelector('.gd-stage');let k=0;stage.classList.add('live');el.querySelector('.gd-body').scrollTo({top:0,behavior:'auto'});
-    (function type(){out.textContent=s.slice(0,++k);if(k<s.length)timer=setTimeout(type,35);else timer=setTimeout(()=>{out.textContent='✓ Practice only, nothing ran';stage.classList.remove('live')},1100)})()}});
+    out.textContent=s+' (practice only, nothing ran)'}});
 const back=window.__back;window.__back=()=>{if(el&&!sheetOpen()){cat?hub():close();return true}return back()};
 const render=renderSettings;renderSettings=function(){render();const row=$('setb')?.querySelector('.tu-re');if(row&&!row.querySelector('[data-gd]'))row.insertAdjacentHTML('afterbegin','<button class="chip p" data-gd="open">Feature guide</button>')};
 })();

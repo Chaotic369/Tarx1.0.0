@@ -92,7 +92,7 @@ internal object LyricsPanel {
         val pill = TextView(c).apply {
             textSize = 10.5f; typeface = uiFont(c, true); includeFontPadding = false
             setPadding(dp(8), dp(4), dp(8), dp(4))
-            background = k.round(Color.TRANSPARENT, 20).apply { cornerRadius = dp(20).toFloat(); setStroke(maxOf(1, dp(1)), Color.parseColor("#55FFFFFF")) }
+            background = k.round(Color.TRANSPARENT, 20).apply { cornerRadius = dp(20).toFloat(); setStroke(0, Color.parseColor("#55FFFFFF")) }
         }
         val toggle = FrameLayout(c).apply {
             contentDescription = "Change lyrics language"
@@ -118,6 +118,7 @@ internal object LyricsPanel {
             setPadding(0, dp(4), 0, dp(12))
         }
         val scroll = ScrollView(c).apply {
+            overScrollMode = android.view.View.OVER_SCROLL_NEVER
             isVerticalScrollBarEnabled = false; isVerticalFadingEdgeEnabled = true; setFadingEdgeLength(dp(20))
             addView(words)
         }

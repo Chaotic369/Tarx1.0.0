@@ -146,7 +146,7 @@ internal fun OverlayManager.showTypeBox() {
         setPadding(dp(4), dp(4), dp(4), dp(4))
         background = GradientDrawable().apply {
             cornerRadius = dp(12).toFloat(); setColor(if (dark) 0xFF000000.toInt() else 0xFFFFFFFF.toInt())
-            setStroke(dp(1), if (dark) 0xFF222222.toInt() else 0xFFE5E5E5.toInt())
+            setStroke(0, if (dark) 0xFF222222.toInt() else 0xFFE5E5E5.toInt())
         }
         addView(iconButton("M6 6L18 18 M18 6L6 18", "Close", ColorUtils.setAlphaComponent(ink, 0x1F), ink) { closeTypeBox() }, LinearLayout.LayoutParams(dp(44), dp(44)))
         addView(input, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
@@ -202,7 +202,7 @@ internal fun OverlayManager.addCard(style: OverlayStyle, onEnd: () -> Unit, time
     removeLiveNow()
     if (!canDraw()) return
     val prefs = TarxApp.get(ctx).latestPrefs
-    val acc = runCatching { Color.parseColor(prefs.accent) }.getOrDefault(Color.parseColor("#EA580C"))
+    val acc = runCatching { Color.parseColor(prefs.accent) }.getOrDefault(Color.parseColor("#71717A"))
     accentLight = ColorUtils.blendARGB(acc, Color.WHITE, 0.25f); liveAccent = acc; lastAccentHex = prefs.accent
     val v = this@addCard.LiveCard(svc ?: ctx, onEnd, timerOnly)
     v.orb.accent = acc

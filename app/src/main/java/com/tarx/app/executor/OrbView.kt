@@ -7,7 +7,7 @@ import android.graphics.Paint
 import android.view.View
 import kotlin.math.min
 
-/** The floating Live mark: a dotted sphere, animated only while a session is busy. */
+/** The floating Live mark: a still dot ring. */
 class OrbView(ctx: Context) : View(ctx) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
 
@@ -32,28 +32,17 @@ class OrbView(ctx: Context) : View(ctx) {
     override fun onAttachedToWindow() { super.onAttachedToWindow(); TapBolt.orbs.add(this) }
     override fun onDetachedFromWindow() { TapBolt.orbs.remove(this); super.onDetachedFromWindow() }
 
-    private var phase = 0f
+    private val mark by lazy { android.graphics.BitmapFactory.decodeResource(resources, com.tarx.app.R.drawable.orb_ring) }
+    private val box = android.graphics.RectF()
 
-    /** A small dotted sphere. It turns only while Tarx is busy; idle it is drawn once. */
+    /** The still ring, tinted for the background it sits on. */
     override fun onDraw(c: Canvas) {
         if (bare) return
         val s = min(width, height).toFloat()
-        val x = width / 2f; val y = height / 2f; val r = s * 0.42f
-        paint.color = if (onLight) Color.BLACK else Color.WHITE
-        for (i in 1..8) {
-            val v = i / 9f * Math.PI.toFloat()
-            val ring = kotlin.math.sin(v)
-            val n = maxOf(4, (18 * ring).toInt())
-            for (j in 0 until n) {
-                val u = j * 6.2832f / n + phase
-                val z = ring * kotlin.math.sin(u)
-                // working: the dots scatter and gather
-                val spread = if (mode == 3) 0.75f + 0.35f * kotlin.math.sin(phase * 2 + i * j) else 1f
-                paint.alpha = (64 + 191 * (z + 1) / 2).toInt().coerceIn(0, 255)
-                c.drawCircle(x + ring * kotlin.math.cos(u) * r * spread, y - kotlin.math.cos(v) * r * spread, s * if (z > 0) 0.028f else 0.018f, paint)
-            }
-        }
-        paint.alpha = 255
-        if (mode != 0) { phase += 0.09f; postInvalidateDelayed(80) }
+        box.set((width - s) / 2f, (height - s) / 2f, (width + s) / 2f, (height + s) / 2f)
+        paint.isFilterBitmap = true
+        paint.colorFilter = android.graphics.PorterDuffColorFilter(
+            if (onLight) Color.BLACK else Color.WHITE, android.graphics.PorterDuff.Mode.SRC_IN)
+        c.drawBitmap(mark, null, box, paint)
     }
 }

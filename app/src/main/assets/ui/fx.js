@@ -7,16 +7,7 @@ const go=t=>$('#nv button[data-t="'+t+'"]')?.click();
 const live=()=>$('#nvfab')?.click();
 const el=(c,x,y,txt='')=>{const d=document.createElement('div');d.className='fx '+c;d.style.left=x+'px';d.style.top=y+'px';d.textContent=txt;document.body.appendChild(d);return d};
 
-/* press: ink bloom at the finger, button tilts toward it */
-addEventListener('pointerdown',e=>{const b=e.target.closest('button,summary');if(!b||calm)return;
-  const r=el('fxr',e.clientX,e.clientY);r.animate([{scale:.2,opacity:.45},{scale:1.4,opacity:0}],420).onfinish=()=>r.remove();
-  if(b.id==='orb'||b.closest('#nvdock'))return;
-  const q=b.getBoundingClientRect(),x=(e.clientX-q.left)/q.width-.5,y=(e.clientY-q.top)/q.height-.5;
-  b.animate([{transform:'none'},{transform:`perspective(500px) rotateX(${-y*14}deg) rotateY(${x*14}deg) scale(.95)`},{transform:'none'}],{duration:300,composite:'add'})},{passive:true});
-
-/* tabs slide from the side they live on */
-let at=0;new MutationObserver(()=>{const i=TABS.indexOf(ph.dataset.tab);if(i<0||i===at)return;const d=i>at?28:-28;learn(TABS[at],'tab:'+TABS[i]);at=i;
-  if(!calm)$('.scr.on')?.animate([{translate:d+'px 0',opacity:.3},{translate:'0 0',opacity:1}],{duration:170,easing:'ease-out'})}).observe(ph,{attributes:true,attributeFilter:['data-tab']});
+let at=0;new MutationObserver(()=>{const i=TABS.indexOf(ph.dataset.tab);if(i<0||i===at)return;learn(TABS[at],'tab:'+TABS[i]);at=i}).observe(ph,{attributes:true,attributeFilter:['data-tab']});
 
 /* gestures: the page follows the finger, flicks use speed, flicks use speed */
 const NS='http://www.w3.org/2000/svg',svg=document.createElementNS(NS,'svg');svg.id='fxt';svg.classList.add('fx');
@@ -69,11 +60,9 @@ const near=(a,b)=>{let i=0;while(i<a.length&&a[i]===b[i])i++;return[[1,1],[0,1],
 window.fxMatch=(text,q)=>{const words=text.split(/[^a-z0-9]+/);return q.split(/\s+/).every(w=>text.includes(w)||(SYN[w]||'').split(' ').some(x=>x&&text.includes(x))||(w.length>3&&words.some(t=>near(t,w)||near(t.slice(0,w.length),w))))};
 try{renderSettings()}catch(e){}
 function paint(){raf=0;if(!s)return;
-  if(s.mode==='swipe')scr().style.translate=s.dx*(next(s.dx)?.55:.12)+'px 0';
-  else if(s.home&&!calm&&cfg.trail){const q=s.pts.slice(-28);let d='M'+q[0];
+  if(s.home&&!calm&&cfg.trail){const q=s.pts.slice(-28);let d='M'+q[0];
     for(let i=1;i<q.length-1;i++)d+='Q'+q[i]+' '+(q[i][0]+q[i+1][0])/2+','+(q[i][1]+q[i+1][1])/2;
-    line.setAttribute('d',d);svg.style.opacity=.8;
-    const r=s.orb;if(r)orb().style.translate=`${(s.x-r.left-r.width/2)*.06}px ${(s.y-r.top-r.height/2)*.06}px`}}
+    line.setAttribute('d',d);svg.style.opacity=.8;}}
 function move(e){if(!s)return;if(e.touches.length>1)return end();
   const{clientX:x,clientY:y}=e.touches[0],dx=x-s.x0,dy=y-s.y0,dt=e.timeStamp-s.t;
   if(!s.mode){if(Math.hypot(dx,dy)<14)return;s.mode=s.canSwipe&&Math.abs(dx)>Math.abs(dy)*1.4?'swipe':'free'}
@@ -91,8 +80,7 @@ function up(e){if(!s)return;
     end();if(shape(pts))buzz(14);return}
   if(mode==='swipe'){const reach=dx+vx*140,n=next(reach);
     const ok=!!n&&reach*dx>0&&Math.abs(reach)>innerWidth*get('k',.28);if(next(dx))tune(Math.sign(dx),ok);
-    if(ok){end();buzz(10);go(n);return}
-    const v=scr();v.animate([{translate:v.style.translate||'0 0'},{translate:'0 0'}],{duration:240,easing:'cubic-bezier(.2,1.4,.4,1)'})}
+    if(ok){end();buzz(10);go(n);return}}
   end()}
 function end(){cancelAnimationFrame(raf);raf=0;
   if(s){s.g.removeEventListener('touchmove',move);s.g.removeEventListener('touchend',up);s.g.removeEventListener('touchcancel',end)}

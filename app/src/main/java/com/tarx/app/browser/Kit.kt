@@ -183,6 +183,6 @@ internal class Kit(val c: Context) {
 
 /** A scroll view that is only as tall as its content, up to [limit] pixels. */
 internal class CapScroll(c: Context, var limit: Int) : ScrollView(c) {
-    init { isVerticalScrollBarEnabled = false; isVerticalFadingEdgeEnabled = true; setFadingEdgeLength((16 * c.resources.displayMetrics.density).toInt()) }
+    init { overScrollMode = android.view.View.OVER_SCROLL_NEVER; isVerticalScrollBarEnabled = false; isVerticalFadingEdgeEnabled = true; setFadingEdgeLength((16 * c.resources.displayMetrics.density).toInt()) }
     override fun onMeasure(w: Int, h: Int) = super.onMeasure(w, MeasureSpec.makeMeasureSpec(limit, MeasureSpec.AT_MOST))
 }

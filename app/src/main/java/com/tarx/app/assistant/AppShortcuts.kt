@@ -162,7 +162,7 @@ class ShortcutPickActivity : Activity() {
             .setPositiveButton("Save") { _, _ -> save(input.text.toString().trim().ifEmpty { suggested.ifBlank { "Shortcut" } }, uri) }
             .setNegativeButton("Cancel") { _, _ -> finish() }
             .setOnCancelListener { finish() }
-            .show()
+            .show().window?.setWindowAnimations(0)
     }
 
     private fun save(name: String, uri: String) {

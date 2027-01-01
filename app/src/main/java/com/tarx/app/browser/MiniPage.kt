@@ -20,7 +20,7 @@ internal interface MiniBox {
 
 /** A link opened inside the card: a thin top bar and a page with small text, in the card's own size. */
 internal class MiniPage(k: Kit, link: String, full: (String) -> Unit, close: () -> Unit, private val box: MiniBox) {
-    private val web = WebView(k.c)
+    private val web = WebView(k.c).apply { overScrollMode = android.view.View.OVER_SCROLL_NEVER }
     private var url = link
     private val name = k.text(short(link), 10.5f, k.mute, lines = 1)
 
