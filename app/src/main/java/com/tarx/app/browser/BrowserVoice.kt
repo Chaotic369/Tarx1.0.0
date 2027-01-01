@@ -22,7 +22,7 @@ object BrowserVoice {
         openedLink = url; openedAt = now
         val main = android.os.Handler(android.os.Looper.getMainLooper())
         if (!com.tarx.app.assistant.OwnApps.browser(ctx)) {
-            main.post { FloatingBrowser.hide(); com.tarx.app.executor.Automation.openUrl(ctx, url) }
+            main.post { FloatingBrowser.hide(); com.tarx.app.executor.IntentBypass.openUrl(ctx, url) }
             return
         }
         main.post {

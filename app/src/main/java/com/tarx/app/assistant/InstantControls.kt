@@ -677,7 +677,7 @@ object InstantControls {
             val names = apps.associate { it.packageName to it.label }
             shortcuts = ShortcutIndex(all, { names[it] }) { squash(norm(it)) }
             // every app's openable screens, so "open <screen>" works from anywhere
-            everyScreen = ShortcutIndex(pkgs.filter { it != ctx.packageName }.flatMap { screensOf(ctx, it) }) { squash(norm(it)) }
+            everyScreen = ShortcutIndex(pkgs.filter { it != ctx.packageName }.flatMap { screensOf(ctx, it) }, { names[it] }, needApp = true) { squash(norm(it)) }
         }
     }
 

@@ -1791,7 +1791,7 @@ class LiveSession(internal val app: TarxApp) {
                 val url = "https://www.google.com/search?q=" + java.net.URLEncoder.encode(q, "UTF-8")
                 val pkg = OwnApps.named(app)?.takeIf { it.isNotEmpty() && app.packageManager.getLaunchIntentForPackage(it) != null }
                     ?: com.tarx.app.executor.AppActions.frontBrowser()
-                val ok = com.tarx.app.executor.Automation.openUrl(app, url, pkg)
+                val ok = com.tarx.app.executor.IntentBypass.openUrl(app, url, pkg)
                 return Res(ok, if (ok) "VERIFIED: searched in the browser. Read only what is on the screen." else "FAILED: the browser could not open the search.", "Search \"$q\"")
             }
         }
