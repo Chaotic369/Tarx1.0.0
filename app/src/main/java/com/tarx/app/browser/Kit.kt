@@ -89,13 +89,11 @@ internal class Kit(val c: Context) {
     private val base: Int = Color.parseColor(com.tarx.app.data.ThemeMode.surface(c, prefs.overlayBg))
     val dark: Boolean = androidx.core.graphics.ColorUtils.calculateLuminance(base) <= 0.35
     val surface: Int = base
-    val ink: Int = Color.parseColor(if (dark) "#F3F4F6" else "#111318")
-    val mute: Int = Color.parseColor(if (dark) "#8B9098" else "#6B7079")
-    val line: Int = Color.parseColor(if (dark) "#1FFFFFFF" else "#16000000")
-    val soft: Int = Color.parseColor(if (dark) "#14FFFFFF" else "#0D000000")
-    val accent: Int = androidx.core.graphics.ColorUtils.blendARGB(
-        runCatching { Color.parseColor(prefs.accent) }.getOrDefault(Color.parseColor("#EA580C")),
-        if (dark) Color.WHITE else Color.BLACK, 0.2f)
+    val ink: Int = Color.parseColor(if (dark) "#FFFFFF" else "#000000")
+    val mute: Int = Color.parseColor(if (dark) "#999999" else "#666666")
+    val line: Int = Color.parseColor(if (dark) "#222222" else "#E8E8EA")
+    val soft: Int = Color.parseColor(if (dark) "#161616" else "#F4F4F5")
+    val accent: Int = ink
 
     fun dp(v: Int): Int = (v * c.resources.displayMetrics.density).toInt()
 

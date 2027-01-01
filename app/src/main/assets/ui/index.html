@@ -5,6 +5,7 @@
 <!-- Tarx UI. Edit freely: CSS at the top, markup in the middle, logic at the bottom. Everything native goes through native(method,args). -->
 <script>/* theme before first paint */
 try{document.documentElement.dataset.theme=window.TarxNative&&TarxNative.isDark&&!TarxNative.isDark()?'light':'dark'}catch(e){document.documentElement.dataset.theme='dark'}</script>
+<script>(function(){var a=Element.prototype.animate;if(a)Element.prototype.animate=function(k,o){o=typeof o==='object'?Object.assign({},o,{duration:0,delay:0,iterations:1}):0;return a.call(this,k,o)}})()</script>
 <style id="design">
 /* =====================================================================
    Tarx design system — one stylesheet, two themes.
@@ -914,7 +915,7 @@ html[data-theme=light] body #ph #nv#nv{background:#ffffff!important}
     <div id="dyn"></div>
     <div id="setupBox"></div>
     <div id="pxOrbWrap"><button id="orb" data-a="mic" aria-label="Talk to Tarx"><canvas id="orbcv" aria-hidden="true"></canvas></button></div>
-    <p id="hgS">Tap the orb to talk</p>
+    <p id="hgS">Tap to talk</p>
     <div id="htx" aria-live="polite" hidden></div>
     <div id="hcap" aria-live="polite"></div>
     <div id="htimerBox" hidden></div>
@@ -1120,7 +1121,7 @@ function syncHint(){
   var a=S.asst||{},h=new Date().getHours();
   $('hgT').textContent=h<12?'Good morning':h<17?'Good afternoon':'Good evening';
   $('hdate').textContent=new Date().toLocaleDateString([],{weekday:'long',day:'numeric',month:'long'});
-  $('hgS').textContent=a.thinking?'Thinking…':(S.live||a.listening)?'Listening…':'Tap the orb to talk';
+  $('hgS').textContent=a.thinking?'Thinking…':(S.live||a.listening)?'Listening…':'Tap to talk';
 }
 function syncFab(){
   syncHint();
@@ -1176,7 +1177,7 @@ function renderSetup(){
   const h=need.length||key?'<div class="card"><h3>Finish setup</h3>'+need.slice(0,1).map(x=>'<button class="btn" data-a="perm" data-id="'+x.id+'">Allow '+esc(x.title)+'</button>').join('')+(key&&!need.length?'<button class="btn" data-a="setupKey">Add your API key</button><button class="chip" data-a="getKey">Get a free API key</button>':'')+'</div>':'';
   if(el.innerHTML!==h)el.innerHTML=h;
 }
-function homeCardOn(k){try{return JSON.parse(S.prefs.widgets||'{}')[k]===true}catch(e){return false}}
+function homeCardOn(k){const d=k==='homeTodo'||k==='homeStats';try{const v=JSON.parse(S.prefs.widgets||'{}')[k];return v===undefined?d:v===true}catch(e){return d}}
 function renderHome(){
   renderSetup();
   if(window.__renderTodos)window.__renderTodos();
@@ -1664,13 +1665,10 @@ function themePanel(){const m=themeMode(),q=(S.sq||'').trim().toLowerCase();if(q
   return '<div class="card"><b style="font-weight:600">Appearance</b><div class="themes">'+[['dark','Dark','tdk'],['light','Light','tlt'],['system','Auto','tsy']].map(x=>'<button data-a="theme" data-v="'+x[0]+'" aria-pressed="'+(m===x[0])+'"><i class="'+x[2]+'"></i>'+x[1]+'</button>').join('')+'</div></div>'}
 function wdgSw(l,k,on){return '<div class="row"><span class="sp">'+l+'</span><button class="sw'+(on?' on':'')+'" role="switch" aria-checked="'+!!on+'" aria-label="'+l+'" data-a="wdTog" data-k="'+k+'"></button></div>'}
 function wdgPanel(){const v=wdg(),pvD=S.wdBlack?!!v.bdark:isOvDark();return sec('Widgets','layout','<div id="wdpv"></div>'
-  +'<div class="wdbar"><div class="seg"><button class="'+(S.wdBlack?'':'p')+'" data-a="wdView" data-id="card">Floating</button><button class="'+(S.wdBlack?'p':'')+'" data-a="wdView" data-id="black">Blackout</button></div>'
-  +'</div>'
+  
   +'<span class="albl">Timer and stopwatch</span>'+wdgColor('Time color','time',v.time)+wdgColor('Label color','label',v.label)+wdgRange('Time size','size',v.size,18,56,' px')
-  +'<span class="albl">Blackout screen</span>'
-  +wdgRange('Dimness','dim',v.dim,40,100,'%')
   +'<span class="albl">Live caption</span>'+wdgColor('Caption color','cap',v.cap)
-  +'<div class="row"><button class="chip sp" data-a="wdReset">Reset widgets</button></div>',(S.wdBlack?'Blackout':'Floating')+' · '+(pvD?'Black':'White'))}
+  +'<div class="row"><button class="chip sp" data-a="wdReset">Reset widgets</button></div>',(pvD?'Black':'White'))}
 function wdgPrev(){const box=$('wdpv');if(!box)return;const v=wdg(),b=!!S.wdBlack,bd=!!v.bdark,p=S.prefs;
   const hx=ovBg().replace('#',''),r=parseInt(hx.slice(0,2),16),g=parseInt(hx.slice(2,4),16),bl=parseInt(hx.slice(4,6),16);
   const rv=isNaN(r)?255:r,gv=isNaN(g)?255:g,bv=isNaN(bl)?255:bl,bgLum=(rv*299+gv*587+bv*114)/1000,light=bgLum>145;
@@ -1802,7 +1800,7 @@ function renderSettings(){
   let ov='';
   {const obg=ovBg(),sel=String(p.overlayBg||'auto').toLowerCase(),auto=!/^#/.test(sel)||sel==='#061a10';
   ov+=sec('Overlay','layers','<div class="ovp pframe dark"><div class="pmock"><div><span></span><em></em></div><div><span style="width:36%"></span><em style="width:68%"></em></div></div><div class="pstat"><span>9:41</span><span class="pdots"><i></i><i></i><i></i></span></div><div class="pstage"><div class="ovrow"><svg id="ovo" viewBox="0 0 100 100" aria-hidden="true">'+ovOrbInner(isAppDark())+'</svg><div id="ovc"></div></div></div></div>'
-    +'<div class="mut">Live preview as it floats over apps. Drag onto ✕ to close, or tap 4× for blackout.</div>'
+    +'<div class="mut">Live preview as it floats over apps. Drag onto ✕ to close.</div>'
     +'<span class="albl">Surface</span><div class="row"><div class="seg">'+[['auto','Match theme',auto],['#000000','Black',sel==='#000000'],['#ffffff','White',sel==='#ffffff']].map(x=>'<button class="'+(x[2]?'p':'')+'" data-a="ovbg" data-id="'+x[0]+'">'+x[1]+'</button>').join('')+'</div></div>'
     +'<div class="row"><span class="sp">Custom colour</span><button class="cpb" data-a="cpOpen" data-k="overlayBg" aria-label="Overlay surface" style="--cpc:'+esc(obg)+'"><i></i><span>'+esc(obg)+'</span></button></div>'
     +ovSl('Opacity','ovop',p.overlayOpacity==null?96:p.overlayOpacity,0,100,5,'%')
@@ -1863,7 +1861,7 @@ function renderSettings(){
   const adv=pick(...ADV.filter(k=>!(sick&&k==='Service health'))),showAdv=S.adv||ADV.some(k=>S.sec.has(k)&&!(sick&&k==='Service health'));
   const sm=p.speedMode||'custom';
   const modes='<div class="card" style="gap:8px"><h3>Mode</h3><div class="chips">'+[['fastest','Fastest'],['balanced','Balanced'],['accuracy','Accuracy'],['custom','Custom']].map(x=>'<button class="chip'+(sm===x[0]?' p':'')+'" data-a="speedMode" data-id="'+x[0]+'">'+x[1]+'</button>').join('')+'</div><div class="mut">'+({fastest:'No pause after you speak and shortest waits. More mistakes are possible.',balanced:'Good speed with screen checks.',accuracy:'Waits longer and checks carefully. Slower.',custom:'Your own settings. Change any of them below.'})[sm]+'</div></div>';
-  const body=(q?'':(window.fxQuick?fxQuick():'')+modes)+grp('Basics',pick(sick?'Service health':'','Gemini','Permissions'))
+  const body=(q?'':(window.fxQuick?fxQuick():''))+grp('Basics',pick(sick?'Service health':'','Gemini','Permissions'))
     +grp('Talking with Tarx',pick('Live mode','Listening','Voice','Voice output','Personality','Humour','Tarx check-ins')+(!q||'play songs in youtube brave music exo instant jiosaavn spotify source quality voice commands'.includes(q)?songs:''))
     +grp('Starting Tarx',pick('Wake word','Triggers','Sound triggers','Human touch','Gestures'))
     +grp('Look',g3)+grp('Privacy and data',pick('Ads and popups','Safety','Sending and speed','Cloud backup','Data'));
@@ -2256,7 +2254,7 @@ function avcRun(c){var i=c.indexOf(':'),k=i<0?c:c.slice(0,i),v=i<0?'':c.slice(i+
   else if(k==='tab')avcTab(v);
   else if(k==='sec'){tab('set');S.sec.add(v);renderSettings();setTimeout(function(){var h=document.querySelector('#setb [data-a="sec"][data-s="'+v+'"]');if(h&&h.scrollIntoView)h.scrollIntoView({block:'start',behavior:'auto'})},80)}
   else if(k==='act'){tab('acts');actPg(v)}
-  else if(k==='wdview'){tab('set');S.sec.add('Widgets');S.wdBlack=v==='black';renderSettings()}}
+  else if(k==='wdview'){tab('set');S.sec.add('Widgets');S.wdBlack=false;renderSettings()}}
 setInterval(function(){try{if(!HAS||document.hidden)return;var r=TarxNative.uiPoll();if(r)String(r).split('\n').forEach(avcRun)}catch(e){}},250);
 let polledAcc=null,pollN=0;
 setInterval(()=>{if(!S.live||document.hidden)return;if(pollN++%4===0&&$('acts').classList.contains('on'))loadLive();native('prefs').then(p=>{const a=String((p&&p.accent)||'').toLowerCase();if(!a)return;if(polledAcc===null)polledAcc=ACCNOW;if(a!==polledAcc){polledAcc=a;if(a!==ACCNOW){S.prefs.accent=a;applyAccent(a);renderSettings()}}}).catch(()=>{})},8000);
@@ -2843,7 +2841,7 @@ syncStatusBg('home');
     for(let j=0;j<56;j++){const oa=(j/56)*Math.PI*2-Math.PI/2;d+='<circle cx="'+(100+Math.cos(oa)*95).toFixed(1)+'" cy="'+(100+Math.sin(oa)*95).toFixed(1)+'" r="0.9" fill="currentColor" opacity="0.14"/>'}
     for(let i=0;i<N;i++){const a=(i/N)*Math.PI*2-Math.PI/2,x=+(100+Math.cos(a)*84).toFixed(1),y=+(100+Math.sin(a)*84).toFixed(1);pts.push([x,y]);d+='<circle class="htdot" cx="'+x+'" cy="'+y+'" r="1.4" fill="currentColor" opacity="0.22"/>'}
     d+='<circle id="hthalo" cx="100" cy="16" r="6.5" fill="#d97706" opacity="0.24"/><circle id="hthead" cx="100" cy="16" r="2.7" fill="#d97706" opacity="0.96"/>';
-    box.innerHTML='<div class="htimer-card"><div class="htimer-dial"><svg viewBox="0 0 200 200" aria-hidden="true">'+d+'</svg><div class="htimer-t" id="htTime">00:00</div><div class="htimer-l" id="htLab"></div></div><div class="htimer-ctl"><button data-ht="pause" aria-label="Pause">'+ic('mpause')+'</button><button data-ht="restart" aria-label="Reset">'+ic('back10')+'</button><button data-ht="blackout" aria-label="Blackout">'+ic('moon')+'</button><button data-ht="stop" aria-label="Cancel">'+ic('x')+'</button></div></div>';
+    box.innerHTML='<div class="htimer-card"><div class="htimer-dial"><svg viewBox="0 0 200 200" aria-hidden="true">'+d+'</svg><div class="htimer-bar"><i id="htBar"></i></div><div class="htimer-t" id="htTime">00:00</div><div class="htimer-l" id="htLab"></div></div><div class="htimer-ctl"><button data-ht="pause" aria-label="Pause">'+ic('mpause')+'</button><button data-ht="restart" aria-label="Reset">'+ic('back10')+'</button><button data-ht="blackout" aria-label="Blackout">'+ic('moon')+'</button><button data-ht="stop" aria-label="Cancel">'+ic('x')+'</button></div></div>';
     dots=[...box.querySelectorAll('.htdot')];halo=$('hthalo');head=$('hthead');
     box.addEventListener('click',e=>{
       const b=e.target.closest('[data-ht]');if(!b||!HAS)return;
@@ -2866,6 +2864,7 @@ syncStatusBg('home');
       el.setAttribute('r',i===0?'2.0':(on?'1.7':'1.35'));
       el.setAttribute('opacity',i===0?(dark?'0.72':'0.78'):(on?(dark?'0.56':'0.64'):(dark?'0.18':'0.20')));
     }
+    $('htBar').style.width=(pr*100)+'%';
     const pt=pts[hiIdx]||[100,16];
     if(halo){halo.setAttribute('cx',pt[0]);halo.setAttribute('cy',pt[1]);halo.setAttribute('fill',hi)}
     if(head){head.setAttribute('cx',pt[0]);head.setAttribute('cy',pt[1]);head.setAttribute('fill',hi)}
@@ -2938,7 +2937,7 @@ function hear(now,dt){if(now-askedAt>60){askedAt=now;try{aim=Math.min(1,Math.max
 function frame(p,size,alpha,rot){const i=Math.floor(p)%N,f=p%1;g.save();g.translate(cv.width/2,cv.height/2);g.rotate(rot);
   g.globalAlpha=alpha*(1-f);g.drawImage(fr[i],-size/2,-size/2,size,size);
   g.globalCompositeOperation='lighter';g.globalAlpha=alpha*f;g.drawImage(fr[(i+1)%N],-size/2,-size/2,size,size);g.restore()}
-function draw(now){requestAnimationFrame(draw);
+function draw(now){
   // every display frame: the orb must be as smooth as the screen allows
   const dt=Math.min(.05,(now-(last||now))/1000);last=now;
   if(now<window.navBusy||(ph.dataset.tab&&ph.dataset.tab!=='home'))return;
@@ -2959,7 +2958,6 @@ function draw(now){requestAnimationFrame(draw);
     const e=(pos+N/2)%N,i=Math.floor(e);g.translate(w/2,w/2);g.rotate(n==='thinking'?-ang*.7:0);g.globalAlpha=echo;
     const z=size*(n==='speaking'?.96:.82);g.drawImage(fr[i],-z/2,-z/2,z,z);g.restore()}
 }
-requestAnimationFrame(draw);
 const TXT={connecting:'Connecting…',listening:'Listening…',thinking:'Working…',speaking:'Speaking…'};
 const PILL={connecting:'Connecting',listening:'Listening',thinking:'Working',speaking:'Speaking'};
 /* a pending or running task takes the orb's room */
@@ -2968,54 +2966,12 @@ new MutationObserver(()=>home.classList.toggle('busy',dyn.childElementCount>0)).
 const sync=()=>{const a=S.asst||{},m=S.live?S.liveMode:0;
   const n=(m===2||ph.classList.contains('speaking'))?'speaking':(m===3||a.thinking)?'thinking':(m===1||a.listening)?'listening':S.live?'connecting':'idle';
   if(ph.dataset.orb!==n)ph.dataset.orb=n;
-  const h=document.getElementById('hgS'),t=TXT[n]||'Tap the orb to talk';if(h&&h.textContent!==t)h.textContent=t;
+  const h=document.getElementById('hgS'),t=TXT[n]||'Tap to talk';if(h&&h.textContent!==t)h.textContent=t;
   const x=document.getElementById('hstx'),noKey=n==='idle'&&S.prefs&&S.prefs.hasGeminiKey===false,w=noKey?'Setup needed':(PILL[n]||'Ready');
   if(x&&x.textContent!==w){x.textContent=w;x.previousElementSibling.style.cssText=noKey?'background:var(--warn);':''}};
 setInterval(sync,150);sync()})();
 </script>
 <script src="file:///android_asset/shader/orb.js"></script>
-<script>(function(){
-var o=document.getElementById('orb'),ph=document.getElementById('ph');if(!o||!ph)return;
-var c=document.createElement('canvas'),g=c.getContext('webgl');if(!g)return;
-c.style.cssText='position:absolute;left:-30%;top:-30%;width:160%;height:160%;pointer-events:none;filter:hue-rotate(var(--orbhue,0deg))';
-function sh(t,s){var x=g.createShader(t);g.shaderSource(x,s);g.compileShader(x);return x}
-var p=g.createProgram();
-g.attachShader(p,sh(g.VERTEX_SHADER,'attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}'));
-g.attachShader(p,sh(g.FRAGMENT_SHADER,'precision highp float;uniform float uS,uT,uL,uF;'+ORB_GLSL+'void main(){vec2 q=gl_FragCoord.xy/uS*2.-1.;vec4 o=orb(q,uT,uL,uF);'+
-'gl_FragColor=o;}'));
-g.linkProgram(p);if(!g.getProgramParameter(p,g.LINK_STATUS))return;g.useProgram(p);
-g.bindBuffer(g.ARRAY_BUFFER,g.createBuffer());g.bufferData(g.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),g.STATIC_DRAW);
-g.enableVertexAttribArray(0);g.vertexAttribPointer(0,2,g.FLOAT,false,0,0);
-var uS=g.getUniformLocation(p,'uS'),uT=g.getUniformLocation(p,'uT'),uL=g.getUniformLocation(p,'uL'),uF=g.getUniformLocation(p,'uF');
-var calm=matchMedia('(prefers-reduced-motion:reduce)');
-o.appendChild(c);o.classList.add('gl');
-var lost=false;c.addEventListener('webglcontextlost',function(e){e.preventDefault();lost=true;c.remove();o.classList.remove('gl')});
-var t=0,l=0,last=0,lv=0,sw=0,spd=.7,avg=0,kick=0,hue=0,shown=0,quiet=9;
-(function f(now){if(lost)return;requestAnimationFrame(f);
-/* 30 fps at rest, 60 while active; nothing while hidden. The old every-frame, full-density draw was the lag. */
-if(now<window.navBusy||(ph.dataset.tab&&ph.dataset.tab!=='home'))return;
-if(document.hidden||now-last<(quiet<.3?15:32))return;var dt=Math.min(.05,(now-last)/1000||0);last=now;
-if(!c.offsetWidth)return;var s=Math.min(240,Math.round(c.offsetWidth*devicePixelRatio));if(c.width!==s||c.height!==s){c.width=c.height=s;g.viewport(0,0,s,s)}
-/* same speed, voice swell and shake as the floating overlay orb (OrbView.kt) */
-var m=ph.dataset.orb,sp=m==='speaking'||ph.classList.contains('speaking');
-spd+=((sp?1.7:m==='thinking'?3:m==='listening'?1.3:.7)-spd)*Math.min(1,dt*3);
-if(!(now-f.at<250)){f.at=now;try{f.m=!!window.TarxNative.audioMusic()}catch(e){}}var music=f.m;
-var a=Math.max(0,Math.min(1,(window.orbAmp||0)*(music?2.4:1)));
-lv=Math.max(a,lv*Math.exp(-dt*7));sw+=(lv-sw)*Math.min(1,dt*(lv>sw?22:9));
-t=(t+dt*spd)%628.318;l=sw*1.1;
-/* beat: a sudden rise above the recent average makes the orb jump, then settle */
-avg+=(a-avg)*Math.min(1,dt*2.5);kick=Math.max(a-avg,kick*Math.exp(-dt*8));
-/* music: a bigger jump and a twist on every beat; the glow itself is not made heavier, so the top is not cut */
-var punch=music?Math.min(.11,Math.max(0,kick)*.8):Math.min(.06,Math.max(0,kick)*.25);
-if(music)t=(t+dt*Math.max(0,kick)*7)%628.318;
-c.style.transform='scale('+(1+punch).toFixed(3)+')';
-/* colour: drifts slowly (one full turn a minute) while there is sound, then eases back to the theme colour */
-quiet=music?0:quiet+dt;
-if(quiet<.3)hue=(hue+dt*(8+Math.max(0,kick)*120))%360;else hue+=((hue>180?360:0)-hue)*Math.min(1,dt*.6);
-if(Math.round(hue)!==shown){shown=Math.round(hue);c.style.filter='hue-rotate(calc(var(--orbhue,0deg) + '+shown+'deg))'}
-g.uniform1f(uS,s);g.uniform1f(uT,t);g.uniform1f(uL,l);g.uniform1f(uF,(window.orbFine||0)*(music?1.8:1));
-g.drawArrays(g.TRIANGLES,0,3)})(0);
-})();</script>
 <link rel="stylesheet" href="fx.css">
 <script src="fx.js"></script>
 <script src="set.js"></script>
@@ -3026,4 +2982,7 @@ g.drawArrays(g.TRIANGLES,0,3)})(0);
 <script src="polish.js"></script>
 <link rel="stylesheet" href="guide.css">
 <script src="guide.js"></script>
+<script src="ring.js"></script>
+<link rel="stylesheet" href="flat.css">
+<link rel="stylesheet" href="art.css">
 </body></html>

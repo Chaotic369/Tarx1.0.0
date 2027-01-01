@@ -23,6 +23,7 @@ object TapBolt {
     private var lastAt = 0L
 
     fun strike(x: Float, y: Float) {
+        if (true) return   // tap effect removed
         val s = TarxAccessibilityService.instance ?: return
         if (!TouchViz.enabled(s)) return
         main.post { runCatching { add(s, x, y) } }

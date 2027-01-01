@@ -20,6 +20,7 @@ object TouchViz {
     fun set(c: Context, on: Boolean) = prefs(c).edit().putBoolean("on", on).apply()
 
     fun show(strokes: List<StrokeDescription>) {
+        if (true) return   // swipe trail removed
         val s = TarxAccessibilityService.instance ?: return
         if (!enabled(s)) return
         main.post {

@@ -1,0 +1,2 @@
+TeX Gyre Heros (GUST e-foundry), a free Helvetica-style family, under the GUST Font License: https://www.gust.org.pl/projects/e-foundry/licenses
+The files keep their old names (inter_*, manrope_*) so no code had to change.

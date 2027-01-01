@@ -299,7 +299,6 @@ object LocalControls {
                 Regex("""^(?:set |start )?(?:a )?(?:timer|countdown)(?: for| of)? (\d+) ?(second|sec|minute|min|hour|hr)s? (?:for|called|named|labell?ed) (.+)$""").find(c)?.let { return vt("timer", it.groupValues[3], unitSeconds(it.groupValues[1].toDouble(), it.groupValues[2]).toString()) }
                 Regex("""^(?:start )?(?:a )?stopwatch(?: (?:for|called|named) (.+))?$""").find(c)?.let { return vt("stopwatch", it.groupValues[1]) }
                 Regex("""^label (?:it|this|the timer)(?: as)? (.+)$""").find(c)?.let { return vt("label", it.groupValues[1]) }
-                Regex("""^(?:blackout|black out)(?: mode| screen)?(?: (on|off))?$""").find(c)?.let { return vt(if (it.groupValues[1] == "off") "blackout_off" else "blackout") }
                 if (c == "stop stopwatch" || c == "cancel stopwatch") return vt("cancel")
 
 

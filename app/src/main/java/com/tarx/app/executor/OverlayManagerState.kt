@@ -74,7 +74,7 @@ fun OverlayManager.blackoutChanged(on: Boolean) = main.post {
             v.alpha = 1f; v.scaleX = 1f; v.scaleY = 1f; v.translationY = 0f; v.visibility = View.VISIBLE
         } else {
             v.alpha = 0f; v.scaleX = 0.95f; v.scaleY = 0.95f; v.translationY = dp(6).toFloat(); v.visibility = View.VISIBLE
-            v.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f).setDuration(d).setInterpolator(OverlayManager.EASE_OUT).start()
+            v.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f).setDuration(0L).setInterpolator(OverlayManager.EASE_OUT).start()
         }
     }
 }
@@ -113,7 +113,7 @@ internal fun OverlayManager.drawLive(text: String) = main.post {
         c.lastWho = who
         val to = tv.alpha
         tv.alpha = 0f
-        tv.animate().alpha(to).setDuration(220L).setInterpolator(OverlayManager.EASE_OUT).start()
+        tv.animate().alpha(to).setDuration(0L).setInterpolator(OverlayManager.EASE_OUT).start()
     }
 }
 
@@ -123,6 +123,10 @@ fun OverlayManager.setLiveMode(m: Int) {
     if (m == OverlayManager.ORB_SPEAKING || m == OverlayManager.ORB_WORKING) main.post { card?.talk() }
     card?.orb?.mode = m; BlackoutOverlay.mode(m); BlackoutOverlay.speaking(m == OverlayManager.ORB_SPEAKING)
     main.post {
+        card?.tv?.let { t ->
+            if (m == OverlayManager.ORB_WORKING) t.text = "Working…"
+            else if (m == OverlayManager.ORB_LISTENING && t.text.toString().let { it == "Working…" || it == "Connecting…" }) t.text = "Listening…"
+        }
         if (!timerModeOn || forceOrbOverTimer) {
             if (m == OverlayManager.ORB_SPEAKING || m == OverlayManager.ORB_WORKING) {
                 liveTalking = true; main.removeCallbacks(idleToTimer); syncSlot()

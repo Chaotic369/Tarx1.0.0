@@ -1,0 +1,122 @@
+/* Tarx ink: editorial black and white. Delete this file's <link> to revert. */
+html[data-theme][data-theme]{--r:24px;--r-sm:16px}
+html[data-theme] body #ph :is(h1,h2){font-size:38px!important;line-height:1.05;letter-spacing:-.04em;font-weight:800}
+html[data-theme] body #ph .card{border-radius:24px!important}
+html[data-theme] body #ph :is(.btn,.chip,#aq,.inp input){border-radius:999px!important}
+html[data-theme] body #ph #hgS{text-align:center;font-weight:500;font-size:13px!important;color:var(--tx2);margin:0 0 8px!important}
+/* music: one slim row (expanded player is left as it was) */
+html[data-theme][data-theme] body #ph .np:not(.open){border-radius:999px!important;background:var(--card)!important;border:0!important;width:fit-content;min-width:220px;max-width:86%;margin-left:auto!important;margin-right:auto!important}
+html[data-theme] body #ph .np:not(.open) .nphw{padding:5px 8px 5px 5px!important;gap:8px!important;min-height:0!important}
+html[data-theme] body #ph .np:not(.open) #npa{width:30px!important;height:30px!important;border-radius:50%!important;flex:none}
+html[data-theme] body #ph .np:not(.open) #npn{font-size:12.5px!important;line-height:1.2}
+html[data-theme] body #ph .np:not(.open) #nps{font-size:10.5px!important;line-height:1.2}
+html[data-theme] body #ph .np:not(.open) :is(.np-prog,.npxw,canvas){display:none!important}
+/* compact spacing */
+html[data-theme] body #ph :is(h1,h2){font-size:26px!important}
+html[data-theme] body #ph .card{border-radius:16px!important;padding-top:10px!important;padding-bottom:10px!important;margin-bottom:6px!important}
+html[data-theme] body #ph :is(.btn,#aq){min-height:38px!important;height:38px;padding-top:0!important;padding-bottom:0!important;font-size:13px}
+html[data-theme] body #ph #actTabs .chip{min-height:34px!important;height:34px}
+html[data-theme][data-theme] body #ph #hgS{margin-top:-4px!important;min-height:0}
+html[data-theme][data-theme] body #ph .np:not(.open){box-shadow:none!important}
+html[data-theme][data-theme] body #ph #apps .card{padding:4px 12px!important;min-height:0!important}
+html[data-theme][data-theme] body #ph #apps .card>:first-child{min-height:0!important;padding-top:6px!important;padding-bottom:6px!important}
+/* Home layout: status, talk, then timer, stats, to-do; music sits just above the nav */
+html[data-theme][data-theme] body #ph #home#home>.body{display:flex!important;flex-direction:column;gap:8px;min-height:100%;box-sizing:border-box}
+html[data-theme][data-theme] body #ph #home#home #hhead{display:flex!important;order:-2;justify-content:space-between}
+html[data-theme][data-theme] body #ph #home#home #hhead h2{font-size:17px!important;margin:0}
+html[data-theme] body #ph #hdate{font-size:11px;margin:0;color:var(--tx3)}
+html[data-theme][data-theme] body #ph #hstate{font-size:11px;padding:4px 10px!important;border-radius:99px;background:var(--card)!important}
+html[data-theme] body #ph #setupBox{order:-1}
+html[data-theme][data-theme] body #ph #home#home :is(#htimerBox,#sysBox,#todoBox){order:2;flex:none;margin:0!important}
+html[data-theme] body #ph #htimerBox{order:2}
+html[data-theme] body #ph .htimer-card{flex-direction:row!important;align-items:center;gap:8px!important;padding:6px 8px 6px 14px!important;border-radius:99px!important;background:var(--card)!important}
+html[data-theme] body #ph .htimer-dial{all:unset;display:flex;flex:1;align-items:baseline;gap:8px}
+html[data-theme] body #ph .htimer-dial svg{display:none}
+html[data-theme] body #ph :is(.htimer-t,.htimer-l){position:static!important;transform:none!important;margin:0!important;font-size:12px!important}
+html[data-theme] body #ph .htimer-t{font-size:17px!important;font-weight:700}
+html[data-theme] body #ph .htimer-ctl{margin:0!important;gap:4px!important}
+html[data-theme] body #ph .htimer-ctl button{width:30px!important;height:30px!important;min-height:0!important}
+html[data-theme][data-theme] body #ph #home#home .todo-card{padding:6px 12px!important;gap:0!important;border-radius:16px!important;background:var(--card)!important;border:0!important}
+html[data-theme] body #ph #todoBox h2{font-size:13px!important}
+html[data-theme] body #ph :is(.todo-meta){display:none!important}
+html[data-theme] body #ph .todo-list{max-height:96px;overflow:auto}
+html[data-theme] body #ph .todo-txt b{font-size:12.5px;font-weight:500}
+html[data-theme] body #ph .todo-txt small{font-size:10px}
+html[data-theme] body #ph :is(.todo-row,.todo-empty){min-height:28px!important;padding:2px 0!important;flex-direction:row;font-size:12px}
+html[data-theme] body #ph .todo-empty svg{width:14px;height:14px}
+html[data-theme] body #ph :is(.todo-add,.todo-menu,.todo-chk){width:24px!important;height:24px!important;min-height:0!important}
+html[data-theme] body #ph .todo-foot{padding:0!important;min-height:0!important}
+html[data-theme][data-theme] body #ph #home#home .np{order:9;flex:none}
+html[data-theme][data-theme] body #ph #home#home .np:not(.open){margin:auto 0 0!important;width:100%;max-width:100%}
+html[data-theme] body #ph .np:not(.open) #npb{margin-left:auto}
+html[data-theme][data-theme] body #ph #home#home :is(.htimer-card,.np,.todo-card,.sys-tile,#hstate){box-shadow:none!important}
+html[data-theme][data-theme] body #ph #home#home :is(.htimer-card,.np:not(.open),.sys-tile){background-color:var(--card)!important}
+/* talk button: particle ring */
+html[data-theme][data-theme] body #ph #home#home #pxOrbWrap{height:190px!important;min-height:0!important;flex:none;display:flex;align-items:center;justify-content:center;margin:0!important}
+html[data-theme][data-theme] body #ph #home#home #orb{position:relative!important;inset:auto!important;transform:none!important;scale:1!important;width:190px!important;height:190px!important;min-height:0!important;margin:0!important;padding:0!important;background:none!important;border:0!important}
+html[data-theme] body #ph #home#home #orb>#dotring{display:block!important;position:absolute;inset:0;width:190px;height:190px}
+/* square corners everywhere */
+html:root:not(#_a#_b#_c#_d#_e#_f#_g#_h) :is(*,*::before,*::after){border-radius:0!important}
+/* home timer: large digits, hairline progress along the bottom */
+html[data-theme][data-theme] body #ph #home#home .htimer-card{position:relative;padding:10px 8px 12px 14px!important}
+html[data-theme][data-theme] body #ph .htimer-t{font-size:32px!important;font-weight:800;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+html[data-theme] body #ph .htimer-l{color:var(--tx3)}
+html[data-theme] body #ph .htimer-bar{position:absolute;left:0;right:0;bottom:0;height:3px;background:var(--line2)}
+html[data-theme] body #ph .htimer-bar i{display:block;height:100%;background:var(--tx)}
+html[data-theme] body #ph .htimer-ctl button{background:transparent!important;border:0!important}
+/* to-do: no box, no accent mark, just a hairline, the tasks and a faint plus */
+html[data-theme][data-theme] body #ph #home#home .todo-card{background:transparent!important;border-top:1px solid var(--line)!important;padding:6px 2px 0!important}
+html[data-theme] body #ph .todo-titlebtn,html[data-theme] body #ph .todo-titlebtn h2{padding-left:0!important;border:0!important}
+html[data-theme] body #ph .todo-titlebtn::before,html[data-theme] body #ph .todo-titlebtn h2::before,html[data-theme] body #ph .todo-top::before,html[data-theme] body #ph .todo-card::before{display:none!important}
+html[data-theme] body #ph #todoBox h2{font-size:12px!important;font-weight:600;color:var(--tx3);letter-spacing:0}
+html[data-theme] body #ph :is(.todo-menu,.todo-add){opacity:.4}
+html[data-theme] body #ph .todo-empty{display:none!important}
+html[data-theme] body #ph .todo-chk{border:1px solid var(--line2)!important;background:transparent!important}
+html[data-theme] body #ph .todo-row.done b{text-decoration:line-through;color:var(--tx3)}
+html[data-theme] body #ph .todo-foot{justify-content:flex-start!important}
+html[data-theme][data-theme] body #ph #todoBox :is(.todo-titlebtn,.todo-titlebtn h2){line-height:1.6!important;height:auto!important;overflow:visible!important}
+html[data-theme][data-theme] body #ph #home#home .todo-chk{width:16px!important;height:16px!important}
+/* box proportions: 16px edges, 8px gaps, heights 56 (main), 40 (small) */
+html[data-theme][data-theme] body #ph #home#home>.body{padding-left:16px!important;padding-right:16px!important;gap:8px!important}
+html[data-theme][data-theme] body #ph #home#home :is(#setupBox .card){display:flex!important;flex-direction:row!important;align-items:center;justify-content:space-between;gap:12px;height:56px;padding:0 8px 0 16px!important;margin:0!important}
+html[data-theme][data-theme] body #ph #home#home #setupBox .card .btn{width:auto!important;margin:0!important;height:40px;min-height:40px!important;padding:0 16px!important}
+html[data-theme][data-theme] body #ph #home#home #setupBox .card>*{margin:0!important}
+html[data-theme][data-theme] body #ph #home#home .htimer-card{height:56px;box-sizing:border-box;padding:0 8px 0 16px!important}
+html[data-theme][data-theme] body #ph #home#home .htimer-t{font-size:28px!important}
+html[data-theme][data-theme] body #ph #home#home .sys-tile{height:40px;min-height:0!important;box-sizing:border-box}
+html[data-theme][data-theme] body #ph #home#home .todo-card{padding-left:0!important;padding-right:0!important}
+html[data-theme][data-theme] body #ph #home#home .np:not(.open) .nphw{height:56px;box-sizing:border-box;padding:8px!important;display:flex;align-items:center}
+html[data-theme][data-theme] body #ph #home#home .np:not(.open) #npa{width:40px!important;height:40px!important}
+html[data-theme][data-theme] body #ph #nvdock{left:16px!important;right:16px!important;gap:8px!important}
+html[data-theme][data-theme] body #ph #nvdock #nv{height:56px!important}
+html[data-theme][data-theme] body #ph #nvdock #nvfab{width:56px!important;height:56px!important}
+html[data-theme][data-theme] body #ph #home#home .np:not(.open) .nph{padding:0!important;width:100%}
+html[data-theme][data-theme] body #ph #home#home #todoBox .todo-card{background:var(--card)!important;border:0!important;padding:6px 16px!important}
+
+/* light mode: white navigation */
+html[data-theme=light][data-theme] body :is(#_a#_b#_c#_d,#nv,#nvfab){background:#fff!important;border:1px solid #ddd!important}
+html[data-theme=light][data-theme] body :is(#_a#_b#_c#_d,#nv button,#nv button :is(.ni,.nl,svg),#nvfab,#nvfab svg){color:#000!important}
+html[data-theme=light][data-theme] body :is(#_a#_b#_c#_d,#nv button.on,#nv .lgs){background:#eee!important}
+html[data-theme=light][data-theme] body :is(#_a#_b#_c#_d#_e,#nv *,#nvfab *){color:#000!important;fill:currentColor!important}
+/* thin retro type (Josefin Sans). Other scripts fall back to the system font. */
+@font-face{font-family:Retro;font-weight:100 500;src:url("../fonts/josefin_light.ttf")}
+@font-face{font-family:Retro;font-weight:501 900;src:url("../fonts/josefin_regular.ttf")}
+html[data-theme][data-theme] body *:not(code):not(pre):not(textarea){font-family:Retro,sans-serif!important;font-weight:300!important;font-synthesis:none;letter-spacing:.02em!important}
+html[data-theme][data-theme] body #ph :is(h1,h2,.htimer-t){font-weight:200!important;letter-spacing:.01em!important}
+html[data-theme][data-theme] body #ph :is(small,#hdate,#nps,.btn,.todo-top h2){font-weight:400!important}
+/* thin type needs stronger secondary colours to stay readable */
+html[data-theme=dark][data-theme]:root{--tx2:#c8c8c8;--tx3:#9a9a9a}
+html[data-theme=light][data-theme]:root{--tx2:#333;--tx3:#666}
+/* pure black and white: no greys */
+html[data-theme=dark][data-theme]:root{--bg:#000;--tx:#fff;--tx2:#fff;--tx3:#fff;--sf:#000;--sf2:#000;--sf3:#000;--card:#000;--line:#fff;--line2:#fff;--warn:#fff;--ok:#fff;--bad:#fff}
+html[data-theme=light][data-theme]:root{--bg:#fff;--tx:#000;--tx2:#000;--tx3:#000;--sf:#fff;--sf2:#fff;--sf3:#fff;--card:#fff;--line:#000;--line2:#000;--warn:#000;--ok:#000;--bad:#000}
+html[data-theme][data-theme] body #ph :is(*,*::placeholder){opacity:1}
+html[data-theme][data-theme] body #ph :is(.todo-menu,.todo-add){opacity:1!important}
+html[data-theme][data-theme] body #ph :is(#_a#_b#_c#_d#_e,.card,.np:not(.open),.htimer-card,.todo-card,.sys-tile,#hstate,#aq,#actTabs,#chat .inp){background:var(--bg)!important;border:1px solid var(--tx)!important}
+html[data-theme][data-theme] body :is(#_a#_b#_c#_d#_e#_f,#nv,#nvfab){background:var(--bg)!important;border:1px solid var(--tx)!important}
+html[data-theme][data-theme] body :is(#_a#_b#_c#_d#_e#_f,#nv *,#nvfab *){color:var(--tx)!important}
+html[data-theme][data-theme] body :is(#_a#_b#_c#_d#_e#_f,#nv button.on,#nv .lgs){background:var(--tx)!important}
+html[data-theme][data-theme] body :is(#_a#_b#_c#_d#_e#_f,#nv button.on,#nv button.on *){color:var(--bg)!important}
+html[data-theme][data-theme] body #ph .npa{background:var(--tx)!important;color:var(--bg)!important}
+html[data-theme][data-theme] body #ph #nv .lgs{display:none!important}
+html[data-theme][data-theme] body #ph .htimer-bar{background:var(--bg)!important;border-top:1px solid var(--tx)}

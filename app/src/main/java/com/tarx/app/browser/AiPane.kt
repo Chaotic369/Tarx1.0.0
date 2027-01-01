@@ -594,7 +594,7 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
         includeFontPadding = false
         setTextColor(Color.parseColor("#ECECEC"))
         setHintTextColor(Color.parseColor("#7A7A7A"))
-        background = pillShape("#141414")
+        background = pillShape("#000000")
         setPadding(dp(12), 0, dp(12), 0)
         imeOptions = EditorInfo.IME_ACTION_SEARCH
         addTextChangedListener(object : TextWatcher {
@@ -634,10 +634,10 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
     /** Docked Chrome-style top bar: home, address, new tab, tab switcher, menu. */
     private val toolbar = LinearLayout(a).apply {
         gravity = android.view.Gravity.CENTER_VERTICAL
-        setBackgroundColor(Color.parseColor("#050505"))
+        setBackgroundColor(Color.parseColor("#000000"))
         setPadding(dp(2), 0, dp(2), 0)
         val field = LinearLayout(a).apply {
-            background = pillShape("#141414")
+            background = pillShape("#000000")
             gravity = android.view.Gravity.CENTER_VERTICAL
             setPadding(dp(8), 0, 0, 0)
             addView(lock, LinearLayout.LayoutParams(dp(12), dp(12)))
@@ -660,7 +660,7 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
     /** Compact icon-only site switcher + quick account cycle button under the toolbar. */
     private val siteBar = LinearLayout(a).apply {
         gravity = android.view.Gravity.CENTER_VERTICAL
-        setBackgroundColor(Color.parseColor("#050505"))
+        setBackgroundColor(Color.parseColor("#000000"))
         setPadding(dp(4), 0, dp(4), dp(2))
         sites.forEach { (name, _) ->
             val res = when (name) {

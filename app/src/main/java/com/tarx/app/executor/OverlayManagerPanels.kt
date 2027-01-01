@@ -84,7 +84,7 @@ fun OverlayManager.showRecorder(onStop: () -> Unit, countText: () -> String) = m
     if (d > 0L) { wrap.alpha = 0f; wrap.scaleX = 0.92f; wrap.scaleY = 0.92f }
     if (runCatching { wm()?.addView(wrap, p) }.isSuccess) {
         bubble = wrap; bubbleText = tv
-        if (d > 0L) wrap.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(d).setInterpolator(OverlayManager.EASE_OUT).start()
+        if (d > 0L) wrap.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(0L).setInterpolator(OverlayManager.EASE_OUT).start()
     }
 }
 
@@ -110,7 +110,7 @@ fun OverlayManager.showFloatingButton(on: Boolean) = main.post {
     if (d > 0L) { wrap.alpha = 0f; wrap.scaleX = 0.88f; wrap.scaleY = 0.88f }
     if (runCatching { wm()?.addView(wrap, p) }.isSuccess) {
         floatBtn = wrap
-        if (d > 0L) wrap.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(d).setInterpolator(OverlayManager.EASE_OUT).start()
+        if (d > 0L) wrap.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(0L).setInterpolator(OverlayManager.EASE_OUT).start()
     }
 }
 
@@ -145,8 +145,8 @@ internal fun OverlayManager.showTypeBox() {
         gravity = Gravity.CENTER_VERTICAL
         setPadding(dp(4), dp(4), dp(4), dp(4))
         background = GradientDrawable().apply {
-            cornerRadius = dp(28).toFloat(); setColor(if (dark) 0xF5131722.toInt() else 0xFAFFFFFF.toInt())
-            setStroke(dp(1), if (dark) 0x1FFFFFFF else 0x1F121624)
+            cornerRadius = dp(12).toFloat(); setColor(if (dark) 0xFF000000.toInt() else 0xFFFFFFFF.toInt())
+            setStroke(dp(1), if (dark) 0xFF222222.toInt() else 0xFFE5E5E5.toInt())
         }
         addView(iconButton("M6 6L18 18 M18 6L6 18", "Close", ColorUtils.setAlphaComponent(ink, 0x1F), ink) { closeTypeBox() }, LinearLayout.LayoutParams(dp(44), dp(44)))
         addView(input, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
@@ -193,7 +193,7 @@ internal fun OverlayManager.showDragTarget() {
     if (runCatching { wm()?.addView(wrap, tp) }.isSuccess) {
         dragTarget = wrap
         dragBtn = t
-        if (d > 0L) wrap.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f).setDuration(d).setInterpolator(OverlayManager.EASE_OUT).start()
+        if (d > 0L) wrap.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f).setDuration(0L).setInterpolator(OverlayManager.EASE_OUT).start()
     }
 }
 
@@ -217,7 +217,7 @@ internal fun OverlayManager.addCard(style: OverlayStyle, onEnd: () -> Unit, time
     if (!runCatching { wm()?.addView(v, v.params) }.isSuccess) return
     card = v
     if (BlackoutOverlay.black) v.visibility = View.INVISIBLE
-    else if (d > 0L) v.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f).setDuration(d).setInterpolator(OverlayManager.EASE_OUT).start()
+    else if (d > 0L) v.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f).setDuration(0L).setInterpolator(OverlayManager.EASE_OUT).start()
 }
 
 /** Puts a panel inside the orb card, or in the middle of the blackout screen. null removes it. */

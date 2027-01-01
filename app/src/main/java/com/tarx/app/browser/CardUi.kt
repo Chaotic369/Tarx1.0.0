@@ -49,7 +49,6 @@ internal class CardUi(private val k: Kit, private val open: (String) -> Unit, pr
         for ((i, w) in intArrayOf(210, 180, 130).withIndex()) {
             val bar = View(c).apply { background = k.round(k.soft, 6) }
             body.addView(bar, LinearLayout.LayoutParams(k.dp(w), k.dp(10)).apply { topMargin = if (i == 0) 0 else k.dp(8) })
-            bar.animate().alpha(0.35f).setStartDelay(i * 120L).setDuration(600L).withEndAction { bar.animate().alpha(1f).setDuration(600L).start() }.start()
         }
         val recent = steps.takeLast(4)
         recent.forEachIndexed { i, line ->

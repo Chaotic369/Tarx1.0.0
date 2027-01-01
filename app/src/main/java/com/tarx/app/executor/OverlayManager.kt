@@ -94,7 +94,7 @@ private var fontMedium: Typeface? = null
 internal fun uiFont(c: Context, medium: Boolean): Typeface {
     (if (medium) fontMedium else fontRegular)?.let { return it }
     val name = if (medium) "inter_medium" else "inter_regular"
-    val face = runCatching { Typeface.createFromAsset(c.assets, "fonts/$name.ttf") }.getOrDefault(Typeface.DEFAULT)
+    val face = runCatching { Typeface.createFromAsset(c.assets, "fonts/josefin_light.ttf") }.getOrDefault(Typeface.DEFAULT)
     if (medium) fontMedium = face else fontRegular = face
     return face
 }
@@ -102,12 +102,12 @@ internal fun uiFont(c: Context, medium: Boolean): Typeface {
 private var boldFace: Typeface? = null
 /** Manrope bold for the caption's title line. */
 internal fun captionBold(c: Context): Typeface = boldFace
-    ?: runCatching { Typeface.createFromAsset(c.assets, "fonts/manrope_bold.ttf") }.getOrDefault(uiFont(c, true)).also { boldFace = it }
+    ?: runCatching { Typeface.createFromAsset(c.assets, "fonts/josefin_regular.ttf") }.getOrDefault(uiFont(c, true)).also { boldFace = it }
 
 private var captionFace: Typeface? = null
 /** Manrope for the You / Tarx captions. */
 internal fun captionFont(c: Context): Typeface = captionFace
-    ?: runCatching { Typeface.createFromAsset(c.assets, "fonts/manrope_medium.ttf") }.getOrDefault(uiFont(c, true)).also { captionFace = it }
+    ?: runCatching { Typeface.createFromAsset(c.assets, "fonts/josefin_light.ttf") }.getOrDefault(uiFont(c, true)).also { captionFace = it }
 
 /** 24x24 vector icon (solid or stroke); caches scaled Path outside onDraw. */
 internal class SvgIconView(c: Context, d: String, private val filled: Boolean = false) : View(c) {
@@ -231,8 +231,8 @@ class OverlayManager(internal val ctx: Context) {
     fun standAside(on: Boolean) {
         val v = card ?: return
         v.animate().cancel()
-        if (on) v.animate().alpha(0f).setStartDelay(0L).setDuration(200L).withEndAction { v.visibility = View.INVISIBLE }.start()
-        else { v.visibility = View.VISIBLE; v.animate().alpha(1f).setStartDelay(260L).setDuration(220L).withEndAction { v.animate().startDelay = 0L }.start() }
+        if (on) v.animate().alpha(0f).setStartDelay(0L).setDuration(0L).withEndAction { v.visibility = View.INVISIBLE }.start()
+        else { v.visibility = View.VISIBLE; v.animate().alpha(1f).setStartDelay(0L).setDuration(0L).withEndAction { v.animate().startDelay = 0L }.start() }
     }
     /** The pill returns after a card that took its place has closed. */
     fun restorePill() { card?.openPill(); standAside(false) }
@@ -244,7 +244,7 @@ class OverlayManager(internal val ctx: Context) {
     internal fun wm(): WindowManager? = (svc ?: ctx).getSystemService(Context.WINDOW_SERVICE) as? WindowManager
     internal fun canDraw() = svc != null || Settings.canDrawOverlays(ctx)
     internal fun overlayType() = if (svc != null) WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY else WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-    internal fun dur(ms: Long) = ms * 7 / 10
+    internal fun dur(ms: Long) = 0L
 
     /** Lets the overlay draw above the lock screen (honoured by most devices for accessibility overlays). */
     @Suppress("DEPRECATION") internal val SHOW_LOCKED = WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
@@ -264,7 +264,7 @@ class OverlayManager(internal val ctx: Context) {
     internal fun dp(v: Int) = (v * ctx.resources.displayMetrics.density).toInt()
     /** A soft shadow behind a floating shape. */
     internal fun applyShadow(v: View, elevDp: Int = 9) {
-        v.elevation = dp(elevDp).toFloat()
+        v.elevation = 0f
         if (android.os.Build.VERSION.SDK_INT >= 28) { v.outlineAmbientShadowColor = 0x80000000.toInt(); v.outlineSpotShadowColor = 0x80000000.toInt() }
     }
     internal fun shadowWrap(child: View, padH: Int = 12, padTop: Int = 10, padBot: Int = 14): FrameLayout =
@@ -287,7 +287,7 @@ class OverlayManager(internal val ctx: Context) {
         v.animate().cancel()
         val d = dur(ms)
         if (d == 0L) { runCatching { wm()?.removeView(v) }; return }
-        v.animate().alpha(0f).scaleX(0.94f).scaleY(0.94f).setDuration(d).setInterpolator(EASE_OUT)
+        v.animate().alpha(0f).scaleX(0.94f).scaleY(0.94f).setDuration(0L).setInterpolator(EASE_OUT)
             .withEndAction { runCatching { wm()?.removeView(v) } }.start()
     }
 
@@ -377,7 +377,7 @@ class OverlayManager(internal val ctx: Context) {
             orbOnly = !orbOnly; tray.animate().cancel(); tray.visibility = GONE; relayout()
             val icon: View = if (thumb.visibility == VISIBLE) thumb else orb
             val full = icon.alpha
-            icon.alpha = 0f; icon.animate().alpha(full).setDuration(dur(180L)).start()
+            icon.alpha = 0f; icon.animate().alpha(full).setDuration(0L).start()
             if (before <= 0 || !isAttachedToWindow) return
             val free = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
             measure(free, free)
@@ -409,7 +409,7 @@ class OverlayManager(internal val ctx: Context) {
                     it.width = size; it.height = size; orb.layoutParams = it
                     if (changed && from > 0) {
                         orb.scaleX = from.toFloat() / size; orb.scaleY = orb.scaleX
-                        orb.animate().scaleX(1f).scaleY(1f).setDuration(dur(360L)).setInterpolator(EASE_OUT).start()
+                        orb.animate().scaleX(1f).scaleY(1f).setDuration(0L).setInterpolator(EASE_OUT).start()
                     }
                 }
             }
@@ -424,7 +424,7 @@ class OverlayManager(internal val ctx: Context) {
             val cover = songArt?.takeIf { songTitle != null && songTint != null }
             if (cover != null && (blurred?.art !== cover)) blurred = com.tarx.app.browser.BlurArt(cover, surfRadius.toFloat(), (lastStyle?.opacity ?: 100).coerceIn(0, 100) * 255 / 100)
             surface.background = if (!open) null else if (cover != null) blurred else bg
-            surface.elevation = if (open) dp(8).toFloat() else 0f
+            surface.elevation = 0f
             val side = if (open) pad else pad - grow
             val edge = if (open) pad else pad + (maxOf(smallOrbPx, dp(28)) - smallOrbPx) / 2 - grow
             surface.setPadding(maxOf(side, 0), maxOf(edge, 0), maxOf(side, 0), maxOf(edge, 0))
@@ -449,7 +449,7 @@ class OverlayManager(internal val ctx: Context) {
             tv.visibility = if (slotted) GONE else VISIBLE
             cap.visibility = if (want[cap] == true) VISIBLE else GONE
             if (!mini) tBtns.visibility = GONE
-            if (changed && open) { cap.alpha = 0f; cap.animate().alpha(1f).setDuration(dur(360L)).start() } else cap.alpha = 1f
+            if (changed && open) { cap.alpha = 0f; cap.animate().alpha(1f).setDuration(0L).start() } else cap.alpha = 1f
         }
         val params: WindowManager.LayoutParams = lp(Gravity.TOP or Gravity.CENTER_HORIZONTAL, 0).apply {
             // the island starts centred under the status bar
@@ -544,9 +544,12 @@ class OverlayManager(internal val ctx: Context) {
         private fun paintSlot() {
             songIcon.setPath(if (mini) CLOCK else com.tarx.app.browser.Icons.NOTE)
             val text = if (mini) timerText else songTitle.orEmpty()
-            if (songName.text.toString() != text) songName.text = text
+            if (songName.text.toString() != text) songName.text = if (mini) android.text.SpannableString(text).apply {
+                val cut = text.indexOf("  ").let { if (it < 0) text.length else it }
+                setSpan(android.text.style.RelativeSizeSpan(0.62f), cut, text.length, 0)
+            } else text
             songName.fontFeatureSettings = if (mini) "tnum" else null
-            songName.textSize = if (mini) 14f else 12f
+            songName.textSize = if (mini) 18f else 12f
             songName.maxLines = 1
         }
         private var wornAt = 0L
@@ -697,7 +700,7 @@ class OverlayManager(internal val ctx: Context) {
             val a = style.opacity.coerceIn(0, 100) * 255 / 100
             bg.shape = GradientDrawable.RECTANGLE
             // A true capsule unless the corner radius was changed in Settings.
-            val corner = dp(style.corner)
+            val corner = 0   // square corners
             bg.cornerRadius = corner.toFloat()
             val fill = Color.argb(a, Color.red(base), Color.green(base), Color.blue(base))
             bg.setColor(fill)
@@ -730,7 +733,7 @@ class OverlayManager(internal val ctx: Context) {
             refreshTray()
             tPauseIcon.setColor(iconColor)
             tIcons.forEach { it.setColor(ColorUtils.setAlphaComponent(iconColor, 0xCC)) }
-            tStopIcon.setColor(if (isLight) Color.parseColor("#DC2626") else Color.parseColor("#9A5B5B"))
+            tStopIcon.setColor(ColorUtils.setAlphaComponent(iconColor, 0x80))
             relayout()
             invalidate()
         }
@@ -821,7 +824,7 @@ class OverlayManager(internal val ctx: Context) {
             val al = if (on) 0.88f else 1f
             animate().cancel()
             val d = dur(420L)
-            if (d > 0L) animate().scaleX(sc).scaleY(sc).alpha(al).setDuration(d).setInterpolator(EASE_OUT).start()
+            if (d > 0L) animate().scaleX(sc).scaleY(sc).alpha(al).setDuration(0L).setInterpolator(EASE_OUT).start()
             else { scaleX = sc; scaleY = sc; alpha = al }
         }
 
@@ -891,7 +894,7 @@ class OverlayManager(internal val ctx: Context) {
         val d = dur(360L)
         val sc = if (on) 1.09f else 1f
         t.animate().cancel()
-        if (d > 0L) t.animate().scaleX(sc).scaleY(sc).setDuration(d).setInterpolator(EASE_OUT).start() else { t.scaleX = sc; t.scaleY = sc }
+        if (d > 0L) t.animate().scaleX(sc).scaleY(sc).setDuration(0L).setInterpolator(EASE_OUT).start() else { t.scaleX = sc; t.scaleY = sc }
     }
     private fun removeDragTarget() { val prev = dragTarget; dragTarget = null; dragBtn = null; fadeRemove(prev, 320L) }
 
@@ -941,7 +944,7 @@ class OverlayManager(internal val ctx: Context) {
         val v = card ?: return@post
         val d = dur(460L)
         if (d == 0L) { removeLiveNow(); return@post }
-        v.animate().alpha(0f).scaleX(0.94f).scaleY(0.94f).translationY(dp(6).toFloat()).setDuration(d).setInterpolator(EASE_OUT)
+        v.animate().alpha(0f).scaleX(0.94f).scaleY(0.94f).translationY(dp(6).toFloat()).setDuration(0L).setInterpolator(EASE_OUT)
             .withEndAction { if (card === v) removeLiveNow() else runCatching { wm()?.removeView(v) } }.start()
     }
 

@@ -27,7 +27,7 @@ internal object ReportCard {
     fun fill(k: Kit, body: LinearLayout, data: JSONObject, open: (String) -> Unit) {
         fun draw() { body.removeAllViews(); fill(k, body, data, open); Motion.cascade(body) }
         fun chip(label: String, on: Boolean, tap: () -> Unit) = k.text(label, 11f, if (on) k.surface else k.accent, true).apply {
-            background = k.round(if (on) k.accent else k.soft, 12); setPadding(k.dp(10), k.dp(7), k.dp(10), k.dp(7)); setOnClickListener { tap() }
+            background = k.round(if (on) k.accent else k.soft, 99); setPadding(k.dp(10), k.dp(7), k.dp(10), k.dp(7)); setOnClickListener { tap() }
         }
         fun pill(label: String) = k.text(label, 10f, k.ink, false).apply { background = k.round(k.soft, 9); setPadding(k.dp(8), k.dp(4), k.dp(8), k.dp(4)) }
         fun stat(icon: String, text: String) = k.row().apply {

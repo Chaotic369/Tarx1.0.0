@@ -20,7 +20,7 @@ renderSettings=function(){render();try{decorate()}catch(e){}};
 const open=ACT.sec;
 ACT.sec=(d,el)=>{const opening=!S.sec.has(d.s);
   if(opening&&!S.sq){S.sec.clear();document.querySelectorAll('#setb .acc.open').forEach(c=>c.classList.remove('open'))}
-  open(d,el);if(opening)setTimeout(()=>el.parentElement?.scrollIntoView({block:'nearest',behavior:'smooth'}),120)};
+  open(d,el);if(opening)setTimeout(()=>el.parentElement?.scrollIntoView({block:'nearest',behavior:'auto'}),120)};
 addEventListener('click',e=>{e.target.closest('#setb .mut')?.classList.toggle('all')});
 try{renderSettings()}catch(e){}
 })();

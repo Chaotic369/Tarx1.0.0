@@ -192,7 +192,7 @@ object FloatingBrowser {
         val s = slot ?: return
         closeMini()
         s.removeAllViews()
-        card.elevation = 6f * card.resources.displayMetrics.density   // soft shadow; it spills into the window's padding
+        card.elevation = 0f   // soft shadow; it spills into the window's padding
         s.clipChildren = false; s.clipToPadding = false
         (s.parent as? android.view.ViewGroup)?.let { it.clipChildren = false; it.clipToPadding = false }
         s.addView(card, FrameLayout.LayoutParams(-1, -2))
@@ -299,7 +299,7 @@ object FloatingBrowser {
         manager.addView(frame, p)
         lp = p; params = p
         s.alpha = 0f; s.translationY = -k.dp(8).toFloat()
-        s.animate().alpha(1f).translationY(0f).setDuration(200L).start()
+        s.animate().alpha(1f).translationY(0f).setDuration(0L).start()
         root = frame; slot = s; kit = k; wm = manager; web = w; agent = a
         TarxApp.get(c).overlay.extraWindow = frame
         if (url.isNotEmpty()) w.loadUrl(url)
@@ -337,7 +337,7 @@ object FloatingBrowser {
         val w = web; val manager = wm
         web = null; agent = null; slot = null; kit = null; music = false
         runCatching { TarxApp.get(r.context).overlay.extraWindow = null }
-        r.animate().alpha(0f).setDuration(120L).withEndAction {
+        r.animate().alpha(0f).setDuration(0L).withEndAction {
             runCatching { manager?.removeView(r) }
             runCatching { w?.destroy() }
         }.start()

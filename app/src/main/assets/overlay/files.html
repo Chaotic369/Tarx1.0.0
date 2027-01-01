@@ -4,6 +4,7 @@
 <title>Tarx files</title>
 <!-- Tarx file manager v3, in the app's calm style. Native pushes fm.ev(name,data), answers fm.done(id,json) and calls fm.back();
      this page asks the phone through N.* (see FileManagerOverlay.kt). Opened in a desktop browser (no N) it runs on a small fake storage so the look can be edited. -->
+<script>(function(){var a=Element.prototype.animate;if(a)Element.prototype.animate=function(k,o){o=typeof o==='object'?Object.assign({},o,{duration:0,delay:0,iterations:1}):0;return a.call(this,k,o)}})()</script>
 <style>
 /* the same Inter as the overlay */
 @font-face{font-family:"Inter";font-weight:100 500;src:url("../fonts/inter_regular.ttf")}
@@ -330,8 +331,14 @@ h1{font-size:18px;line-height:24px}
 :root{--soft:0 8px 22px rgba(0,0,0,.34),0 2px 6px rgba(0,0,0,.20)}
 html[data-theme=light]{--soft:0 8px 22px rgba(15,23,42,.13),0 2px 6px rgba(15,23,42,.08)}
 .rd,#addr,#srch,.chip,.cat,#tree.grid .r,#fab,#acts,#clip,#card,.pill,.quick button,.grp,.kv,.seg,.field,#toast,#sh,#ed{box-shadow:var(--soft)!important}
-</style>
-</head><body>
+</style><style>*,*::before,*::after{animation-duration:1ms!important;animation-iteration-count:1!important;transition:none!important;box-shadow:none!important;text-shadow:none!important;backdrop-filter:none!important}</style>
+<style>
+:root{--r:18px!important;--soft:none!important}
+#q,input.field,input.field:focus{border:0!important;border-radius:99px!important;background:var(--ctl)!important}
+:root,.dk{--t-img:var(--mu)!important;--t-vid:var(--mu)!important;--t-aud:var(--mu)!important;--t-doc:var(--mu)!important;--t-arc:var(--mu)!important;--t-code:var(--mu)!important;--t-apk:var(--mu)!important}
+*{background-image:none!important}
+*:not(code):not(pre):not(textarea):not(.ed *){font-family:"Inter",sans-serif!important}
+</style></head><body>
 <div id="bd"></div>
 <section id="sh" aria-label="Files">
  <header id="hd">
@@ -502,16 +509,16 @@ const lum=h=>{const n=parseInt(h.slice(1),16);return(.2126*(n>>16&255)+.7152*(n>
 const mix=(a,b,t)=>{const x=parseInt(a.slice(1),16),y=parseInt(b.slice(1),16);return'#'+[16,8,0].map(s=>Math.round((x>>s&255)*(1-t)+(y>>s&255)*t).toString(16).padStart(2,'0')).join('')};
 const rgba=(h,a)=>{const n=parseInt(h.slice(1),16);return`rgba(${n>>16&255},${n>>8&255},${n&255},${a})`};
 function theme(o){o=o||{};const hex=c=>/^#[0-9a-f]{6}$/i.test(c);const bg=hex(o.bg)?o.bg.toLowerCase():'#000000',dark=lum(bg)<.5,ink=dark?'#f2f3f5':'#141518';
- const t=bg==='#ffffff'?{bg:'#f7f7f8',sf:'#ffffff',ctl:'#f0f0f2',mu:'#6e717a',line:'#ececef'}
-  :bg==='#000000'?{bg,sf:'#0e0f12',ctl:'#181a1f',mu:'#8a8f99',line:'#1b1d22'}
+ const t=bg==='#ffffff'?{bg,sf:'#ffffff',ctl:'#f4f4f5',mu:'#666666',line:'#e5e5e5'}
+  :bg==='#000000'?{bg,sf:'#000000',ctl:'#161616',mu:'#999999',line:'#222222'}
   :{bg,sf:mix(bg,dark?ink:'#ffffff',dark?.05:.65),ctl:mix(bg,ink,dark?.1:.06),mu:mix(bg,ink,.6),line:mix(bg,ink,dark?.11:.09)};
  let ac=hex(o.accent)?o.accent.toLowerCase():ink;
  const plain=ac==='#18181b'||Math.abs(lum(ac)-lum(t.bg))<.22;   // the default accent, or one that would vanish on this background
- if(plain)ac=ink;
+ ac=ink;
  const on=c=>lum(c)>.6?'#141518':'#ffffff',s=document.documentElement.style,op=Math.max(.6,Math.min(1,(o.opacity||96)/100));
  s.setProperty('--bg',t.bg);s.setProperty('--bgc',rgba(t.bg,op));s.setProperty('--sf',t.sf);s.setProperty('--ctl',t.ctl);s.setProperty('--mu',t.mu);s.setProperty('--line',t.line);s.setProperty('--on',ink);
  s.setProperty('--ac',ac);s.setProperty('--acfg',on(ac));s.setProperty('--acs',rgba(ac,dark?.14:.07));
- s.setProperty('--btn',plain?(dark?'#1c1f26':'#141518'):ac);s.setProperty('--btnfg',plain?'#ffffff':on(ac));
+ s.setProperty('--btn',ac);s.setProperty('--btnfg',on(ac));
  s.setProperty('--r',(o.radius==null?20:o.radius)+'px');s.setProperty('--fs',Math.max(12,Math.min(18,o.text||14.5))+'px');
  B.classList.toggle('outline',!!o.outline);document.documentElement.classList.toggle('dk',dark)}
 

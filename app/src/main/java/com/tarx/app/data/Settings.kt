@@ -166,11 +166,11 @@ class SettingsRepo(private val ctx: Context) {
         val ap = p[K.autoPinPay] ?: false
         autoPinPayNow = ap
         userRulesCache = rules
-        Prefs(p[K.silence] ?: 0.8f, p[K.model] ?: DEFAULT_CHAT_MODEL, 
+        Prefs(0f /* always Fastest */, p[K.model] ?: DEFAULT_CHAT_MODEL, 
             p[K.volDD] ?: true, p[K.volUD] ?: false, p[K.float] ?: false, p[K.confirm] ?: true,
             p[K.gKey] != null, p[K.ext] ?: false, p[K.liveModel] ?: DEFAULT_LIVE_MODEL,
             p[K.oOpacity] ?: 96, cleanBg(p[K.oBg] ?: p[stringPreferencesKey("ov_bg_v2")]?.takeIf { it.lowercase() !in setOf("#000000", "#ffffff", "#061a10") } ?: "auto"), p[K.oText] ?: 14.5f, p[K.oRadius] ?: 20, p[K.oOrb] ?: 60, p[K.oOutline] ?: false, p[K.voiceOut] ?: "speaker", p[K.autoSave] ?: false, p[K.accent]?.takeIf { it != "#6C72F5" } ?: p[stringPreferencesKey("accent_v2")]?.takeIf { it != "#18181B" && it != "#6C72F5" } ?: "#EA580C",
-            (p[K.liveEngine]?.let { if (it == "system") "local" else it } ?: "cloud"), p[K.localSpeak] ?: true, p[K.localOffline] ?: false, p[K.askSend] ?: false, p[K.autoRead] ?: true, p[K.searchBrowser] ?: "chrome", p[K.tarxFirst] ?: true, p[K.turbo] ?: true,
+            (p[K.liveEngine]?.let { if (it == "system") "local" else it } ?: "cloud"), p[K.localSpeak] ?: true, p[K.localOffline] ?: false, p[K.askSend] ?: false, false /* always Fastest */, p[K.searchBrowser] ?: "chrome", p[K.tarxFirst] ?: true, true /* always Fastest */,
             ap, p[K.vaultPw] != null, rules, darkWidgets(p[K.widgets] ?: "{}"), p[K.instantModel] ?: "live", com.tarx.app.assistant.Voices.clean(p[K.liveVoice]), (p[K.humourPct] ?: p[K.humour]?.let { com.tarx.app.assistant.Humour.fromLegacy(it) } ?: 25).coerceIn(0, 100))
     }
     suspend fun edit(f: (MutablePreferences) -> Unit) { ctx.store.edit { f(it) } }

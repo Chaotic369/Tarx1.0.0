@@ -13,7 +13,7 @@ function paint(){const e=q('#ovc'),o=q('#ovo'),f=q('.ovp.pframe'),meter=q('#pvm'
   const l=[lum(mix),lum(e.style.color.match(/\d+/g).slice(0,3).map(Number))].sort((x,y)=>y-x),r=(l[0]+.05)/(l[1]+.05),ok=r>=4.5;
   meter.textContent=(ok?'✓ Readable ':a<1?'⚠ Tap to fix ':'⚠ Change colour ')+r.toFixed(1)+':1';meter.style.color=ok?'var(--ok)':'var(--warn)';
   meter.onclick=()=>{if(!ok&&a<1)slide('ovop',100,true)}}
-function say(s){st=s;n=s==='Speaking'?0:999;clearInterval(timer);if(!n)timer=setInterval(()=>{n+=2;if(n>TXT[st].length)clearInterval(timer);paint()},60);
+function say(s){st=s;n=s==='Speaking'?0:999;clearInterval(timer);if(!n)timer=setInterval(()=>{n+=999;if(n>TXT[st].length)clearInterval(timer);paint()},60);
   document.querySelectorAll('[data-pv]').forEach(b=>b.classList.toggle('p',b.dataset.pv===s));paint()}
 function drag(row,f){row.onpointerdown=d=>{row.setPointerCapture(d.pointerId);row.style.transition='none';
     const F=f.getBoundingClientRect(),R=row.getBoundingClientRect(),o={...pos},x0=F.left+8-(R.left-o.x),x1=F.right-8-R.width-(R.left-o.x),y0=F.top+28-(R.top-o.y),y1=F.bottom-8-R.height-(R.top-o.y);

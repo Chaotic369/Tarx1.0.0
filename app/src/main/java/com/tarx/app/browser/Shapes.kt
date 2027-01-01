@@ -146,7 +146,7 @@ internal class SolidView(private val k: Kit, kind: String, private val tint: Int
             edge.color = if (f.smooth) fill.color else ColorUtils.setAlphaComponent(k.ink, 80)
             canvas.drawPath(shape, edge)
         }
-        if (spinning && animated()) postInvalidateOnAnimation()
+        // no auto-spin: redraws only when touched
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {

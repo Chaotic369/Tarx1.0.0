@@ -159,8 +159,8 @@ internal class PopCard(private val c: Context, private val type: Int, private va
         card.pivotX = (orbX + dp(ORB / 2)).toFloat(); card.pivotY = dp(HEAD / 2).toFloat()
         card.alpha = 0f; card.scaleX = 0.2f; card.scaleY = 0.2f
         mark.scaleX = start; mark.scaleY = start
-        card.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(480L).setInterpolator(ease).withLayer().start()
-        mark.animate().scaleX(1f).scaleY(1f).setDuration(480L).setInterpolator(ease).start()
+        card.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(0L).setInterpolator(ease).withLayer().start()
+        mark.animate().scaleX(1f).scaleY(1f).setDuration(0L).setInterpolator(ease).start()
         overlay.standAside(true)
     }
 
@@ -183,22 +183,22 @@ internal class PopCard(private val c: Context, private val type: Int, private va
         // read the orb again once the overlay is back: it may have folded or opened meanwhile
         root.postDelayed({
             val spot = overlay.orbSpot()
-            if (spot == null) { root.animate().alpha(0f).setDuration(300L).withEndAction(end).start(); return@postDelayed }
+            if (spot == null) { root.animate().alpha(0f).setDuration(0L).withEndAction(end).start(); return@postDelayed }
             val at = IntArray(2); mark.getLocationOnScreen(at)
             val dx = spot[0] - (at[0] + mark.width / 2); val dy = spot[1] - (at[1] + mark.height / 2)
             val x = p.x; val y = p.y
             val size = spot[2].toFloat() / dp(ORB)
-            card.animate().alpha(0f).scaleX(0.2f).scaleY(0.2f).setDuration(420L).setInterpolator(ease).withLayer().start()
-            mark.animate().scaleX(size).scaleY(size).setDuration(420L).setInterpolator(ease).start()
+            card.animate().alpha(0f).scaleX(0.2f).scaleY(0.2f).setDuration(0L).setInterpolator(ease).withLayer().start()
+            mark.animate().scaleX(size).scaleY(size).setDuration(0L).setInterpolator(ease).start()
             ValueAnimator.ofFloat(0f, 1f).apply {
-                duration = 420L; interpolator = ease
+                duration = 0L; interpolator = ease
                 addUpdateListener {
                     val t = it.animatedValue as Float
                     p.x = x + (dx * t).toInt(); p.y = y + (dy * t).toInt()
                     runCatching { wm?.updateViewLayout(root, p) }
                 }
             }.start()
-            root.postDelayed(end, 460L)
+            root.post(end)
         }, 48L)
     }
 

@@ -19,7 +19,7 @@ function orb(box){const c=document.createElement('canvas');c.width=c.height=360;
   const T=g.getUniformLocation(p,'uT'),L=g.getUniformLocation(p,'uL');box.appendChild(c);c.style.filter='hue-rotate(var(--orbhue,0deg))';
   let t=0,l=0,last=0;(function f(n){if(last&&!c.isConnected){g.getExtension('WEBGL_lose_context')?.loseContext();return}
     const dt=Math.min(.05,(n-last)/1000||0);last=n;const hot=box.classList.contains('hot');t+=dt*(hot?2.6:.7);l+=((hot?.5+.25*Math.sin(n/110):0)-l)*Math.min(1,dt*8);
-    g.uniform1f(T,t);g.uniform1f(L,l);g.drawArrays(g.TRIANGLES,0,3);requestAnimationFrame(f)})(0)}
+    g.uniform1f(T,t);g.uniform1f(L,l);g.drawArrays(g.TRIANGLES,0,3)})(0)}
 
 const PERM={mic:['Microphone','So Tarx can hear you'],accessibility:['Accessibility','So Tarx can tap, type and scroll'],overlay:['Show over apps','For the floating bubble'],notifications:['Notifications','For timers and replies']};
 const perms=()=>Object.keys(PERM).map(id=>({id,granted:HAS?!!(S.perms.find(x=>x.id===id)||{}).granted:!!fake[id],has:!HAS||S.perms.some(x=>x.id===id)})).filter(x=>x.has);
@@ -34,13 +34,13 @@ const PAGES=[
  {h:'Let Tarx help',p:'Allow what you want to use. You can change this in Settings.',b:()=>'<div id="tuP" style="display:grid;gap:8px">'+permHtml()+'</div>'},
  {h:'Connect Gemini',p:'Paste your API key. It is saved encrypted on your phone.',b:()=>'<input class="f" id="tuKey" type="password" placeholder="'+(S.prefs.hasGeminiKey?'Key saved. Paste to replace':'Gemini API key')+'"><div class="tu-chips"><button class="chip p" data-tu="key">Save key</button><button class="chip" data-tu="get">Get a free key</button></div><div class="tu-said" id="tuS"></div>'},
  {h:'So much more',p:'Ten groups, from calls to research. Explore now or later from Settings.',b:()=>'<div class="tu-orb"></div><div class="tu-chips"><button class="btn g" data-gd="open">Explore every feature</button></div>'},
- {h:'The floating bubble',p:'Tap it 4 times to black out the screen. Then drag it onto ✕ to close.',b:()=>'<div class="tu-pad"><div id="tuX">'+ic('x')+'</div><button id="tuB" aria-label="Practice bubble"></button><div id="tuK" data-tu="wake">Tap to return</div></div><div class="tu-said" id="tuS">Start with 4 quick taps</div>',run:bubble}];
+ {h:'The floating bubble',p:'Drag it onto ✕ to close.',b:()=>'<div class="tu-pad"><div id="tuX">'+ic('x')+'</div><button id="tuB" aria-label="Practice bubble"></button></div><div class="tu-said" id="tuS">Start with 4 quick taps</div>',run:bubble}];
 
 function bubble(){const b=$('tuB'),x=$('tuX');let s,dx=0,dy=0,n=0,last=0;
   b.onpointerdown=e=>{b.setPointerCapture(e.pointerId);s={x:e.clientX-dx,y:e.clientY-dy,m:0,ox:dx,oy:dy}};
   const near=()=>{const a=b.getBoundingClientRect(),c=x.getBoundingClientRect();return Math.hypot(a.x+a.width/2-c.x-c.width/2,a.y+a.height/2-c.y-c.height/2)<55};
   b.onpointermove=e=>{if(!s)return;dx=e.clientX-s.x;dy=e.clientY-s.y;s.m=Math.max(s.m,Math.hypot(dx-s.ox,dy-s.oy));b.style.transform='translate('+dx+'px,'+dy+'px)';x.classList.toggle('hot',near())};
-  b.onpointerup=()=>{if(!s)return;if(s.m<8){n=Date.now()-last<700?n+1:1;last=Date.now();$('tuS').textContent=n<4?n+' of 4':'Blackout works. Now drag to ✕';if(n>=4){$('tuK').classList.add('on');n=0}}
+  b.onpointerup=()=>{if(!s)return;if(s.m<8){}
     else if(near()){b.hidden=true;x.classList.remove('hot');$('tuS').textContent='Closed. You’ve got it.'}s=null}}
 
 function show(n,dir=30){i=n;clearTimeout(timer);const P=PAGES[i];

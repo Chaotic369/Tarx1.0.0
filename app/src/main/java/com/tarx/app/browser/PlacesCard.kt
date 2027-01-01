@@ -22,7 +22,7 @@ internal object PlacesCard {
         val c = k.c
         fun draw() { body.removeAllViews(); fill(k, body, data); Motion.cascade(body) }
         fun chip(label: String, on: Boolean = false, tap: () -> Unit) = k.text(label, 11f, if (on) k.surface else k.accent, true).apply {
-            background = k.round(if (on) k.accent else k.soft, 12); setPadding(k.dp(10), k.dp(7), k.dp(10), k.dp(7)); setOnClickListener { tap() }
+            background = k.round(if (on) k.accent else k.soft, 99); setPadding(k.dp(10), k.dp(7), k.dp(10), k.dp(7)); setOnClickListener { tap() }
         }
         fun chips(vararg views: View) = k.row().apply { views.forEach { addView(it, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = k.dp(6) }) } }
         fun background(work: () -> Unit) = Thread { runCatching(work); body.post { draw() } }.start()

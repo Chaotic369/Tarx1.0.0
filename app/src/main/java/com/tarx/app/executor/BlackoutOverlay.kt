@@ -605,8 +605,6 @@ object BlackoutOverlay {
                 "Label set"
             }
             "blackout", "black", "black_mode" -> {
-                active = true
-                runOnMain { setBlack(true) }
                 "Blackout mode has been removed"
             }
             "blackout_off", "black_off", "normal" -> {

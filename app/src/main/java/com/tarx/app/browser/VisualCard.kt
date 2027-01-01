@@ -110,7 +110,6 @@ internal object VisualCard {
             repeat(3) {
                 val box = View(k.c).apply { background = k.round(k.soft, 10) }
                 strip.addView(box, LinearLayout.LayoutParams(k.dp(140), k.dp(100)).apply { marginEnd = k.dp(6) })
-                box.animate().alpha(0.4f).setDuration(700).start()
             }
             thread {
                 val found = cache["$name $limit"] ?: photos(name, limit).also { if (it.isNotEmpty()) cache["$name $limit"] = it }
