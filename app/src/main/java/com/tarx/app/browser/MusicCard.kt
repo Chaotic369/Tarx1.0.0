@@ -20,6 +20,10 @@ internal object MusicCard {
         var track = NowPlaying.read(c)
         val root = k.column().apply { background = k.panel(); setPadding(k.dp(12), k.dp(12), k.dp(12), k.dp(10)); isClickable = true }
         val art = ImageView(c).apply { scaleType = ImageView.ScaleType.CENTER_CROP; background = k.round(k.soft, 10); clipToOutline = true }
+        // the corner shape is set here, not taken from the background, so a new picture never shows square first
+        art.outlineProvider = object : android.view.ViewOutlineProvider() {
+            override fun getOutline(v: View, o: android.graphics.Outline) { o.setRoundRect(0, 0, v.width, v.height, k.dp(com.tarx.app.executor.cornerFor(c, 10)).toFloat()) }
+        }
         val note = k.icon(Icons.NOTE, k.mute)
         val cover = FrameLayout(c).apply {
             addView(note, FrameLayout.LayoutParams(k.dp(18), k.dp(18), Gravity.CENTER))
@@ -100,6 +104,7 @@ internal object MusicCard {
             name.text = LyricsMatch.display(t.title)
             by.text = t.artist.removeSuffix(" - Topic")
             art.setImageBitmap(t.art)
+            art.invalidateOutline()
             dress(t.art, t.title + "\n" + t.artist)
             paintRepeat()
             share = if (t.length > 0L) (t.position.toFloat() / t.length).coerceIn(0f, 1f) else 0f

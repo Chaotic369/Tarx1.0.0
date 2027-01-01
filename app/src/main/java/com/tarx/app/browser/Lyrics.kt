@@ -94,12 +94,12 @@ object Lyrics {
     }
 
     private fun found(latin: String, source: String, devanagari: String?): Found {
-        val shown = LyricsClean.strip(latin).replace(Regex("\n{3,}"), "\n\n")
+        val shown = LyricsClean.paragraphs(LyricsClean.strip(latin))
         // another script (Gurmukhi, Tamil, Urdu...) is never offered in Hindi
         val isHindi = devanagari != null || LyricsScript.hindiScript(source) ||
             (LyricsMatch.latin(source) && LyricsScript.hindiLatin(shown))
         val own = devanagari ?: source.takeIf { LyricsScript.hindiScript(it) }
-        return Found(shown, isHindi, own?.let { LyricsClean.strip(it) })
+        return Found(shown, isHindi, own?.let { LyricsClean.paragraphs(LyricsClean.strip(it)) })
     }
 
     // ---------- Latin letters to Devanagari ----------

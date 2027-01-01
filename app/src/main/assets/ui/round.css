@@ -63,3 +63,6 @@ html body #ph#ph #mc#mc.mini :is(#mcx,#mcbar,#mcrow){display:none}
 #mc #mcplay svg{width:18px;height:18px}
 #mc #mcrep svg,#mc #mcfull svg{width:14px;height:14px}
 #mc #mcrep.off{opacity:.5}
+
+/* the cover picture takes its frame's corners from the first frame */
+#mcart,#mcart img{border-radius:10px;overflow:hidden}
