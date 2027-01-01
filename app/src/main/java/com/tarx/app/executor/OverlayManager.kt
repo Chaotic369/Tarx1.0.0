@@ -275,7 +275,7 @@ class OverlayManager(internal val ctx: Context) {
         }
     internal fun chip(text: String, bg: Int = Color.parseColor("#111827"), fg: Int = Color.WHITE) = TextView(svc ?: ctx).apply {
         this.text = text; setTextColor(fg); textSize = 12.5f
-        typeface = uiFont(c, true)
+        typeface = uiFont(context, true)
         setPadding(dp(14), dp(7), dp(14), dp(7))
         background = GradientDrawable().apply { cornerRadius = dp(999).toFloat(); setColor(bg) }
     }
