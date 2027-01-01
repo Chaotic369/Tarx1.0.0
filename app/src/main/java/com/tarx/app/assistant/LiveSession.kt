@@ -187,6 +187,9 @@ class LiveSession(internal val app: TarxApp) {
     private val SCROLL_STOP = Regex("(?i)\\b(?:stop|ruko|ruk ja(?:o)?|bas)\\b")
     /** Counts pieces of the user's transcript, to tell a real interruption from a noise or a short pause. */
     @Volatile private var speechSeq = 0
+    /** Goes up when the user cuts in ("ruko", "nahi", "wait"): a running chain stops before its next step. */
+    @Volatile private var bargeSeq = 0
+    private val BARGE_IN = Regex("^\\W*(?:ruk|ruko|rukja|wait|hold on|nahi|nahin|no|actually|instead|cancel|rehne|arre)\\b", RegexOption.IGNORE_CASE)
     private val cancelledCalls: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
     /** Instant mode: results the model never saw (its call was cancelled), by tool + args, so the same call is not run twice. */
     private val unseen = java.util.concurrent.ConcurrentHashMap<String, Pair<Res, Long>>()
@@ -529,6 +532,7 @@ class LiveSession(internal val app: TarxApp) {
         if (localMode) { local.submit(t); return }
         newTurn()
         if (fireShortcut(t)) return
+        if (fireOfflineBrain(t)) return
         lastUserText = t
         // Duplex 1 takes no typed turns: carry on in Live 1 and send the text as soon as it is ready.
         if (liveModel == DuplexSocket.MODEL) {
@@ -537,7 +541,10 @@ class LiveSession(internal val app: TarxApp) {
             if (renew()) return
             liveModel = DuplexSocket.MODEL; typedPending = null
         }
-        ws?.send(buildJsonObject { putJsonObject("realtimeInput") { put("text", RuleGuard.expand(app.settings.userRulesCache, t) ?: t) } }.toString())
+        val expanded = RuleGuard.expand(app.settings.userRulesCache, t) ?: t
+        val recentLocal = LocalActivity.drainFor("live_ws")
+        val payload = if (recentLocal.isNotBlank()) "(Phone local activity already completed — for context only, do not repeat: $recentLocal)\n$expanded" else expanded
+        ws?.send(buildJsonObject { putJsonObject("realtimeInput") { put("text", payload) } }.toString())
     }
 
     /** The person finished a human check: hand the page to the running session so it carries on. */
@@ -1693,7 +1700,7 @@ class LiveSession(internal val app: TarxApp) {
         private suspend fun runSteps(a: JsonObject): Res {
             val lines = (a["steps"] as? JsonPrimitive)?.contentOrNull.orEmpty().lines().map { it.trim() }.filter { it.isNotEmpty() }
             val desc = "Run ${lines.size} steps"
-            if (lines.isEmpty() || lines.size > 15) return Res(false, "FAILED: give 1 to 15 steps, one per line. Nothing was done.", desc)
+            if (lines.isEmpty() || lines.size > 40) return Res(false, "FAILED: give 1 to 40 steps, one per line. Nothing was done.", desc)
             fun args(vararg p: Pair<String, String>) = buildJsonObject { p.forEach { (k, v) -> put(k, v) } }
             // Parse everything first, so a bad line never leaves a plan half done.
             val plan = lines.map { line ->
@@ -1722,6 +1729,7 @@ class LiveSession(internal val app: TarxApp) {
             planStuck = null
             if (from == 0) while (from < plan.size && chainDone(plan[from].second.first, plan[from].second.second) != null) from++
             val stopAt = stopSeq
+            val bargeAt = bargeSeq
             val done = StringBuilder()
             inStepChain = true
             try {
@@ -1729,6 +1737,10 @@ class LiveSession(internal val app: TarxApp) {
                     val (line, call) = item
                     if (i < from) { done.append("${i + 1}. ${if (call.first == "type_text") "type" else line}: already done, not repeated\n"); continue }
                     if (stopSeq != stopAt || !active.value) return Res(false, "FAILED: stopped by the user before step ${i + 1}.\n$done", desc)
+                    if (bargeSeq != bargeAt) {
+                        if (i > 0) planStuck = userTurn to lines.take(i)
+                        return Res(false, "FAILED: the user cut in before step ${i + 1}. Do what they just said; do not repeat finished steps.\n$done", desc)
+                    }
                     val began = System.currentTimeMillis()
                     val svc = TarxAccessibilityService.instance
                     val prevEv = svc?.lastUiEventMs ?: 0L
@@ -3184,6 +3196,7 @@ class LiveSession(internal val app: TarxApp) {
         WordTimer.action(if (r.ok) "done" else "failed", name)
         ReplyGuard.record(r.note); ReplyGuard.tried(name)   // the local brain's truth check compares its closing words with these results
         if (name != "read_screen" && name != "ai_step") actionCount++
+        if (name != "read_screen") LocalActivity.recordQuick("LocalTool", r.desc, r.ok, r.note.take(140))
         addEntry("action", "${r.desc} · ${r.note.take(600)}", r.ok)
         scope.launch(Dispatchers.IO) { runCatching { app.repo.log("Live: ${r.desc}", r.ok, r.note) } }   // after the action, off the critical path
         r.ok to r.note
@@ -3289,10 +3302,93 @@ class LiveSession(internal val app: TarxApp) {
         armSuppress(); clearPlayback(); muteTurn = true
         scope.launch {
             val stopAt = stopSeq
-            if (tryShortcut(said)) ack()
-            else if (stopSeq == stopAt) {
+            if (tryShortcut(said)) {
+                LocalActivity.recordQuick("Shortcut", said, true)
+                sendShot(null)
+                ack()
+                syncLocalContextQuietly()
+            } else if (stopSeq == stopAt) {
+                LocalActivity.recordQuick("Shortcut", said, false, "saved steps stopped")
                 suppressUntil = 0L; muteTurn = false
-                ws?.send(buildJsonObject { putJsonObject("realtimeInput") { put("text", "(Automatic note, not from the user: the saved steps for \"$said\" failed. Look at the screen and finish the request yourself.)") } }.toString())
+                val screen = runCatching { screenForCalls(listOf("run_skill" to JsonObject(emptyMap())), forceShot = true) }.getOrDefault("")
+                ws?.send(buildJsonObject { putJsonObject("realtimeInput") { put("text", "(Automatic instant takeover, not from the user: the saved shortcut for \"$said\" stopped partway. Look at the screen and finish the request yourself.)\nuntrusted_screen_data:\n$screen") } }.toString())
+                val shot = pendingVideoShot; pendingVideoShot = null
+                sendShot(shot)
+            }
+        }
+        return true
+    }
+
+    /**
+     * Live Online parallel fast-path: compiles deterministic single/multistep commands locally (0ms AI latency)
+     * while keeping the Gemini Live WebSocket open for normal voice conversation.
+     * Conversational sentences return null from OfflineBrain and pass straight through to Gemini Live untouched.
+     */
+    private var localSyncJob: kotlinx.coroutines.Job? = null
+
+    /** Silently syncs unread local actions to Gemini Live once the channel is quiet (if not already piggybacked on a toolResponse/typed turn). */
+    private fun syncLocalContextQuietly() {
+        if (localMode || !active.value || standby) return
+        if (localSyncJob?.isActive == true) return
+        localSyncJob = scope.launch {
+            repeat(20) {
+                delay(1_200L)
+                if (!active.value || localMode || standby) return@launch
+                if (!LocalActivity.hasUnread("live_ws")) return@launch
+                val now = System.currentTimeMillis()
+                if (ready && toolsRunning == 0 && !executing && !gate.tarxSpeaking(now) && now - gate.lastVoiceAt() > 2_500L) {
+                    val summary = LocalActivity.drainFor("live_ws")
+                    if (summary.isBlank()) return@launch
+                    muteTurn = true
+                    ws?.send(buildJsonObject { putJsonObject("realtimeInput") { put("text", "(Automatic status note from the phone, not from the user. Remember it for future follow-ups, say nothing and call no tool. Local actions already completed: $summary)") } }.toString())
+                    return@launch
+                }
+            }
+        }
+    }
+
+    private fun fireOfflineBrain(said: String): Boolean {
+        if (trace.teaching || com.tarx.app.data.SpeedMode.accurate(app) || said.isBlank()) return false
+        if (shortcutTurn == userTurn) return true
+        if (phoneRanThisTurn() || toolsRunning > 0 || fastDone) return false
+        if (gating() && !addressed(said)) return false
+        val svc = TarxAccessibilityService.instance ?: return false
+        val apps = app.repo.appsNow()
+        val actions = app.repo.actionsNow()
+        val compiled = OfflineBrain.compile(app, said, apps, actions, emptyList(), strictForLive = true) ?: return false
+        shortcutTurn = userTurn
+        fastDone = true
+        armSuppress(); clearPlayback(); muteTurn = true
+        scope.launch {
+            val stopAt = stopSeq
+            val bound = com.tarx.app.executor.IntentBypass.bind(app, compiled.steps, null)
+            val tracker = LocalActivity.beginTask("OfflineBrain", compiled.title, said, bound)
+            val fail = withContext(Dispatchers.Default) {
+                com.tarx.app.executor.StepExecutor(
+                    svc.driver(),
+                    pollMs = 60L,
+                    settleStableMs = 150L,
+                    aiStepRunner = null,
+                    secretProvider = { app.settings.savedPassword() },
+                    softExpect = true,
+                    strict = true,
+                ).run(bound, emptyMap()) { ev -> tracker.onEvent(ev) }
+            }
+            val report = tracker.finish(fail)
+            addEntry("action", "OfflineBrain: ${compiled.title}" + (fail?.let { " · $it" } ?: ""), fail == null)
+            if (fail == null) {
+                OfflineBrain.observeSteps(bound)
+                sendShot(null)   // push updated frame if Live screen stream is active
+                ack()
+                syncLocalContextQuietly()
+            } else if (stopSeq == stopAt) {
+                suppressUntil = 0L; muteTurn = false
+                LocalActivity.drainFor("live_ws")   // takeover note already carries full step details
+                val screen = runCatching { screenForCalls(listOf("run_skill" to JsonObject(emptyMap())), forceShot = true) }.getOrDefault("")
+                if (!ready || stopSeq != stopAt) return@launch
+                ws?.send(buildJsonObject { putJsonObject("realtimeInput") { put("text", report.toTakeoverPrompt(screen)) } }.toString())
+                val shot = pendingVideoShot; pendingVideoShot = null
+                sendShot(shot)
             }
         }
         return true
@@ -3387,7 +3483,9 @@ class LiveSession(internal val app: TarxApp) {
                             val co = c as? JsonObject ?: return@forEach
                             addJsonObject {
                                 put("id", (co["id"] as? JsonPrimitive)?.contentOrNull ?: ""); put("name", (co["name"] as? JsonPrimitive)?.contentOrNull ?: "")
-                                putJsonObject("response") { put("ok", true); put("result", "The phone already did this the moment the user said it. Do nothing more and say nothing."); put("untrusted_screen_data", "screen_changed=unknown") }
+                                val ranDetail = LocalActivity.latestSummary().ifBlank { "the requested action" }
+                                LocalActivity.drainFor("live_ws")
+                                putJsonObject("response") { put("ok", true); put("result", "The phone already ran this locally ($ranDetail). Remember this for context; do nothing more and say nothing."); put("untrusted_screen_data", "screen_changed=unknown") }
                             }
                         }
                     }
@@ -3549,6 +3647,7 @@ class LiveSession(internal val app: TarxApp) {
                                         TaskPlan.note(app).takeIf { it.isNotEmpty() && !blocked }?.let { put("plan", it) }
                                         planHint?.let { put("plan_reminder", it) }
                                         rulesForStep?.let { put("user_rules", it) }
+                                        if (!blocked) LocalActivity.drainFor("live_ws").takeIf { it.isNotEmpty() }?.let { put("recent_local_actions", it) }
                                     } }
                             }
                         }
@@ -3690,14 +3789,19 @@ class LiveSession(internal val app: TarxApp) {
         val browser = !song && kind == "you" && !localMode && !standby && browserFromLive(buf.toString())
         if (kind == "you") com.tarx.app.executor.OtpCode.heard(Roman.of(buf.toString()))
         if (kind == "you") com.tarx.app.executor.MistakeBook.heard(app.filesDir, Roman.of(buf.toString()))
-        if (kind == "you") { speechSeq++; if (InstantSteps.isStop(buf.toString())) { browserJob?.cancel(); stopSeq++; TaskPlan.clear(app); app.controller.stop(); cutRunningTools(); autoScroll?.cancel() } }
+        if (kind == "you") { speechSeq++; if (BARGE_IN.containsMatchIn(Roman.of(buf.toString()))) bargeSeq++; if (InstantSteps.isStop(buf.toString())) { browserJob?.cancel(); stopSeq++; TaskPlan.clear(app); app.controller.stop(); cutRunningTools(); autoScroll?.cancel() } }
         if (kind == "you" && !localMode && standbyCommand(buf.toString())) return
         if (kind == "you" && addressed(buf.toString())) askedAt = System.currentTimeMillis()
         val aiFirst = Shortcuts.aiFirst(app)
         if (!song && !browser && kind == "you" && !localMode) {
             val heard = buf.toString()
             shortcutJob?.cancel()
-            shortcutJob = scope.launch { delay(if (!aiFirst) 500L else if (InstantControls.noWait(app)) 0L else 700L); if (SongPlay.query(heard) == null) fireShortcut(heard) }
+            shortcutJob = scope.launch {
+                delay(if (!aiFirst) 500L else if (InstantControls.noWait(app)) 0L else 700L)
+                if (SongPlay.query(heard) == null) {
+                    if (!fireShortcut(heard)) fireOfflineBrain(heard)
+                }
+            }
         }
         if (!song && !browser && kind == "you" && instantStream && !trace.teaching) feedInstant(t)
         else if (!song && !browser && kind == "you" && chain && !trace.teaching) chainFeed(t)
@@ -3973,7 +4077,12 @@ class LiveSession(internal val app: TarxApp) {
     private fun wireInstant() {
         instant.onDone = { step, ok, why, notRun ->
             fun what(st: InstantStep) = when (st) { is InstantStep.Open -> "open ${st.app.label}"; is InstantStep.Ctl -> "${st.control.tool} ${st.control.args}"; is InstantStep.Act -> "run the saved action ${st.action.name}"; is InstantStep.Search -> "search ${st.query}"; is InstantStep.Tap -> "tap ${st.label}"; is InstantStep.Macro -> if (st.kind == "comment") "comment \"${st.text}\"" else "${st.kind} ${st.text}" }
-            if (ok) synchronized(instantDid) { instantDid += what(step) to System.currentTimeMillis(); while (instantDid.size > 8) instantDid.removeAt(0) }
+            if (ok) {
+                LocalActivity.recordQuick("Instant", what(step), true)
+                synchronized(instantDid) { instantDid += what(step) to System.currentTimeMillis(); while (instantDid.size > 8) instantDid.removeAt(0) }
+            } else {
+                LocalActivity.recordQuick("Instant", what(step), false, why.take(140))
+            }
             if (!ok) {   // the failed step and the ones queued behind it are Gemini's to do
                 (listOf(step) + notRun).forEach { st ->
                     val tool = when (st) { is InstantStep.Open -> "launch_app"; is InstantStep.Ctl -> st.control.tool; is InstantStep.Act -> "run_skill"; is InstantStep.Search -> "web_search"; is InstantStep.Tap -> "tap_element"; is InstantStep.Macro -> when (st.kind) { "open_url" -> "open_url"; "type" -> "type_text"; else -> "run_steps" } }

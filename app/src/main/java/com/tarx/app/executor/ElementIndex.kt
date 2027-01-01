@@ -123,7 +123,9 @@ class ElementIndex(private val items: List<Named>) {
     fun partial(query: String): Int {
         val key = NameKey.of(query)
         if (key.length < 4) return NONE
-        return pick(items.indices.filter { items[it].tappable && key in labels[it] && !ThumbTrap.blocks(key, items[it].label) })
+        // whole words only ("play" is not "Playlists"), and never drift onto a risky button that was not named
+        return pick(items.indices.filter { items[it].tappable && " $key " in labels[it] && !ThumbTrap.blocks(key, items[it].label) &&
+            (LabelMatch.risky(query) || !LabelMatch.risky(items[it].label)) })
     }
 
     private val tappable by lazy { items.indices.filter { items[it].tappable } }

@@ -11,6 +11,28 @@ sealed interface PlanResult {
 object PlanValidator {
     private val dirs = setOf("up", "down", "left", "right")
     private const val MAX_STEPS = 80
+    private val VALID_GLOBALS = setOf(
+        "home", "back", "recents", "close_app", "clear_recents", "notifications", "dismiss_shade",
+        "quick_settings", "all_apps", "screenshot", "lock_screen", "screen_off", "power_dialog", "split_screen"
+    )
+    private val GLOBAL_ALIASES = mapOf(
+        "lock" to "lock_screen", "power" to "power_dialog", "power_menu" to "power_dialog"
+    )
+    private val VALID_SYSTEM_KEYS = setOf(
+        "brightness", "volume", "mute", "media", "flashlight", "torch", "dnd", "rotation",
+        "screen_timeout", "wake_screen", "timer", "alarm", "battery", "time", "date", "ringer",
+        "camera", "clear_notifications", "show_alarms", "show_timers", "dpi", "font_scale",
+        "say", "dismiss_timer", "dismiss_alarm", "wifi_state", "bluetooth_state", "storage",
+        "current_app", "battery_saver", "hotspot", "dark_mode", "wifi", "bluetooth", "airplane",
+        "nfc", "location", "open_settings", "setting_put", "setting_get"
+    )
+    private val VALID_SETTINGS_PAGES = setOf(
+        "settings", "main", "wifi", "internet", "bluetooth", "airplane", "nfc", "location",
+        "display", "sound", "volume", "battery", "battery_optimization", "apps", "default_apps",
+        "accessibility", "security", "storage", "date", "language", "about", "developer",
+        "vpn", "data", "notifications", "write_settings", "overlay", "dnd_access",
+        "usage_access", "notification_access", "all_files"
+    )
 
     fun validate(plan: Plan, installed: Set<String>): PlanResult {
         val errors = mutableListOf<String>()
@@ -43,8 +65,27 @@ object PlanValidator {
                                                 }
                                 StepType.PINCH -> Step(type, if (hasTarget) target else null, value = if (p.value?.trim()?.lowercase() == "out") "out" else "in", amount = p.amount)
                                 StepType.SELECT_TEXT -> Step(type, if (hasTarget) target else null, value = p.value?.takeIf { it.isNotBlank() } ?: "all")
-                                StepType.GLOBAL -> { if (p.value.isNullOrBlank()) errors += "Step $n: GLOBAL needs value (home, recents, notifications, quick_settings, lock_screen...)."; Step(type, value = p.value) }
-                                StepType.SYSTEM -> { if (p.value.isNullOrBlank() || !p.value.contains('=')) errors += "Step $n: SYSTEM needs value like brightness=50."; Step(type, value = p.value) }
+                                StepType.GLOBAL -> {
+                                    val raw = p.value?.trim()?.lowercase()?.replace(' ', '_').orEmpty()
+                                    val norm = GLOBAL_ALIASES[raw] ?: raw
+                                    if (norm !in VALID_GLOBALS) errors += "Step $n: invalid GLOBAL "$raw". Valid: ${VALID_GLOBALS.joinToString(", ")}."
+                                    Step(type, value = norm)
+                                }
+                                StepType.SYSTEM -> {
+                                    val raw = p.value?.trim().orEmpty()
+                                    val kRaw = raw.substringBefore('=').trim().lowercase()
+                                    val v = if (raw.contains('=')) raw.substringAfter('=').trim() else ""
+                                    val k = if (kRaw == "autorotate" || kRaw == "auto_rotate") "rotation" else kRaw
+                                    if (k == "clear_recents") {
+                                        Step(StepType.GLOBAL, value = "clear_recents")
+                                    } else {
+                                        if (k.isEmpty() || !raw.contains('=')) errors += "Step $n: SYSTEM needs key=value (e.g. brightness=50)."
+                                        else if (k !in VALID_SYSTEM_KEYS) errors += "Step $n: unknown SYSTEM key "$k". Valid: ${VALID_SYSTEM_KEYS.joinToString(", ")}."
+                                        else if (k == "open_settings" && !v.startsWith("app:") && v.lowercase().replace(' ', '_') !in VALID_SETTINGS_PAGES)
+                                            errors += "Step $n: unknown open_settings page "$v". Valid: ${VALID_SETTINGS_PAGES.joinToString(", ")}."
+                                        Step(type, value = "$k=$v")
+                                    }
+                                }
                                 StepType.BACK -> Step(type)
                                 StepType.SUBMIT -> Step(type)
                                 StepType.OPEN_URL -> { if (p.value.isNullOrBlank()) errors += "Step $n: OPEN_URL needs value (the address)."; Step(type, value = p.value, appPkg = p.packageName?.takeIf { it in installed }) }
