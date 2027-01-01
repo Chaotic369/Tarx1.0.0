@@ -75,14 +75,14 @@ class Controller(private val ctx: Context, private val repo: Repo, private val s
                 is InstantControls.Hit.Ctl -> ins.control
                 null -> repo.matcher().match(command)
             }
-            when (val m = matched) {   // the matcher TarxApp already warmed at start: no regex rebuild on the first command
+            if (!AskRules.confirmHeld(command)) when (val m = matched) {   // the matcher TarxApp already warmed at start: no regex rebuild on the first command
                 is LocalIntent.RunAction -> stage(m.action.name, m.action.steps, m.inputs, m.action, false)
                 is LocalIntent.NeedInputs -> stage(m.action.name, m.action.steps, m.known, m.action, false)
                 is LocalIntent.NeedsSetup -> set { it.copy(status = "Idle", error = "“${m.action.name}” has no steps yet. Open Actions and tap Set up.") }
                 is LocalIntent.OpenApp -> stage("Open ${m.app.label}", listOf(Step(StepType.LAUNCH, value = m.app.packageName, mode = "nosettle")), emptyMap(), null, false)   // plain "open X": do not wait for the cold app UI to go still
-                is LocalIntent.CallContact -> call(m.alias)
-                is LocalIntent.Message -> sendMessage(m.rest, m.packageName, aliases)
-                                is LocalIntent.SendMedia -> sendMedia(m.kind, m.rest, aliases)
+                is LocalIntent.CallContact -> askFirst("call", m.alias.contactName) { call(m.alias) }
+                is LocalIntent.Message -> askFirst("whatsapp_message", m.rest) { sendMessage(m.rest, m.packageName, aliases) }
+                                is LocalIntent.SendMedia -> askFirst("send_media", "${m.kind} ${m.rest}") { sendMedia(m.kind, m.rest, aliases) }
                                 is LocalIntent.Email -> sendEmail(m.rest)
                 is LocalIntent.Control -> when (m.tool) {
                     "tarx_timer" -> set { it.copy(status = runCatching { BlackoutOverlay.command(m.args["op"].orEmpty(), m.args["seconds"].orEmpty(), m.args["label"].orEmpty()) }.getOrElse { e -> e.message ?: "Timer failed" }) }
@@ -157,7 +157,8 @@ class Controller(private val ctx: Context, private val repo: Repo, private val s
         val missing = InputTemplate.missing(steps, inputs)
         // Everything runs directly; only missing inputs wait for the user.
         // Saved actions and AI plans that could pay wait for a tap on Run, unless Auto PIN/Pay is on.
-        val pay = (a != null || fromAi) && !prefs.autoPinPay && com.tarx.app.data.Safety.needsPayApproval(title, steps)
+        val ruled = AskRules.matching(settings.userRulesCache, "run_skill", "$title ${steps.joinToString(" ") { it.value }}") != null
+        val pay = ruled || (a != null || fromAi) && !prefs.autoPinPay && com.tarx.app.data.Safety.needsPayApproval(title, steps)
         if (missing.isEmpty() && !pay) { execute(title, steps, inputs, launch); return }
         set { it.copy(pending = Pending(title, steps, inputs, missing, fromAi, if (pay) risky + "payment" else risky, launch), status = "Waiting for your approval") }
     }
@@ -265,6 +266,13 @@ class Controller(private val ctx: Context, private val repo: Repo, private val s
     private fun mark(i: Int, c: Char) = set { s -> s.copy(log = s.log.mapIndexed { j, l -> if (j == i) l.copy(state = c) else l }) }
 
     fun stop() { com.tarx.app.StandbyService.start(ctx); RunQueue.clear(); runJob?.cancel(); speech.stop(); set { it.copy(listening = false, thinking = false) }; onStatus?.invoke(null) }
+
+    /** Runs [run] now, or after a spoken yes when one of the user's ask-first rules covers it. */
+    private suspend fun askFirst(tool: String, what: String, run: suspend () -> Unit) {
+        if (AskRules.matching(settings.userRulesCache, tool, what) == null) return run()
+        AskRules.hold(run)
+        set { it.copy(status = "Your rule: ask first. Say yes to go ahead ($what).") }
+    }
 
     private suspend fun call(a: ContactAlias) {
         val perm = ctx.checkSelfPermission(android.Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED

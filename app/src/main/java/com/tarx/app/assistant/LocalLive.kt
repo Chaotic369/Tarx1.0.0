@@ -808,6 +808,7 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
         }
         // Saying "Tarx" (or tars / tarz) opens a 40 s window, and every sentence inside it opens a fresh 40 s, so you can keep talking without the name. A running task holds it open too (Live.windowOpen).
         live.askedAt = System.currentTimeMillis()
+        if (AskRules.confirmHeld(text)) { scheduleListen(300L); return }
         if (STOP.matches(text)) {
             com.tarx.app.executor.LiveTouch.release()
             stopSpeaking()
@@ -1356,6 +1357,13 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
     }
 
     private fun dialNow(a: com.tarx.app.data.ContactAlias) {
+        if (AskRules.matching(app.settings.userRulesCache, "call", a.contactName) != null) {
+            AskRules.hold({ placeCall(a) })
+            say("Your rule says to ask first. Should I call ${a.contactName}?", false)
+        } else placeCall(a)
+    }
+
+    private fun placeCall(a: com.tarx.app.data.ContactAlias) {
         val r = runCatching { com.tarx.app.executor.SystemControl.call(app, a.number) }
         val note = r.getOrNull() ?: (r.exceptionOrNull()?.message ?: "The call did not start.")
         live.addEntry("action", "Call ${a.contactName} - $note", r.isSuccess)

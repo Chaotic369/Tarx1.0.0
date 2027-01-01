@@ -325,7 +325,7 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
 
     private fun safeTap(s: InstantStep.Tap): Boolean =
         !com.tarx.app.executor.LabelMatch.risky(s.query) && !com.tarx.app.executor.LabelMatch.risky(s.label) &&
-            RuleGuard.blocked(app.settings.userRulesCache, "tap_element ${s.query}") == null
+            RuleGuard.blocked(app.settings.userRulesCache, "tap_element ${s.query}") == null && AskRules.matching(app.settings.userRulesCache, "tap_element", s.query) == null
 
     private fun lexicon(): Lexicon = InstantControls.lexicon(app, app.repo.appsNow(), app.repo.actionsNow())
 

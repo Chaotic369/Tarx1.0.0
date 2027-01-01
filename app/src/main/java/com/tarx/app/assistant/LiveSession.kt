@@ -1788,7 +1788,7 @@ class LiveSession(internal val app: TarxApp) {
         if (name !in setOf("remember_rule", "forget_rule", "list_rules")) {
             RuleGuard.blocked(app.settings.userRulesCache, "$name $a")?.let { return Res(false, "BLOCKED by the user's rule \"$it\". Do not try another way.", name) }
         }
-        RuleGuard.callNeedsAsk(app.settings.userRulesCache, name, lastUserText.ifBlank { recentUserText })?.let { return Res(false, it, name) }
+        AskRules.check(app.settings.userRulesCache, name, a.toString(), lastUserText.ifBlank { recentUserText })?.let { return Res(false, it, name) }
         // Music skips only when the whole sentence (or one part of it) asks for one, and then nothing else acts on those words.
         val words = Roman.of(userNow())
         if (name == "system_action" && (a["key"] as? JsonPrimitive)?.contentOrNull == "media") {

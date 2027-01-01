@@ -228,30 +228,12 @@ object RuleGuard {
         return null
     }
 
-    private val ASK_CALL = Regex("(?i)\\b(?:ask|confirm|check|permission)\\b[^.]*\\b(?:before|first)\\b[^.]*\\b(?:call|calling|dial|dialling|dialing)\\b|\\b(?:call|calling|dial)\\b[^.]*\\bonly (?:after|with) (?:my )?(?:confirm|permission|ok)")
-    private val NO_ASK_CALL = Regex("(?i)\\b(?:don'?t|do not|never|stop|no need to) (?:ask|confirm)\\b[^.]*\\b(?:call|calling|dial)")
     private val YES = Regex("(?i)\\b(?:yes|yeah|yep|yup|ok|okay|confirm(?:ed)?|proceed|go ahead|sure|haan|han|ha|kar do|karo|kardo|theek hai|thik hai)\\b")
 
-    /** True when the newest rule about calling says to ask first. */
-    fun askBeforeCall(rules: List<String>): Boolean {
-        for (r in rules.asReversed().filterNot { it.startsWith("WHEN ") || it.startsWith("ON ") }) {
-            if (NO_ASK_CALL.containsMatchIn(r)) return false
-            if (ASK_CALL.containsMatchIn(r)) return true
-        }
-        return false
-    }
-
-    /** A short answer like "yes" / "confirm" / "haan kar do": the user's own go-ahead, not the original request. */
+    /** A short "yes" / "haan kar do". */
     fun isConfirmation(said: String): Boolean {
         val t = plain(said)
         return t.isNotEmpty() && t.split(" ").size <= 5 && YES.containsMatchIn(t)
-    }
-
-    /** Null when a call may go ahead; else the refusal text for the model. */
-    fun callNeedsAsk(rules: List<String>, tool: String, said: String): String? {
-        if (tool != "call" && tool != "call_back" && tool != "redial") return null
-        if (!askBeforeCall(rules) || isConfirmation(said)) return null
-        return "NEEDS CONFIRMATION: the user's rule says to ask before every call. Nothing was dialled. Ask the user out loud who you are about to call, wait for a clear yes, then call again."
     }
 
     /** How a rule is kept: [enforced] = the phone itself follows it; otherwise only the AI is told and it may forget. */
@@ -266,7 +248,7 @@ object RuleGuard {
             r.startsWith("ON ") && " => " in r -> Verdict(true, "the phone does it by itself whenever that text is on the screen")
             r.startsWith("WHEN ") && " => " in r -> Verdict(true, "the phone runs it by itself as soon as you say that")
             r.startsWith("NEVER ") && neverOk(r.substring(6)) -> Verdict(true, "the phone blocks any action that contains it")
-            askBeforeCall(listOf(r)) -> Verdict(true, "the phone refuses to dial until you say yes")
+            AskRules.isAskRule(r) -> Verdict(true, "the phone waits for your yes before doing it")
             compile(r)?.startsWith("SAY ") == true -> Verdict(true, "saying those words runs that command")
             compile(r) != null -> Verdict(true, "the phone does it by itself whenever that text is on the screen")
             ZOOM_AFTER.containsMatchIn(r) -> Verdict(true, "the phone checks the page zoom after that step")
