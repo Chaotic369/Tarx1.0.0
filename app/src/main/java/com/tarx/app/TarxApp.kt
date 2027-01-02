@@ -25,8 +25,46 @@ class TarxApp : Application() {
     @Volatile var latestPrefs: Prefs = Prefs()
         val live: LiveSession by lazy { LiveSession(this) }
 
+    /** Puts a crash report in the phone's Downloads folder, readable even when Tarx cannot open. */
+    private fun saveCrash(text: String) {
+        if (android.os.Build.VERSION.SDK_INT < 29) return
+        runCatching {
+            val values = android.content.ContentValues().apply {
+                put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, "tarx_crash_${System.currentTimeMillis()}.txt")
+                put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "text/plain")
+            }
+            val uri = contentResolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+            if (uri != null) contentResolver.openOutputStream(uri)?.use { it.write(text.take(20000).toByteArray()) }
+        }
+    }
+
+    /** Native crashes and freezes skip the Java handler, so read why the last run ended. */
+    private fun saveLastExit() {
+        if (android.os.Build.VERSION.SDK_INT < 30) return
+        val last = getSystemService(android.app.ActivityManager::class.java)
+            .getHistoricalProcessExitReasons(packageName, 0, 1).firstOrNull() ?: return
+        val bad = intArrayOf(
+            android.app.ApplicationExitInfo.REASON_CRASH,
+            android.app.ApplicationExitInfo.REASON_CRASH_NATIVE,
+            android.app.ApplicationExitInfo.REASON_ANR,
+            android.app.ApplicationExitInfo.REASON_INITIALIZATION_FAILURE,
+        )
+        if (last.reason !in bad) return
+        val seen = getSharedPreferences("tarx_diag", Context.MODE_PRIVATE)
+        if (last.timestamp <= seen.getLong("at", 0L)) return
+        seen.edit().putLong("at", last.timestamp).commit()
+        val trace = runCatching { last.traceInputStream?.bufferedReader()?.use { it.readText() } }.getOrNull().orEmpty()
+        saveCrash("last exit reason=${last.reason} status=${last.status} ${last.description.orEmpty()}\n$trace")
+    }
+
     override fun onCreate() {
         super.onCreate()
+        val older = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            saveCrash("${t.name}\n" + android.util.Log.getStackTraceString(e))
+            older?.uncaughtException(t, e)
+        }
+        runCatching { saveLastExit() }
         SmallText.apply(resources)
         CrashGuard.start(this)
         com.tarx.app.executor.Reminders.init(this)
