@@ -20,7 +20,7 @@ object FastBrain {
     private val FORGET = Regex("(?i)\\b(clear|delete|reset) (the )?(brain|lesson) ?memory\\b")
 
     fun on(c: Context): Boolean =
-        (c.applicationContext as? com.tarx.app.TarxApp)?.let { com.tarx.app.data.SpeedMode.of(it.latestPrefs) == com.tarx.app.data.SpeedMode.INSTANT } ?: true
+        (c.applicationContext as? com.tarx.app.TarxApp)?.let { com.tarx.app.data.SpeedMode.of(it.latestPrefs) == "fastest" } ?: false
 
     private fun file(c: Context) = java.io.File(c.filesDir, "fast_memory.json")
 

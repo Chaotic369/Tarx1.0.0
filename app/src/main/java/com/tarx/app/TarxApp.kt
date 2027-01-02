@@ -25,46 +25,8 @@ class TarxApp : Application() {
     @Volatile var latestPrefs: Prefs = Prefs()
         val live: LiveSession by lazy { LiveSession(this) }
 
-    /** Puts a crash report in the phone's Downloads folder, readable even when Tarx cannot open. */
-    private fun saveCrash(text: String) {
-        if (android.os.Build.VERSION.SDK_INT < 29) return
-        runCatching {
-            val values = android.content.ContentValues().apply {
-                put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, "tarx_crash_${System.currentTimeMillis()}.txt")
-                put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "text/plain")
-            }
-            val uri = contentResolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-            if (uri != null) contentResolver.openOutputStream(uri)?.use { it.write(text.take(20000).toByteArray()) }
-        }
-    }
-
-    /** Native crashes and freezes skip the Java handler, so read why the last run ended. */
-    private fun saveLastExit() {
-        if (android.os.Build.VERSION.SDK_INT < 30) return
-        val last = getSystemService(android.app.ActivityManager::class.java)
-            .getHistoricalProcessExitReasons(packageName, 0, 1).firstOrNull() ?: return
-        val bad = intArrayOf(
-            android.app.ApplicationExitInfo.REASON_CRASH,
-            android.app.ApplicationExitInfo.REASON_CRASH_NATIVE,
-            android.app.ApplicationExitInfo.REASON_ANR,
-            android.app.ApplicationExitInfo.REASON_INITIALIZATION_FAILURE,
-        )
-        if (last.reason !in bad) return
-        val seen = getSharedPreferences("tarx_diag", Context.MODE_PRIVATE)
-        if (last.timestamp <= seen.getLong("at", 0L)) return
-        seen.edit().putLong("at", last.timestamp).commit()
-        val trace = runCatching { last.traceInputStream?.bufferedReader()?.use { it.readText() } }.getOrNull().orEmpty()
-        saveCrash("last exit reason=${last.reason} status=${last.status} ${last.description.orEmpty()}\n$trace")
-    }
-
     override fun onCreate() {
         super.onCreate()
-        val older = Thread.getDefaultUncaughtExceptionHandler()
-        Thread.setDefaultUncaughtExceptionHandler { t, e ->
-            saveCrash("${t.name}\n" + android.util.Log.getStackTraceString(e))
-            older?.uncaughtException(t, e)
-        }
-        runCatching { saveLastExit() }
         SmallText.apply(resources)
         CrashGuard.start(this)
         com.tarx.app.executor.Reminders.init(this)
@@ -84,6 +46,7 @@ class TarxApp : Application() {
             previous?.uncaughtException(t, e)
         }
         runCatching { com.tarx.app.assistant.Perf.init(this); com.tarx.app.assistant.Perf.log("app.start") }
+        android.os.Handler(mainLooper).postDelayed({ runCatching { com.tarx.app.executor.FileTools.warm(this) } }, 3_000L)   // after the first screen is up; background file index: every file search after this is instant
         com.tarx.app.assistant.AlfredMemory.warm(filesDir)
         runCatching { com.tarx.app.assistant.MicFx.init(this) }   // saved noise / echo cleaning level
         runCatching { com.tarx.app.data.SpeedLog.attachFile(java.io.File(filesDir, "speed_log.jsonl")) }   // F18
@@ -102,10 +65,10 @@ class TarxApp : Application() {
         CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
                     settings.prefs.collect {
                         latestPrefs = it
-                        com.tarx.app.executor.AccuracyFlag.on = false
-                        com.tarx.app.assistant.ScreenStream.watch = false
-                        com.tarx.app.gemini.Thinking.deep = false
-                        com.tarx.app.executor.ScreenIndex.strict = false
+                        com.tarx.app.executor.AccuracyFlag.on = com.tarx.app.data.SpeedMode.of(it) == "accuracy"
+                        com.tarx.app.assistant.ScreenStream.watch = com.tarx.app.executor.AccuracyFlag.on
+                        com.tarx.app.gemini.Thinking.deep = com.tarx.app.data.SpeedMode.of(it) == "accuracy"
+                        com.tarx.app.executor.ScreenIndex.strict = com.tarx.app.gemini.Thinking.deep
                         android.os.Handler(mainLooper).post { com.tarx.app.browser.TarxPlayer.warm(this@TarxApp) }
                         // Keep Tarx always listening (also with the screen off) when the wake word is enabled.
                     }
@@ -119,9 +82,11 @@ class TarxApp : Application() {
                 .collect { (rules, actions) -> runCatching { com.tarx.app.data.MemoryFile.write(this@TarxApp, rules, actions) } }
         }
         com.tarx.app.data.CloudSync.start(this)
+        com.tarx.app.browser.BrowserVoice.app = this
         runCatching { reportLastExit() }
         com.tarx.app.data.ExitLog.add("app started")
         runCatching { com.tarx.app.executor.ClipWatcher.start(this) }                 // clipboard history (item 7)
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch { runCatching { com.tarx.app.executor.OrganizerWatcher.refresh(this@TarxApp) } }   // auto-organizer rules (item 10)
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             runCatching { repo.installedApps() }                                       // app list
             runCatching { repo.warm() }                                                // saved actions, shortcuts, phone contacts

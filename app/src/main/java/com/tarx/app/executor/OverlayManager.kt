@@ -239,7 +239,7 @@ class OverlayManager(internal val ctx: Context) {
     fun floatingHost(): Pair<Context, Int>? = if (canDraw()) (svc ?: ctx) to overlayType() else null
 
     fun attach(s: TarxAccessibilityService) { svc = s }
-    fun detach() { main.post { hideAll() }; svc = null }
+    fun detach() { Reminders.keepTimer = true; try { BlackoutOverlay.close() } finally { Reminders.keepTimer = false }; main.post { hideAll(); svc = null } }
 
     internal fun wm(): WindowManager? = (svc ?: ctx).getSystemService(Context.WINDOW_SERVICE) as? WindowManager
     internal fun canDraw() = svc != null || Settings.canDrawOverlays(ctx)
@@ -609,7 +609,7 @@ class OverlayManager(internal val ctx: Context) {
                 contentDescription = "Pause"
                 layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginStart = dp(2); marginEnd = dp(2) }
                 addView(tPauseIcon, FrameLayout.LayoutParams(dp(13), dp(13), Gravity.CENTER))
-                setOnClickListener { }
+                setOnClickListener { BlackoutOverlay.togglePause() }
             }
             fun circleIconBtn(path: String, desc: String, trackColor: Boolean = true, onClick: () -> Unit): Pair<FrameLayout, SvgIconView> {
                 val iv = SvgIconView(c, path, filled = true)
@@ -622,9 +622,9 @@ class OverlayManager(internal val ctx: Context) {
                 }
                 return wrap to iv
             }
-            val (resetBtn, _) = circleIconBtn(SVG_RESTART, "Reset") { }
-            val (blkBtn, _) = circleIconBtn(SVG_BLACKOUT, "Blackout") { }
-            val (stopBtn, stopIv) = circleIconBtn(SVG_STOP, "Cancel", trackColor = false) { }
+            val (resetBtn, _) = circleIconBtn(SVG_RESTART, "Reset") { BlackoutOverlay.restartTimer() }
+            val (blkBtn, _) = circleIconBtn(SVG_BLACKOUT, "Blackout") { BlackoutOverlay.enterBlackoutFromMain() }
+            val (stopBtn, stopIv) = circleIconBtn(SVG_STOP, "Cancel", trackColor = false) { BlackoutOverlay.close() }
             tStopIcon = stopIv
 
             tBtns.orientation = LinearLayout.HORIZONTAL; tBtns.gravity = Gravity.CENTER_VERTICAL; tBtns.visibility = GONE
@@ -847,9 +847,15 @@ class OverlayManager(internal val ctx: Context) {
             val now = SystemClock.uptimeMillis()
             tapCount = if (now - lastTapMs <= TAP_WINDOW_MS) tapCount + 1 else 1
             lastTapMs = now
-            tappedOrb = onOrb()
-            if (tapCount == 1 && !tappedOrb && (songTitle != null || com.tarx.app.browser.NowPlaying.read(ctx) != null)) singleTap(false)
-            else postDelayed(tapAction, DOUBLE_TAP_MS)
+            when {
+                tapCount >= TAPS_FOR_BLACKOUT -> { tapCount = 0; BlackoutOverlay.enterBlackoutFromMain() }
+                else -> {
+                    tappedOrb = onOrb()
+                    // With a song, tapping anywhere outside the thumbnail opens the music card right at the overlay immediately.
+                    if (tapCount == 1 && !tappedOrb && !timerFaceShowing() && (songTitle != null || com.tarx.app.browser.NowPlaying.read(ctx) != null)) singleTap(false)
+                    else postDelayed(tapAction, DOUBLE_TAP_MS)
+                }
+            }
         }
 
         private fun onOrb(): Boolean {
@@ -861,7 +867,7 @@ class OverlayManager(internal val ctx: Context) {
         private fun singleTap(onOrb: Boolean) {
             // Tapping the thumbnail/orb toggles icon-only collapse; tapping anywhere else opens the music card right here.
             if (!onOrb && !timerFaceShowing() && (songTitle != null || com.tarx.app.browser.NowPlaying.read(ctx) != null)) {
-                com.tarx.app.browser.MusicCard.show(ctx)
+                com.tarx.app.browser.FloatingBrowser.music(ctx)
                 return
             }
             if (timerFaceShowing() && !onOrb) {
@@ -920,6 +926,7 @@ class OverlayManager(internal val ctx: Context) {
     fun applyPrefs(p: Prefs) = main.post {
         if (p.accent != lastAccentHex) refreshAccent(p.accent)
         card?.applyLook(OverlayStyle.from(p), WidgetLook.from(p.widgets))
+        FileManagerOverlay.retheme(ctx)
     }
 
     internal fun removeLiveNow() {
@@ -939,10 +946,12 @@ class OverlayManager(internal val ctx: Context) {
 
     /** Live session ended. A running timer keeps its card; otherwise the card fades away. */
     fun hideLive() {
-        LiveStatus.text.value = ""; LiveStatus.mode.value = 0
+        LiveStatus.text.value = ""; LiveStatus.mode.value = 0; BlackoutOverlay.ai("")
         main.post {
             liveTalking = false; main.removeCallbacks(idleToTimer); hideEdgeGlow(); glowAnim?.cancel(); glowAnim = null; glowColor = 0
-            hideLiveView()
+            if (BlackoutOverlay.hasTimer && !BlackoutOverlay.black) {
+                addCard(OverlayStyle.from(TarxApp.get(ctx).latestPrefs), { BlackoutOverlay.close() }, timerOnly = true)
+            } else hideLiveView()
         }
     }
 
@@ -955,7 +964,7 @@ class OverlayManager(internal val ctx: Context) {
     // ------------------------------------------------------------------ live text / modes
 
     /** Audio level 0..1 from the microphone or Tarx's voice, any thread. */
-    fun pushLiveLevel(l: Float) { com.tarx.app.assistant.OrbAudio.voice(l); card?.orb?.push(l) }
+    fun pushLiveLevel(l: Float) { com.tarx.app.assistant.OrbAudio.voice(l); card?.orb?.push(l); BlackoutOverlay.level(l) }
 
     // ------------------------------------------------------------------ glow disabled for static minimalist theme
 

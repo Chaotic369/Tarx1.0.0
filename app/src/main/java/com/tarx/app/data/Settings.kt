@@ -120,22 +120,21 @@ private fun darkWidgets(json: String): String = runCatching {
     o.toString()
 }.getOrDefault(json)
 
-/**
- * Two clean modes only — zero legacy presets or conflicting switches:
- *  - "instant": Instant Live (fastest & most accurate instantaneously: <50 ms local HotCache + Gemini Live 540px vision & zero-stall takeover)
- *  - "offline": Godspeed Offline (100% pure local offline bare-metal speed: Vosk + HotCache + OfflineBrain + local skills, zero cloud calls)
- */
+/** Speed presets. The mode is worked out from the settings, so any hand change shows as "custom". Safety settings are never touched. */
 object SpeedMode {
-    const val INSTANT = "instant"
-    const val OFFLINE = "offline"
+    data class Values(val silenceSec: Float, val turboSteps: Boolean, val autoReadScreen: Boolean)
+    val presets = mapOf(
+        "fastest" to Values(0f, true, false),
+        "balanced" to Values(0.8f, true, true),
+        "accuracy" to Values(1.5f, false, true),
+    )
+    /** True only in Accuracy mode; every extra check hangs on this, so the other modes behave as before. */
+    fun accurate(c: android.content.Context): Boolean = (c.applicationContext as? com.tarx.app.TarxApp)?.let { of(it.latestPrefs) == "accuracy" } ?: false
 
-    /** Legacy Accuracy preset removed — accuracy guards are built directly into Instant Live without slowing it down. */
-    fun accurate(c: android.content.Context): Boolean = false
-
-    fun of(p: Prefs): String = if (p.liveEngine == "local" || p.localOffline) OFFLINE else INSTANT
-
-    fun isOffline(c: android.content.Context): Boolean =
-        (c.applicationContext as? com.tarx.app.TarxApp)?.let { of(it.latestPrefs) == OFFLINE } ?: false
+    fun of(p: Prefs): String {
+        val now = Values(p.silenceSec, p.turboSteps, p.autoReadScreen)
+        return presets.entries.firstOrNull { it.value == now }?.key ?: "custom"
+    }
 }
 
 class SettingsRepo(private val ctx: Context) {
@@ -167,25 +166,17 @@ class SettingsRepo(private val ctx: Context) {
         val ap = p[K.autoPinPay] ?: false
         autoPinPayNow = ap
         userRulesCache = rules
-        val offline = (p[K.liveEngine] == "local" || p[K.liveEngine] == "system" || p[K.localOffline] == true)
-        Prefs(0f, p[K.model] ?: DEFAULT_CHAT_MODEL,
+        Prefs(0f /* always Fastest */, p[K.model] ?: DEFAULT_CHAT_MODEL, 
             p[K.volDD] ?: true, p[K.volUD] ?: false, p[K.float] ?: false, p[K.confirm] ?: true,
             p[K.gKey] != null, p[K.ext] ?: false, p[K.liveModel] ?: DEFAULT_LIVE_MODEL,
             p[K.oOpacity] ?: 96, cleanBg(p[K.oBg] ?: p[stringPreferencesKey("ov_bg_v2")]?.takeIf { it.lowercase() !in setOf("#000000", "#ffffff", "#061a10") } ?: "auto"), p[K.oText] ?: 14.5f, p[K.oRadius] ?: 20, p[K.oOrb] ?: 48, p[K.oOutline] ?: false, p[K.voiceOut] ?: "speaker", p[K.autoSave] ?: false, "#71717A",
-            if (offline) "local" else "cloud", p[K.localSpeak] ?: true, offline, p[K.askSend] ?: false, false, p[K.searchBrowser] ?: "default", p[K.tarxFirst] ?: true, true,
+            (p[K.liveEngine]?.let { if (it == "system") "local" else it } ?: "cloud"), p[K.localSpeak] ?: true, p[K.localOffline] ?: false, p[K.askSend] ?: false, false /* always Fastest */, p[K.searchBrowser] ?: "default", p[K.tarxFirst] ?: true, true /* always Fastest */,
             ap, p[K.vaultPw] != null, rules, darkWidgets(p[K.widgets] ?: "{}"), p[K.instantModel] ?: "live", com.tarx.app.assistant.Voices.clean(p[K.liveVoice]), (p[K.humourPct] ?: p[K.humour]?.let { com.tarx.app.assistant.Humour.fromLegacy(it) } ?: 25).coerceIn(0, 100))
     }
     suspend fun edit(f: (MutablePreferences) -> Unit) { ctx.store.edit { f(it) } }
     suspend fun setSpeedMode(mode: String) {
-        val m = mode.trim().lowercase()
-        val offline = m in setOf("offline", "local", "godspeed", "godspeed_offline", "system")
-        edit {
-            it[K.liveEngine] = if (offline) "local" else "cloud"
-            it[K.localOffline] = offline
-            it[K.silence] = 0f
-            it[K.turbo] = true
-            it[K.autoRead] = false
-        }
+        val v = SpeedMode.presets[mode] ?: return
+        edit { it[K.silence] = v.silenceSec; it[K.turbo] = v.turboSteps; it[K.autoRead] = v.autoReadScreen }
     }
     suspend fun setSilence(v: Float) = edit { it[K.silence] = v.coerceIn(0f, 10f) }
     suspend fun setModel(v: String) = edit { it[K.model] = v }
@@ -201,15 +192,9 @@ class SettingsRepo(private val ctx: Context) {
         suspend fun setAccent(v: String) = edit { it[K.accent] = "#71717A" }
         suspend fun setVoiceOutput(v: String) = edit { it[K.voiceOut] = if (v == "earpiece") "earpiece" else "speaker" }
         suspend fun setLiveModel(v: String) = edit { it[K.liveModel] = v.trim().removePrefix("models/") }
-    suspend fun setLiveEngine(v: String) {
-        val offline = v.lowercase() in setOf("local", "system", "offline", "godspeed")
-        edit { it[K.liveEngine] = if (offline) "local" else "cloud"; it[K.localOffline] = offline }
-    }
+    suspend fun setLiveEngine(v: String) = edit { it[K.liveEngine] = if (v == "local" || v == "system") "local" else "cloud" }
     suspend fun setLocalSpeak(v: Boolean) = edit { it[K.localSpeak] = v }
-    suspend fun setLocalOffline(v: Boolean) = edit {
-        it[K.localOffline] = v
-        it[K.liveEngine] = if (v) "local" else "cloud"
-    }
+    suspend fun setLocalOffline(v: Boolean) = edit { it[K.localOffline] = v }
     suspend fun setLiveVoice(v: String) = edit { it[K.liveVoice] = v.trim() }
     suspend fun setHumour(v: Int) = edit { it[K.humourPct] = v.coerceIn(0, 100) }
     suspend fun setInstantModel(v: String) = edit { it[K.instantModel] = if (v == "transcribe") "transcribe" else "live" }

@@ -14,7 +14,7 @@ object HotFrame {
     private class Frame(val bmp: Bitmap, val mark: ScreenStamp.Mark, val at: Long, val covered: Float, val own: List<Rect>, val w: Int = bmp.width, val h: Int = bmp.height)
     @Volatile private var frame: Frame? = null
     @Volatile private var lastTry = 0L
-    const val MIN_GAP_MS = ShotGate.GAP_MS
+    val MIN_GAP_MS = if (android.os.Build.VERSION.SDK_INT >= 34) 360L else 1_100L   // Android rate-limits screenshots
 
     /** How long until a screenshot may be taken again, [gap] apart. A change waits this out instead of being dropped. */
     fun waitMs(gap: Long): Long = (lastTry + gap - SystemClock.uptimeMillis()).coerceAtLeast(0L)
@@ -56,15 +56,11 @@ object HotFrame {
         val mark = ScreenIndex.stamp.mark()
         val (bmp, at) = ScreenStream.latest() ?: return false
         if (at + 150L < ScreenIndex.movedAt) return false
-        val wm = svc.getSystemService(android.view.WindowManager::class.java)
-        val (physW, physH) = if (android.os.Build.VERSION.SDK_INT >= 30 && wm != null) {
-            wm.maximumWindowMetrics.bounds.let { it.width() to it.height() }
-        } else {
-            android.util.DisplayMetrics().also { @Suppress("DEPRECATION") wm?.defaultDisplay?.getRealMetrics(it) }
-                .let { it.widthPixels to it.heightPixels }
+        val size = android.util.DisplayMetrics().also {
+            @Suppress("DEPRECATION") svc.getSystemService(android.view.WindowManager::class.java).defaultDisplay.getRealMetrics(it)
         }
-        val sx = physW.toFloat() / bmp.width
-        val sy = physH.toFloat() / bmp.height
+        val sx = size.widthPixels.toFloat() / bmp.width
+        val sy = size.heightPixels.toFloat() / bmp.height
         // A blocked (FLAG_SECURE) screen streams as black: there is nothing to OCR, and old text must not be kept.
         val px = IntArray(bmp.width * bmp.height)
         bmp.getPixels(px, 0, bmp.width, 0, 0, bmp.width, bmp.height)
@@ -97,7 +93,7 @@ object HotFrame {
         }
         val layer = OcrLayer((fresh + kept).distinct(), mark, System.currentTimeMillis())
         rows = now; streamLayer = layer; ScreenIndex.ocr = layer
-        frame = Frame(bmp, mark, SystemClock.uptimeMillis(), covered(own, physW, physH), own, physW, physH)
+        frame = Frame(bmp, mark, SystemClock.uptimeMillis(), covered(own, size.widthPixels, size.heightPixels), own, size.widthPixels, size.heightPixels)
         com.tarx.app.assistant.Perf.log("hotcache.ocr", SystemClock.uptimeMillis() - started, "${fresh.size} new, ${kept.size} kept, stream")
         ScreenIndex.onCache?.invoke()
         return true

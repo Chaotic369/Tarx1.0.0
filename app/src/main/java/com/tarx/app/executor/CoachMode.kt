@@ -20,6 +20,7 @@ import android.widget.TextView
 import androidx.core.content.ContextCompat
 import com.tarx.app.TarxApp
 import com.tarx.app.assistant.CoachRules
+import com.tarx.app.assistant.TodoStore
 import com.tarx.app.data.Redact
 import kotlinx.coroutines.*
 import org.json.JSONArray
@@ -148,8 +149,12 @@ object CoachMode {
             val earlier = if (p.getString("day", "") == day)
                 runCatching { JSONArray(p.getString("lines", "[]")).let { a -> List(a.length()) { a.getString(it) } } }.getOrDefault(emptyList())
                 else emptyList()
-            val pending = emptyList<String>()
-            val done = emptyList<String>()
+            val (pending, done) = withContext(Dispatchers.IO) {
+                val a = JSONArray(TodoStore.todayJson(s))
+                val all = List(a.length()) { a.getJSONObject(it) }
+                fun names(d: Boolean) = all.filter { it.optBoolean("done") == d }.map { Redact.text(it.optString("title")).take(100) }
+                names(false) to names(true)
+            }
             val tone = CoachRules.tone(earlier.size, pending.size, p.getString("gentle", "") == day)
             val app = TarxApp.get(s)
             p.edit().putLong("last", now).apply()   // also spaces out failed attempts

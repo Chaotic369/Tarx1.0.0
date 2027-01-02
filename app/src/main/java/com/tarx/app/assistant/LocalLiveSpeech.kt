@@ -17,6 +17,8 @@ import android.speech.tts.UtteranceProgressListener
 import android.util.Log
 import com.google.mediapipe.tasks.genai.llminference.LlmInference
 import com.tarx.app.TarxApp
+import com.tarx.app.executor.FileManagerOverlay
+import com.tarx.app.executor.FileTools
 import com.tarx.app.executor.OverlayManager
 import com.tarx.app.executor.TarxAccessibilityService
 import com.tarx.app.gemini.FnCall

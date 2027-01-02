@@ -260,11 +260,7 @@ class LaneEngine(
         override val turbo: Boolean get() = false
         override suspend fun settle(ms: Long) {
             val capped = if (profile.fast) minOf(ms, profile.pauseCapMs) else ms * 7 / 10
-            if (capped > 0L) com.tarx.app.executor.SettleTime.awaitQuiet(
-                maxWaitMs = capped,
-                quietMs = if (profile.fast) 55L else com.tarx.app.executor.SettleTime.ms,
-                minWaitMs = 20L
-            )
+            if (capped > 0L) d.pause(capped)
         }
     }
 

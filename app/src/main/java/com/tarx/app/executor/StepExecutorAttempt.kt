@@ -103,13 +103,13 @@ internal suspend fun StepExecutor.attemptStep(
         val tVerify = System.nanoTime()
         val evBefore = driver.lastUiEventMs()
         var readEv = -1L; var readAt = 0L
-        suspend fun pollChange(budgetMs: Long) = waitFor(budgetMs) {
-            val ev = driver.lastUiEventMs(); val now = System.currentTimeMillis()
-            if (ev == readEv && now - readAt < 90L) return@waitFor false
-            readEv = ev; readAt = now
-            driver.currentPackage() != pkgBefore || driver.keyboardTop() != kbBefore || moved(driver.root())
+        var changed = waitFor(firstLook) {
+            if (driver.currentPackage() != pkgBefore || driver.keyboardTop() != kbBefore) true else {
+                // The tree is walked only after Android reports something, or now and then for apps that report nothing.
+                val ev = driver.lastUiEventMs(); val now = System.currentTimeMillis()
+                if (ev == readEv && now - readAt < 200L) false else { readEv = ev; readAt = now; moved(driver.root()) }
+            }
         }
-        var changed = pollChange(firstLook)
         if (changed == null && !cheapFast && isWebUi && driver.lastUiEventMs() != evBefore) {
             // On browsers/WebViews, wait longer for the real touch to render instead of firing a second ACTION_CLICK/LONG_CLICK on a parent link.
             changed = waitFor(minOf(checkLimit, 900L)) { moved(driver.root()) || driver.currentPackage() != pkgBefore || driver.keyboardTop() != kbBefore }
@@ -287,11 +287,13 @@ internal suspend fun StepExecutor.attemptStep(
             }
             val setOk = targetNode.setText(full)
             if (setOk) {
-                if (waitFor(260L) { if (verified()) true else null } != null) { used = targetNode; return@waitFor true }
+                react(250)
+                if (verified()) { used = targetNode; return@waitFor true }
             }
             // Fallback for JS/React/WebView inputs that ignore ACTION_SET_TEXT or silently discard it.
             if (targetNode.pasteText(full)) {
-                if (waitFor(280L) { if (verified()) true else null } != null) { used = targetNode; return@waitFor true }
+                react(250)
+                if (verified()) { used = targetNode; return@waitFor true }
             }
             null
         } ?: throw StepFailure(ambiguousFields ?: if (barRefused) Guards.AddressBar.REFUSAL else if (hasExplicitTarget && !activatedWrapper) "Could not find editable field ${step.target?.describe()}" else "Text was not accepted by the field")

@@ -61,7 +61,7 @@ object AppVoice {
         r(Tog("volumeUpDown", false, "Volume up then down trigger"), "volume up down trigger", "volume up then down trigger")
         r(Tog("volumeDoubleDown", false, "Volume down trigger"), "double volume down trigger", "volume down trigger")
         r(Tog("localSpeak", false, "Spoken replies"), "speak replies aloud", "speak replies", "spoken replies", "voice replies")
-        r(Tog("localOffline", false, "Godspeed Offline mode"), "godspeed offline mode", "godspeed offline", "godspeed mode", "hard offline mode", "offline only mode", "offline mode")
+        r(Tog("localOffline", false, "Hard offline mode"), "hard offline mode", "hard offline", "offline only mode", "offline only", "offline mode")
         r(Tog("askBeforeSend", false, "Ask before sending"), "ask before sending messages", "ask before sending", "ask before send")
         r(Tog("autoReadScreen", false, "Read screen before replies"), "read the screen before each reply", "read screen before reply", "auto read screen")
         r(Tog("autoSaveTasks", false, "Auto save tasks"), "auto save successful tasks", "auto save tasks", "auto save")
@@ -176,6 +176,10 @@ object AppVoice {
     }
 
     private fun parse(raw: String): Cmd? {
+        HomeCards.parse(raw)?.let { (k, on) ->
+            val name = when (k) { "homeTodo" -> "To-do"; "homeStats" -> "Status bar"; else -> "To-do and status bar" }
+            return Cmd(k, "$name ${if (on) "shown" else "hidden"}.", 0L) { a -> a.live.handleTarxSetting("set", k, on.toString()) }
+        }
         val w0 = raw.lowercase().replace(NOISE, " ").trim().split(SPLIT).filter { it.isNotEmpty() }
         val flip = w0.any { it == "toggle" || it == "flip" }
         val t = w0.dropWhile { it in LEAD }.dropLastWhile { it in TAIL }.map { it.trim('.') }.filter { it.isNotEmpty() && it != "toggle" && it != "flip" }
@@ -642,8 +646,7 @@ object InstantControls {
     fun chain(ctx: Context): Boolean = prefs(ctx).getBoolean("chain", false)
 
     /** System speech only: remove every wait (silence windows, hold timers, loop pauses). Kept in its own file so "Reset controls" does not clear it. */
-    /** Always enabled across both Instant Live and Godspeed Offline modes. */
-    fun noWait(ctx: Context): Boolean = true
+    fun noWait(ctx: Context): Boolean = !com.tarx.app.data.SpeedMode.accurate(ctx) && ctx.getSharedPreferences("tarx_speech", Context.MODE_PRIVATE).getBoolean("nowait", true)
     fun setNoWait(ctx: Context, v: Boolean) { ctx.getSharedPreferences("tarx_speech", Context.MODE_PRIVATE).edit().putBoolean("nowait", v).apply() }
 
     private val APP_VERBS = setOf("open", "launch", "start")
@@ -960,6 +963,7 @@ object InstantControls {
     fun view(ctx: Context, url: String, pkg: String?, strict: Boolean = false): Boolean {
         val c: Context = TarxAccessibilityService.instance ?: ctx
         val target = com.tarx.app.executor.IntentBypass.youtubePkg(c, url, pkg)
+        if (com.tarx.app.browser.BrowserVoice.web(c, url, target)) return true
         fun go(p: String?): Boolean = runCatching {
             c.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)).apply { if (p != null) setPackage(p); addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }); true
         }.getOrDefault(false)

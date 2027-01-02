@@ -492,7 +492,7 @@ class StepExecutor(
         }
         val t0 = System.nanoTime()
         // after a failed step the longer still time must fit inside the cap
-        try { settleWaitImpl(if (SettleTime.ms > 90L) maxOf(cap, SettleTime.ms * 3) else cap) } finally { SpeedLog.record(SpeedLog.Stage.WAIT, (System.nanoTime() - t0) / 1_000_000, lastSettleNote?.let { "LOADER" }) }
+        try { settleWaitImpl(if (SettleTime.ms > 100L) maxOf(cap, SettleTime.ms * 3) else cap) } finally { SpeedLog.record(SpeedLog.Stage.WAIT, (System.nanoTime() - t0) / 1_000_000, lastSettleNote?.let { "LOADER" }) }
     }
 
     private suspend fun settleWaitImpl(maxMs: Long) {
@@ -503,11 +503,6 @@ class StepExecutor(
         var prevEv = driver.lastUiEventMs()
         val eventsWork = prevEv > 0L   // driver exposes UI events: use the lane's quiet window instead of a fixed stable time
         var sawLoader = hasVisibleLoader(curRoot)
-        // Fast event-driven settle: avoid repeated Binder tree walks when no loader or awaited target is pending.
-        if (!sawLoader && awaited == null && eventsWork && curRoot != null && maxMs <= 900L) {
-            SettleTime.awaitQuiet(maxWaitMs = minOf(maxMs, 400L), quietMs = effectiveQuietMs, minWaitMs = 25L)
-            return
-        }
         var stable = 0L
         var elapsed = 0L
         var seenAt: Bounds? = null; var held = 0
@@ -637,11 +632,13 @@ class StepExecutor(
         val t = step.target ?: return null
         if (t.text.isNullOrBlank() && t.contentDesc.isNullOrBlank() && t.viewId.isNullOrBlank()) return null
         if (step.mode.equals("append", true) || why.startsWith("AMBIGUOUS") || why.contains("password", true)) return null
-        for (name in listOf("closed the keyboard", "reset the zoom")) {
+        for (name in listOf("closed the keyboard", "reset the zoom", "scrolled down", "scrolled up")) {
             currentCoroutineContext().ensureActive()
             val fixed = when (name) {
                 "closed the keyboard" -> driver.keyboardTop() < driver.screenSize().second && driver.back()
-                else -> { repairZoom(doubleTap = false); true }
+                "reset the zoom" -> { repairZoom(doubleTap = false); true }
+                "scrolled down" -> scrollOnce("down", null, false)
+                else -> scrollOnce("up", null, false) && scrollOnce("up", null, false)
             }
             if (!fixed) continue
             react(400)

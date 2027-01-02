@@ -64,16 +64,9 @@ object AskRules {
         return out
     }
 
-    private val ROUTINE_TOOLS = setOf(
-        "read_screen", "look_screen", "scroll", "global_action", "wait_until",
-        "press_key", "device_state", "find_apps", "clipboard_history"
-    )
-    private val JSON_KEY = Regex("\"[a-zA-Z0-9_]+\"\\s*:")
-
     /** The newest ask-first rule that covers this action, or null. */
     fun matching(rules: List<String>, tool: String, args: String): String? {
-        if (rules.isEmpty() || tool in ROUTINE_TOOLS) return null
-        val w = words(JSON_KEY.replace(args, " "))
+        val w = words(args)
         val acts = actionsOf(tool, w)
         val all = w + words(tool)
         for (rule in rules.asReversed()) {

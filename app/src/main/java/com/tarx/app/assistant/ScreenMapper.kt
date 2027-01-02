@@ -83,7 +83,7 @@ object ScreenMapper {
         if (now < nextAt || asking.size >= MAX_IN_FLIGHT) return   // the worker offers again within 1 s
         val blank = tappable.filter { it.label.isBlank() }
         val unnamed = blank.isNotEmpty()
-        val image = HotFrame.fresh(2_000L, allowChanged = true) ?: ScreenStream.latest()?.first
+        val image = HotFrame.fresh(2_000L, allowChanged = true)
         if (image == null && unnamed) return   // unnamed icons cannot be named without the picture
         // an unlabelled icon under Tarx's card is not in the picture: any name given to it would be a guess
         val unseen = if (image == null) emptySet() else tappable.filter { it.label.isBlank() && HotFrame.hidden(it.cx, it.cy) }.map { it.idx }.toSet()

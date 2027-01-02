@@ -36,12 +36,7 @@ object AppRules {
         return rows.filter { it.pkg.lowercase().contains(q.replace(" ", "")) }
     }
 
-    fun human(b: Long): String {
-        val u = arrayOf("B", "KB", "MB", "GB", "TB")
-        var v = b.coerceAtLeast(0).toDouble(); var i = 0
-        while (v >= 1024 && i < u.lastIndex) { v /= 1024; i++ }
-        return if (i == 0) "${v.toLong()} B" else "%.1f %s".format(v, u[i])
-    }
+    fun human(b: Long): String = FileOps.human(b)
 
     fun describe(rows: List<AppUsage>, now: Long): String = rows.joinToString("; ") { r ->
         val last = if (r.lastUsed > 0) "${((now - r.lastUsed) / 86_400_000L).coerceAtLeast(0)} days ago" else "no record of use"

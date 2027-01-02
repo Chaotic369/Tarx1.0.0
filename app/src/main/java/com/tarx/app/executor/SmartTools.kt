@@ -27,6 +27,7 @@ object SmartStores {
     private fun dir(c: Context) = File(c.applicationContext.filesDir, "smart").also { it.mkdirs() }
     fun groups(c: Context) = GroupStore(File(dir(c), "groups.tsv"))
     fun notes(c: Context) = NoteStore(File(dir(c), "contact_notes.tsv"))
+    fun rules(c: Context) = OrgRuleStore(File(dir(c), "organizer_rules.tsv"))
     fun blocklist(c: Context) = Blocklist(File(dir(c), "blocklist.tsv"))
     @Volatile private var clip: ClipHistory? = null
     fun clips(c: Context): ClipHistory = clip ?: synchronized(this) { clip ?: ClipHistory(File(dir(c), "clip_history.tsv")).also { clip = it } }
@@ -38,18 +39,24 @@ object SmartStores {
  * Results start VERIFIED / UNCONFIRMED / NOT DONE YET / FAILED, like the other phone tools.
  */
 object SmartTools {
-    val NAMES = setOf("contact_groups", "contact_notes", "clipboard_history", "app_control", "call_stats", "block_number", "delete_texts")
+    val NAMES = setOf("smart_cleanup", "photos", "file_search", "organizer", "contact_groups", "contact_notes", "clipboard_history", "app_control", "call_stats", "block_number", "delete_texts")
 
-    suspend fun run(app: TarxApp, tool: String, a: (String) -> String): String = when (tool) {
-        "contact_groups" -> groups(app, a)
-        "contact_notes" -> notes(app, a)
-        "clipboard_history" -> clipboard(app, a)
-        "app_control" -> appControl(app, a)
-        "call_stats" -> callStats(app, a)
-        "block_number" -> blockNumber(app, a)
-        "delete_texts" -> deleteTexts(app, a)
-        else -> throw StepFailure("FAILED: unknown tool $tool.")
-    }
+    suspend fun run(app: TarxApp, tool: String, a: (String) -> String): String = try {
+        when (tool) {
+            "smart_cleanup" -> cleanup(app, a)
+            "photos" -> photos(app, a)
+            "file_search" -> fileSearch(app, a)
+            "organizer" -> organizer(app, a)
+            "contact_groups" -> groups(app, a)
+            "contact_notes" -> notes(app, a)
+            "clipboard_history" -> clipboard(app, a)
+            "app_control" -> appControl(app, a)
+            "call_stats" -> callStats(app, a)
+            "block_number" -> blockNumber(app, a)
+            "delete_texts" -> deleteTexts(app, a)
+            else -> throw StepFailure("FAILED: unknown tool $tool.")
+        }
+    } catch (e: FileFailure) { throw StepFailure(e.message ?: "FAILED") }
 
     private fun conf(a: (String) -> String) = a("confirmed").equals("true", true)
     private fun int(s: String, d: Int) = s.trim().toIntOrNull() ?: d
@@ -62,6 +69,128 @@ object SmartTools {
         ContactBook.findContact(app, name)?.let { b -> if (b.number.isNotBlank()) return b.name to b.number }
         ContactMatch.find(name, app.repo.peopleNow())?.let { h -> return h.name to h.number }
         return null
+    }
+
+    // ------------------------------------------------------------------ 2. smart cleanup
+    private fun cleanup(app: TarxApp, a: (String) -> String): String {
+        val fo = FileTools.ops(app); val sm = SmartFiles(fo, fo.root)
+        val mb = a("big_mb").trim().toDoubleOrNull() ?: 100.0
+        val plan = sm.plan(int(a("apk_days"), 7), mb)
+        val o = op(a, "scan")
+        if (o == "run" || o == "clean" || o == "do") {
+            if (plan.isEmpty) return sm.describe(plan, mb)
+            if (!conf(a)) return "NOT DONE YET. CONFIRM first: " + sm.describe(plan, mb) + " Tell the user exactly this, and only after they say yes call again with op=run and confirmed=true. Everything goes to the Tarx trash and can be restored."
+            return sm.run(plan)
+        }
+        return "SCAN ONLY, nothing was deleted. " + sm.describe(plan, mb) + (if (plan.isEmpty) "" else " Ask the user whether to clean it up.")
+    }
+
+    // ------------------------------------------------------------------ 5. photos and screenshots
+    private suspend fun photos(app: TarxApp, a: (String) -> String): String {
+        val fo = FileTools.ops(app); val sm = SmartFiles(fo, fo.root)
+        val kind = a("kind").ifBlank { "photo" }
+        val n = int(a("count"), 3)
+        return when (val o = op(a, "latest")) {
+            "latest", "list", "recent" -> {
+                val l = sm.latest(kind, n)
+                if (l.isEmpty()) "No ${kind}s found." else "VERIFIED: newest ${kind}s: " + l.joinToString("; ") { fo.displayPath(it) + " (" + FileOps.human(it.length()) + ")" }
+            }
+            "send", "share" -> {
+                val l = sm.latest(kind, n); if (l.isEmpty()) throw StepFailure("FAILED: no ${kind}s found.")
+                val who = a("contact").trim(); val appName = a("app").lowercase().trim().ifBlank { if (who.isNotBlank()) "whatsapp" else "" }
+                if (who.isNotBlank() && appName == "whatsapp" && l.size == 1) {
+                    val wa = Messaging.whatsappPkg(app); val r = Messaging.resolve(app, who)
+                    if (wa != null && r != null) {
+                        Messaging.launchFile(app, wa, FileTools.uri(app, l[0]), FileTools.mime(l[0]), r.second, "")
+                        return "UNCONFIRMED: opened WhatsApp with ${l[0].name} for ${r.first}. Now tap send, then check the screen."
+                    }
+                }
+                FileTools.shareFiles(app, l, appName) + (if (who.isNotBlank() && l.size > 1) " Pick $who in the list." else "")
+            }
+            "rename_screenshots", "rename" -> renameShots(sm)
+            "move_screenshots", "move" -> moveShots(fo, sm, a("to"))
+            "organize_screenshots", "tidy" -> renameShots(sm) + "\n" + moveShots(fo, sm, a("to"))
+            else -> throw StepFailure("FAILED: photos op must be latest, send, rename_screenshots, move_screenshots or organize_screenshots (got $o).")
+        }
+    }
+
+    private fun renameShots(sm: SmartFiles): String {
+        val dirs = sm.screenshotFolders(); if (dirs.isEmpty()) throw StepFailure("FAILED: I found no screenshot folder on this phone.")
+        val done = dirs.flatMap { sm.renameByDate(it) }
+        return if (done.isEmpty()) "VERIFIED: every screenshot already has a date name." else "VERIFIED: renamed ${done.size} screenshots by date, for example ${done.first().first} to ${done.first().second}."
+    }
+
+    private fun moveShots(fo: FileOps, sm: SmartFiles, to: String): String {
+        if (to.isBlank()) throw StepFailure("FAILED: move the screenshots to which folder? Ask the user.")
+        val dirs = sm.screenshotFolders(); if (dirs.isEmpty()) throw StepFailure("FAILED: I found no screenshot folder on this phone.")
+        val dest = fo.dirFor(to, true)
+        var moved = 0; var failed = 0
+        for (d in dirs) {
+            if (d.canonicalFile == dest.canonicalFile) continue
+            for (f in (d.listFiles() ?: emptyArray()).filter { it.isFile && SmartFiles.isImage(it) && !it.name.startsWith(".") }) {
+                if (runCatching { fo.move(f, dest) }.isSuccess) moved++ else failed++
+            }
+        }
+        return "VERIFIED: moved $moved screenshots to ${fo.displayPath(dest)}." + (if (failed > 0) " $failed could not be moved." else "") + " Say undo to put them back."
+    }
+
+    // ------------------------------------------------------------------ 6. search inside files
+    private fun fileSearch(app: TarxApp, a: (String) -> String): String {
+        val fo = FileTools.ops(app)
+        val q = a("query").ifBlank { a("pattern") }.trim(); if (q.isBlank()) throw StepFailure("FAILED: search for which words? Ask the user.")
+        val base = if (a("path").isBlank()) fo.root else fo.resolve(a("path")).let { if (it.isDirectory) it else it.parentFile!! }
+        val toks = ContentSearch.tokens(q)
+        val cands = fo.select(base, "").filter { f ->
+            val p = f.path
+            !p.contains("/Android/") && !p.contains("/.") && f.length() < 50_000_000 && (TextExtract.supports(f) || (toks.isNotEmpty() && toks.all { it in f.name.lowercase() }))
+        }
+        val r = ContentSearch().search(cands, q)
+        if (r.hits.isEmpty()) return "VERIFIED: no file contains \"$q\" (looked inside ${r.scanned} files" + (if (r.complete) "" else ", stopped at the time limit so the oldest files were not checked") + ")."
+        val top = r.hits.first().file
+        val opened = if (a("open").equals("true", true)) "\n" + FileTools.run(app, "open") { k -> if (k == "path") fo.displayPath(top) else "" } else ""
+        return "VERIFIED: ${r.hits.size} file${if (r.hits.size == 1) "" else "s"} mention it, best first:\n" +
+            r.hits.joinToString("\n") { "${fo.displayPath(it.file)} (${FileOps.human(it.file.length())}): ${it.snippet}" } +
+            (if (r.complete) "" else "\n(Stopped at the time limit; older files were not checked.)") + opened
+    }
+
+    // ------------------------------------------------------------------ 10. auto-organizer rules
+    private fun organizer(app: TarxApp, a: (String) -> String): String {
+        val st = SmartStores.rules(app)
+        return when (val o = op(a, "list")) {
+            "add", "create" -> {
+                val pat = OrgRule.normalizePattern(a("pattern")); if (pat.isBlank()) throw StepFailure("FAILED: which files? Say PDFs, images, APKs or part of a name.")
+                if (a("to").isBlank()) throw StepFailure("FAILED: move them to which folder? Ask the user.")
+                val fo = FileTools.ops(app)
+                val src = fo.dirFor(a("from").ifBlank { "Downloads" }, false)
+                val dst = fo.dirFor(a("to"), true)
+                val rule = st.add(pat, fo.displayPath(src), fo.displayPath(dst), if (a("action").lowercase().startsWith("copy")) "copy" else "move")
+                val waiting = (src.listFiles() ?: emptyArray()).count { it.isFile && Organizer.matches(rule, it) && !Organizer.isPartial(it) }
+                OrganizerWatcher.refresh(app)
+                "VERIFIED: rule saved: ${rule.describe()}. It runs by itself while Tarx is running." +
+                    (if (waiting > 0) " $waiting matching files are already in ${rule.from}; they move on the next pass, or say run organizer to do it now." else "")
+            }
+            "list", "status" -> {
+                val l = st.load()
+                if (l.isEmpty()) "No organizer rules yet." else "VERIFIED: " + l.joinToString("\n") { it.describe() } + "\nLast pass: " + OrganizerWatcher.lastRun
+            }
+            "remove", "delete" -> {
+                val q = a("id").ifBlank { a("pattern") }.trim(); if (q.isBlank()) throw StepFailure("FAILED: which rule? Say its id or its file type.")
+                val gone = st.remove(q); OrganizerWatcher.refresh(app)
+                if (gone.isEmpty()) "FAILED: no rule matches \"$q\"." else "VERIFIED: removed " + gone.joinToString("; ") { it.describe() }
+            }
+            "enable", "disable", "on", "off" -> {
+                val q = a("id").ifBlank { a("pattern") }.trim(); if (q.isBlank()) throw StepFailure("FAILED: which rule? Say its id or its file type.")
+                val on = o == "enable" || o == "on"
+                val n = st.setEnabled(q, on); OrganizerWatcher.refresh(app)
+                if (n == 0) "FAILED: no rule matches \"$q\"." else "VERIFIED: $n rule${if (n == 1) "" else "s"} turned ${if (on) "on" else "off"}."
+            }
+            "run", "now" -> {
+                val r = OrganizerWatcher.runNow(app) ?: throw StepFailure("FAILED: Tarx needs All files access to organize files.")
+                if (r.moved.isEmpty() && r.failed.isEmpty()) "VERIFIED: nothing to organize right now." + (if (r.pending > 0) " ${r.pending} files are still downloading or just arrived; they move shortly." else "")
+                else "VERIFIED: moved ${r.moved.size}: " + r.moved.take(8).joinToString("; ") + (if (r.failed.isEmpty()) "" else ". Failed: " + r.failed.take(4).joinToString("; "))
+            }
+            else -> throw StepFailure("FAILED: organizer op must be add, list, remove, enable, disable or run (got $o).")
+        }
     }
 
     // ------------------------------------------------------------------ 3. groups

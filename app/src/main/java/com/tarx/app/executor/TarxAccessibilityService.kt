@@ -60,27 +60,9 @@ class RealNode(private val n: AccessibilityNodeInfo, private val ctx: Context? =
     override fun paste() = n.performAction(AccessibilityNodeInfo.ACTION_PASTE).also { if (it) ScreenIndex.invalidate() }
     private fun clickableAncestor(): AccessibilityNodeInfo? {
         var c: AccessibilityNodeInfo? = n
-        var depth = 0
-        while (c != null && !c.isClickable && c.actionList.none { it.id == AccessibilityNodeInfo.ACTION_CLICK } && depth++ < 4) c = c.parent
-        val anc = c?.takeIf { (it.isClickable || it.actionList.any { a -> a.id == AccessibilityNodeInfo.ACTION_CLICK }) && (it == n || !it.isScrollable) }
-            ?: return null
-        if (anc == n) return anc
-        // Guard against clicking a large parent card/row (e.g. YouTube card or Settings row with separate toggle/3-dot controls):
-        // only promote to ancestor ACTION_CLICK if its area is tightly bound to the matched child and has no sibling click targets.
-        val nr = Rect(); n.getBoundsInScreen(nr)
-        val ar = Rect(); anc.getBoundsInScreen(ar)
-        val nArea = (nr.width().coerceAtLeast(1).toLong() * nr.height().coerceAtLeast(1).toLong())
-        val aArea = (ar.width().coerceAtLeast(1).toLong() * ar.height().coerceAtLeast(1).toLong())
-        if (aArea > maxOf(nArea * 5L / 2L, 140_000L)) return null
-        var clickableChildren = 0
-        for (i in 0 until anc.childCount) {
-            val ch = anc.getChild(i) ?: continue
-            if (ch.isVisibleToUser && (ch.isClickable || ch.isCheckable)) clickableChildren++
-            if (clickableChildren > 1) return null
-        }
-        return anc
+        while (c != null && !c.isClickable && c.actionList.none { it.id == AccessibilityNodeInfo.ACTION_CLICK }) c = c.parent
+        return c?.takeIf { it == n || !it.isScrollable }
     }
-    override val hasClickableAncestor: Boolean get() = clickableAncestor() != null
     private fun longClickableAncestor(): AccessibilityNodeInfo? {
         var c: AccessibilityNodeInfo? = n
         while (c != null && !c.isLongClickable && c.actionList.none { it.id == AccessibilityNodeInfo.ACTION_LONG_CLICK }) c = c.parent
@@ -97,7 +79,6 @@ class RealNode(private val n: AccessibilityNodeInfo, private val ctx: Context? =
             ScreenIndex.invalidate()
             return true
         }
-        if ((ctx as? TarxAccessibilityService)?.commitViaIme(value, replaceExisting = true) == true) return true
         val c = ctx ?: return false
         if (!ClipboardPaste.copy(c, value)) return false
         n.refresh()   // select all of what is in the field now, not what was there when it was read
@@ -125,8 +106,7 @@ class RealNode(private val n: AccessibilityNodeInfo, private val ctx: Context? =
         return n.performAction(AccessibilityNodeInfo.ACTION_PASTE).also { if (it) ScreenIndex.invalidate() }
     }
     override fun imeEnter(): Boolean =
-        ((Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && n.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)) ||
-            (ctx as? TarxAccessibilityService)?.submitViaIme() == true)
+        (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && n.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id))
             .also { if (it) ScreenIndex.invalidate() }
     override fun scroll(forward: Boolean) =
         n.performAction(if (forward) AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)
@@ -208,11 +188,11 @@ class TarxAccessibilityService : AccessibilityService() {
     fun scheduleHotRefresh(delayMs: Long = 110L, learn: Boolean = true) {
         if (learn) hotLearn.set(true)
         val active = listening()
-        // Every change is read from the picture too while a session is on (stream frames only re-read the rows that changed).
-        if (AccuracyFlag.on || active) look()
+        // While 1 FPS ScreenStream is active in Instant mode, skip continuous background ML Kit OCR (on-demand OCR still runs if a tap misses).
+        if (AccuracyFlag.on || (active && !com.tarx.app.assistant.ScreenStream.active)) look()
         val wait = when {
-            active && (urgentRefresh.get() || delayMs <= 15L) -> delayMs.coerceAtLeast(4L)
-            active -> delayMs.coerceAtLeast(8L)
+            active && (urgentRefresh.get() || delayMs <= 15L) -> delayMs.coerceAtLeast(10L)
+            active -> delayMs.coerceAtLeast(20L)
             else -> delayMs.coerceAtLeast(200L)
         }
         hotRequests.trySend(wait)
@@ -240,8 +220,8 @@ class TarxAccessibilityService : AccessibilityService() {
                 refreshNow(hotLearn.getAndSet(false))
                 val took = SystemClock.uptimeMillis() - began
                 delay(when {
-                    active && urgent -> 4L
-                    active -> took.coerceIn(5L, 20L)
+                    active && urgent -> 10L
+                    active -> took.coerceIn(15L, 55L)
                     else -> took.coerceIn(200L, 800L)
                 })
                 if (active) runCatching { com.tarx.app.assistant.ScreenMapper.offer(TarxApp.get(this@TarxAccessibilityService), hotScope) }
@@ -251,20 +231,22 @@ class TarxAccessibilityService : AccessibilityService() {
 
     private var watchJob: kotlinx.coroutines.Job? = null
 
-    /** While a session is on (and in Accuracy mode): keep reading even when Android reports no change. */
+    /** Accuracy mode: keep the hot cache reading the screen even when Android reports no change. */
     private fun startWatch() {
         if (watchJob?.isActive == true) return
         watchJob = hotScope.launch {
             while (isActive) {
-                val reading = AccuracyFlag.on || listening()
-                if (reading) {
-                    // Walk the tree only when it changed or is old; a picture is taken every round, for games
-                    // and video that change without telling Android.
-                    if (ScreenIndex.dirty || System.currentTimeMillis() - ScreenIndex.snapshot.updatedAt > 1_000L) scheduleHotRefresh(learn = false)
-                    // Only run continuous background OCR when Accuracy mode is on or ScreenStream provides 0 ms RAM frames (never burn ShotGate slots in Instant mode).
-                    if (AccuracyFlag.on || com.tarx.app.assistant.ScreenStream.active) look()
+                if (AccuracyFlag.on) {
+                    // Walk the tree only when it changed or is old; the picture is still checked every time.
+                    if (ScreenIndex.dirty || System.currentTimeMillis() - ScreenIndex.snapshot.updatedAt > 1_500L) scheduleHotRefresh(learn = false) else look()
                 }
-                delay(if (reading) ShotGate.GAP_MS else 1_000L)
+                // Without the live stream each look is a real screenshot, so leave room for the ones tools ask for.
+                delay(when {
+                    !AccuracyFlag.on -> 1_000L
+                    com.tarx.app.assistant.ScreenStream.active -> 500L
+                    android.os.Build.VERSION.SDK_INT >= 34 -> 700L
+                    else -> 1_800L
+                })
             }
         }
     }
@@ -277,7 +259,7 @@ class TarxAccessibilityService : AccessibilityService() {
         if (!listening() && !AccuracyFlag.on) return
         eyeAgain.set(true)
         if (HotFrame.onStreamFrame == null) {
-            HotFrame.onStreamFrame = { if (AccuracyFlag.on || listening()) look() }
+            HotFrame.onStreamFrame = { if (AccuracyFlag.on) look() }
         }
         if (eyeJob?.isActive == true) return
         eyeJob = hotScope.launch {
@@ -405,44 +387,6 @@ class TarxAccessibilityService : AccessibilityService() {
 
     override fun onInterrupt() {}
 
-    @androidx.annotation.RequiresApi(33)
-    override fun onCreateInputMethod() = object : android.accessibilityservice.InputMethod(this) {}
-
-    /** Direct API 33+ IME commit (no clipboard). Returns true only when an active non-password editor accepted it. */
-    internal fun commitViaIme(value: String, replaceExisting: Boolean): Boolean {
-        if (Build.VERSION.SDK_INT < 33) return false
-        return runCatching {
-            val ime = inputMethod ?: return false
-            val info = ime.currentInputEditorInfo ?: return false
-            if (!ime.currentInputStarted) return false
-            val type = info.inputType and (android.text.InputType.TYPE_MASK_CLASS or android.text.InputType.TYPE_MASK_VARIATION)
-            if (type in setOf(0x81, 0x91, 0xe1, 0x12)) return false
-            val conn = ime.currentInputConnection ?: return false
-            if (replaceExisting) conn.performContextMenuAction(android.R.id.selectAll)
-            conn.commitText(value, 1, null)
-            ScreenIndex.invalidate()
-            true
-        }.getOrDefault(false)
-    }
-
-    /** Direct API 33+ IME editor action (Search / Go / Send / Done). */
-    internal fun submitViaIme(): Boolean {
-        if (Build.VERSION.SDK_INT < 33) return false
-        return runCatching {
-            val ime = inputMethod ?: return false
-            val info = ime.currentInputEditorInfo ?: return false
-            if (!ime.currentInputStarted) return false
-            val conn = ime.currentInputConnection ?: return false
-            val action = info.imeOptions and android.view.inputmethod.EditorInfo.IME_MASK_ACTION
-            if (action in android.view.inputmethod.EditorInfo.IME_ACTION_GO..android.view.inputmethod.EditorInfo.IME_ACTION_PREVIOUS) {
-                conn.performEditorAction(action)
-                ScreenIndex.invalidate()
-                return true
-            }
-            false
-        }.getOrDefault(false)
-    }
-
     private var windowsSig = ""
     /** True when a window other than an accessibility overlay came, went, moved or changed focus. */
     private fun otherWindowsChanged(): Boolean {
@@ -473,7 +417,6 @@ class TarxAccessibilityService : AccessibilityService() {
                 AccessibilityEvent.TYPE_WINDOWS_CHANGED
             )) != 0) {
             lastUiEventMs = System.currentTimeMillis()
-            SettleTime.onUiEvent()
             ScreenIndex.invalidate(moved = (e.eventType and (
                 AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or
                 AccessibilityEvent.TYPE_WINDOWS_CHANGED or
@@ -537,7 +480,7 @@ class TarxAccessibilityService : AccessibilityService() {
         private fun realScreenSize(): Pair<Int, Int> {
             val wm = getSystemService(android.view.WindowManager::class.java)
             if (Build.VERSION.SDK_INT >= 30 && wm != null) {
-                val b = wm.maximumWindowMetrics.bounds
+                val b = wm.currentWindowMetrics.bounds
                 if (b.width() > 0 && b.height() > 0) return b.width() to b.height()
             }
             val dm = android.util.DisplayMetrics()
@@ -584,7 +527,8 @@ class TarxAccessibilityService : AccessibilityService() {
         override suspend fun ownAppInFront(): Boolean =
             rootInActiveWindow?.packageName?.toString() == packageName && root() == null
 
-        override suspend fun screenCovered(): Boolean = ownAppInFront()
+        override suspend fun screenCovered(): Boolean =
+            FileManagerOverlay.isOpen || BlackoutOverlay.black || ownAppInFront()
 
         override suspend fun currentPackage(): String? {
             val activePkg = rootInActiveWindow?.packageName?.toString()
@@ -607,44 +551,24 @@ class TarxAccessibilityService : AccessibilityService() {
             return if (r.height() > 50 && r.top > 0) r.top else Int.MAX_VALUE
         }
 
-        @Volatile private var barsCheckedAt = 0L
-
-        /** False when the point is on the navigation bar, using cached bounds refreshed every 1.5 s. */
+        /** False when the point is on the navigation bar, judged from the windows as they are now. */
         private fun clearOfBars(x: Float, y: Float, w: Int, h: Int): Boolean {
-            val now = SystemClock.uptimeMillis()
-            if (SafeArea.bars.isEmpty() || now - barsCheckedAt > 1_500L) {
-                updateSafeArea(runCatching { windows }.getOrDefault(emptyList()), w, h)
-                barsCheckedAt = now
-            }
+            updateSafeArea(runCatching { windows }.getOrDefault(emptyList()), w, h)
             return !SafeArea.blocked(x.toInt(), y.toInt())
         }
 
         override suspend fun holdPassThrough(hold: Boolean) {
             val ov = runCatching { TarxApp.get(this@TarxAccessibilityService).overlay }.getOrNull()
-            if (ov?.setGesturePassThrough(hold) == true && hold) delay(12)
-        }
-
-        private fun tapPath(fx: Float, fy: Float, w: Int, h: Int): Path {
-            val tx = (fx + 0.5f).coerceAtMost((w - 1).toFloat())
-            val ty = (fy + 0.5f).coerceAtMost((h - 1).toFloat())
-            return Path().apply { moveTo(fx, fy); lineTo(tx, ty) }
+            if (ov?.setGesturePassThrough(hold) == true && hold) delay(30)
         }
 
         override suspend fun tapAt(x: Int, y: Int): Boolean {
-            val dur = when {
-                turbo -> 26L
-                AccuracyFlag.on || HumanTap.userTapMs != null -> HumanTap.tapMs(HumanTap.freshSeed()).coerceAtMost(48L)
-                else -> 28L
-            }
-            return tapAtDuration(x, y, dur)
-        }
-
-        override suspend fun tapAtDuration(x: Int, y: Int, durationMs: Long): Boolean {
             val (w, h) = realScreenSize()
+            val seed = HumanTap.freshSeed()
             val (fx, fy) = clampPt(x, y, w, h)
             if (!clearOfBars(fx, fy, w, h)) return false
             TapMarker.show(fx.toInt(), fy.toInt())
-            return gestureAt(tapPath(fx, fy, w, h), durationMs.coerceIn(20L, 180L), fx.toInt(), fy.toInt())
+            return gesture(Path().apply { moveTo(fx, fy) }, HumanTap.tapMs(seed))
         }
 
         override suspend fun doubleTapAt(x: Int, y: Int): Boolean {
@@ -656,13 +580,11 @@ class TarxAccessibilityService : AccessibilityService() {
             val (gx, gy) = clampPt(j2x.toInt(), j2y.toInt(), w, h)
             if (!clearOfBars(fx, fy, w, h)) return false
             TapMarker.show(fx.toInt(), fy.toInt())
-            val tapDur = if (turbo) 28L else HumanTap.tapMs(seed).coerceAtMost(48L)
-            val gap = if (turbo) 60L else HumanTap.doubleGapMs(seed).coerceAtMost(85L)
-            return withPassThrough(fx.toInt(), fy.toInt()) {
-                val s1 = GestureDescription.StrokeDescription(tapPath(fx, fy, w, h), 0, tapDur)
+            return withPassThrough {
+                val s1 = GestureDescription.StrokeDescription(Path().apply { moveTo(fx, fy) }, 0, HumanTap.tapMs(seed).coerceAtMost(70))
                 if (!dispatchStrokesRaw(listOf(s1))) return@withPassThrough false
-                delay(gap)
-                val s2 = GestureDescription.StrokeDescription(tapPath(gx, gy, w, h), 0, tapDur)
+                delay(HumanTap.doubleGapMs(seed))
+                val s2 = GestureDescription.StrokeDescription(Path().apply { moveTo(gx, gy) }, 0, HumanTap.tapMs(seed + 1).coerceAtMost(70))
                 dispatchStrokesRaw(listOf(s2))
             }
         }
@@ -675,14 +597,14 @@ class TarxAccessibilityService : AccessibilityService() {
             if (!clearOfBars(fx, fy, w, h)) return false
             TapMarker.show(fx.toInt(), fy.toInt(), true)
             ScreenItemsRun.noteHold()
-            return gestureAt(tapPath(fx, fy, w, h), HumanTap.longMs(HOLD_PRESS_MS, seed), fx.toInt(), fy.toInt())
+            return gesture(Path().apply { moveTo(fx, fy) }, HumanTap.longMs(HOLD_PRESS_MS, seed))
         }
 
         override suspend fun holdAt(x: Int, y: Int, durationMs: Long): Boolean {
             if (durationMs >= 450L) ScreenItemsRun.noteHold()
             val (w, h) = realScreenSize()
             val (fx, fy) = clampPt(x, y, w, h)
-            return gestureAt(tapPath(fx, fy, w, h), HumanTap.longMs(durationMs.coerceIn(200, 10_000), HumanTap.freshSeed()).coerceAtMost(10_000), fx.toInt(), fy.toInt())
+            return gesture(Path().apply { moveTo(fx, fy) }, HumanTap.longMs(durationMs.coerceIn(200, 10_000), HumanTap.freshSeed()).coerceAtMost(10_000))
         }
 
         override suspend fun swipe(direction: String, gentle: Boolean): Boolean {
@@ -923,13 +845,7 @@ class TarxAccessibilityService : AccessibilityService() {
 
         override suspend fun pause(ms: Long) = delay(ms)
         override val turbo: Boolean get() = TarxApp.get(this@TarxAccessibilityService).latestPrefs.turboSteps
-        override suspend fun settle(ms: Long) {
-            if (turbo) {
-                SettleTime.awaitQuiet(maxWaitMs = (ms / 3).coerceIn(60L, 260L), quietMs = 55L, minWaitMs = 20L)
-            } else {
-                SettleTime.awaitQuiet(maxWaitMs = (ms * 7 / 10).coerceIn(110L, 650L), quietMs = SettleTime.ms, minWaitMs = 30L)
-            }
-        }
+        override suspend fun settle(ms: Long) = if (turbo) delay((ms / 5).coerceAtLeast(20)) else delay((ms * 7 / 10).coerceAtLeast(20))
 
         /** Enter is for search (and password unlock) only. A message always goes by its Send button. */
         override suspend fun submit(): Boolean {
@@ -1064,11 +980,10 @@ class TarxAccessibilityService : AccessibilityService() {
         return dispatchOnce(strokes.map { st -> GestureDescription.StrokeDescription(st.path, 0, st.duration, st.willContinue()) }) == 1
     }
 
-    internal suspend fun withPassThrough(x: Int? = null, y: Int? = null, block: suspend () -> Boolean): Boolean {
+    internal suspend fun withPassThrough(block: suspend () -> Boolean): Boolean {
         val ov = runCatching { TarxApp.get(this).overlay }.getOrNull()
-        val needPass = ov != null && (x == null || y == null || ov.pointHitsOverlay(x, y))
-        if (needPass && ov!!.setGesturePassThrough(true)) delay(12)
-        return try { block() } finally { if (needPass) ov?.setGesturePassThrough(false) }
+        if (ov?.setGesturePassThrough(true) == true) delay(30)
+        return try { block() } finally { ov?.setGesturePassThrough(false) }
     }
 
     /** A recorded or eased path as one unbroken stroke, so the finger never stops midway and a cut-off gesture reports failure. */
@@ -1083,10 +998,6 @@ class TarxAccessibilityService : AccessibilityService() {
     }
 
     private suspend fun gesture(path: Path, durMs: Long): Boolean = withPassThrough {
-        dispatchFresh(listOf(GestureDescription.StrokeDescription(path, 0, durMs)))
-    }
-
-    private suspend fun gestureAt(path: Path, durMs: Long, x: Int, y: Int): Boolean = withPassThrough(x, y) {
         dispatchFresh(listOf(GestureDescription.StrokeDescription(path, 0, durMs)))
     }
 }

@@ -63,7 +63,7 @@ internal suspend fun StepExecutor.scrollOnce(dir: String, amount: Float?, fast: 
     val web = ScreenIndex.hasWebView || pkg0.contains("chrome") || pkg0.contains("browser") || pkg0.contains("firefox") || pkg0.contains("brave") || pkg0.contains("edge") || pkg0.contains("opera") || pkg0.contains("webview")
     val thumb0 = if (web && !runCatching { driver.visionBlocked() }.getOrDefault(true)) runCatching { driver.regionThumb(sw / 2, sh / 2) }.getOrNull() else null
     val moved = scrollOnceRaw(dir, amount, fast, container, slow)
-    if (lastPager) { if (moved && !fast && !driver.turbo) scrollSettle(90); return moved }   // fire-and-forget reel swipes skip trailing settle
+    if (lastPager) { if (moved) scrollSettle(400); return moved }   // short-video feed: the page swipe already checked that the reel changed
     if (!moved) {
         // A web page often scrolls without its tree changing: the picture decides.
         if (thumb0 != null) {
@@ -101,20 +101,20 @@ internal suspend fun StepExecutor.scrollOnceRaw(dir: String, amount: Float?, fas
     val before = root?.signature()
     val fwd = dir == "down" || dir == "right"
     if (!slow && container == null && (dir == "up" || dir == "down") && reelFeed(root, pkg, w, h)) {
-        // Reels / Shorts: one quick full-page flick = one video. Return as soon as the next reel's content arrives.
+        // Reels / Shorts: one quick full-page flick = one video. Judge by the reel's own texts changing, not by how far a list "moved".
         lastPager = true
         val t0r = textSet(root)
-        suspend fun tryReel(strong: Boolean): Boolean {
-            val ev0 = driver.lastUiEventMs()
-            if (!reelPage(dir, w, h, strong = strong)) return false
-            driver.pause(90)
-            return waitFor(340L) {
-                if (driver.lastUiEventMs() == ev0) return@waitFor false
-                val r1 = driver.root()
-                r1?.signature() != before && !sameContent(t0r, textSet(r1))
-            } != null
+        var ok = reelPage(dir, w, h, strong = amount != null)
+        driver.pause(420)
+        var r1 = driver.root()
+        var changed = ok && r1?.signature() != before && !sameContent(t0r, textSet(r1))
+        if (!changed) {
+            ok = reelPage(dir, w, h, strong = true)
+            driver.pause(420)
+            r1 = driver.root()
+            changed = ok && r1?.signature() != before && !sameContent(t0r, textSet(r1))
         }
-        return tryReel(amount != null) || tryReel(true)
+        return changed
     }
     val ignoreThinWebStrip = isWebUi && container == null && (dir == "up" || dir == "down") && sc != null && (sc.bounds.b - sc.bounds.t) < h * 0.35f
     val targetBounds = if (sc != null && !ignoreThinWebStrip) sc.bounds.clip(w, h)
@@ -166,7 +166,7 @@ internal suspend fun StepExecutor.scrollOnceRaw(dir: String, amount: Float?, fas
     if (!ok) throw StepFailure("Nothing could be scrolled $dir")
     if (root == null) { react(350); return true }
     val changed = waitFor(if (fast) 850 else if (slow) 1300 else 950) { driver.root()?.signature() != before } != null
-    if (!changed && !isWebUi && sc != null && sc.scrollDir(dir)) {
+    if (!changed && sc != null && sc.scrollDir(dir)) {
         return waitFor(650) { driver.root()?.signature() != before } != null
     }
     return changed
@@ -205,7 +205,7 @@ internal suspend fun StepExecutor.scrollStep(step: Step): String {
             throw StepFailure("Did not find \"$q\" while scrolling $dir (reached the end)")
         }
         else -> {
-            val moved = scrollOnce(dir, step.amount, mode == "fast", container, slow = mode == "slow")
+            var moved = scrollOnce(dir, step.amount, mode == "fast", container, slow = mode == "slow")
             val pager = lastPager
             if (pager) {
                 // Reels / Shorts: scrollOnce already tried a normal and a strong full-page flick. Say plainly what happened.
@@ -214,6 +214,8 @@ internal suspend fun StepExecutor.scrollStep(step: Step): String {
                 if (streakP >= 8) return "Moved to the next reel, but that is $streakP in a row. Stop and ask the user if they want more."
                 return "Moved to the ${if (dir == "up") "previous" else "next"} reel (one full-page swipe, checked). Do not scroll again unless the user asks."
             }
+            // Nothing moved on a plain scroll: one stronger try before calling it the end of the list.
+            if (!moved && step.amount == null && mode == null) moved = scrollOnce(dir, 0.92f, false, container)
             val pct = lastScrollPct
             val howFar = when {
                 pct < 0 -> ""

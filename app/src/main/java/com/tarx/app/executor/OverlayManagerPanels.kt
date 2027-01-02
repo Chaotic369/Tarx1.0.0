@@ -212,11 +212,12 @@ internal fun OverlayManager.addCard(style: OverlayStyle, onEnd: () -> Unit, time
     v.applyLook(style, WidgetLook.from(prefs.widgets))
     v.setTimer(lastTimer)
     v.showFace(timerOnly || (timerModeOn && !forceOrbOverTimer))
-    val d = dur(540L)
+    val d = if (BlackoutOverlay.black) 0L else dur(540L)
     if (d > 0L) { v.alpha = 0f; v.scaleX = 0.94f; v.scaleY = 0.94f; v.translationY = dp(8).toFloat() }
     if (!runCatching { wm()?.addView(v, v.params) }.isSuccess) return
     card = v
-    if (d > 0L) v.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f).setDuration(0L).setInterpolator(OverlayManager.EASE_OUT).start()
+    if (BlackoutOverlay.black) v.visibility = View.INVISIBLE
+    else if (d > 0L) v.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f).setDuration(0L).setInterpolator(OverlayManager.EASE_OUT).start()
 }
 
 /** Puts a panel inside the orb card, or in the middle of the blackout screen. null removes it. */
@@ -224,11 +225,11 @@ internal fun OverlayManager.addCard(style: OverlayStyle, onEnd: () -> Unit, time
 fun OverlayManager.morph(panel: View?, wide: Boolean = false) {
     floating?.let { runCatching { wm()?.removeView(it) } }; floating = null
     card?.setPanel(null)
-    card?.visibility = View.VISIBLE
+    if (!BlackoutOverlay.black) card?.visibility = View.VISIBLE
     if (panel == null || !canDraw()) return
     val dm = ctx.resources.displayMetrics
     val c = card
-    val r = if (c != null && c.height > 0) c.surfaceRect() else null
+    val r = if (c != null && !BlackoutOverlay.black && c.height > 0) c.surfaceRect() else null
     val compact = panel.tag == "compact"
     val w = if (compact) (r?.width() ?: dp(200)).coerceIn(dp(184), dp(240)) else if (wide) dm.widthPixels - dp(24) else dp(300)
     val p = lp(Gravity.TOP or Gravity.START, 0).apply { width = w }

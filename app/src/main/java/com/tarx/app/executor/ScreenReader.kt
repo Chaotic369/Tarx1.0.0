@@ -278,9 +278,9 @@ object ScreenReader {
         return if (parts.isEmpty()) "" to false else parts.joinToString(" · ").take(80) to true
     }
 
-    /** Fast RAM-only background refresh for Hot Cache (skips 12KB string formatting, O(N^2) near-text, Fingerprint & deviceInfo IPC). */
+    /** Fast background refresh for Hot Cache (skips Fingerprint & system-service deviceInfo IPC). */
     suspend fun refreshHot(d: ScreenDriver, maxOut: Int = MAX_OUT, learn: Boolean = true) {
-        describe(d, maxOut = maxOut, allowCache = false, withFingerprints = false, learn = learn, includeDeviceInfo = false, buildDescription = false)
+        describe(d, maxOut = maxOut, allowCache = false, withFingerprints = false, learn = learn, includeDeviceInfo = false)
     }
 
     suspend fun describe(
@@ -290,7 +290,6 @@ object ScreenReader {
         withFingerprints: Boolean = AccuracyFlag.on,
         learn: Boolean = true,
         includeDeviceInfo: Boolean = true,
-        buildDescription: Boolean = true,
     ): String {
         val pkg = d.currentPackage() ?: "?"
         if (allowCache) {
@@ -396,14 +395,7 @@ object ScreenReader {
             if (omitted > 0) append("(+$omitted more elements not listed; scroll or ask for a narrower look)\n")
             if (out.size < 5) append("(few elements readable: this screen may be a canvas, video, game or image. Call look_screen.)\n")
         }
-        val topHeader = out.filter { it.label.isNotBlank() && it.cy < (h * 0.18f).toInt() }
-            .map { it.label }
-            .distinct()
-            .take(5)
-            .joinToString(" > ")
-            .take(90)
         val extraHead = buildString {
-            if (topHeader.isNotEmpty()) append(" top_header=\"$topHeader\"")
             if (focusLabel.isNotEmpty()) append(" focus=\"$focusLabel\"")
             if (webFound) append(" webview=true")
             if (loaderFound) append(" loading=true")
@@ -418,34 +410,32 @@ object ScreenReader {
             if (read.isNotBlank()) out[i] = n.copy(aliases = n.aliases + read, seen = read)
         }
         val handled = ElementHandles.assign(out)
-        val finalText = if (!buildDescription) "" else {
-            // the AI is shown the same names the phone answers to
-            // Same-named controls also carry the text beside them ("add" next to which dish).
-            val texts = handled.filter { it.label.isNotEmpty() && it.numbered == null && !it.editable && it.bounds.area < w.toLong() * h / 4 }
-            var told = 0
-            val extra = handled.associate { n ->
-                var s = ""
-                n.numbered?.let { name ->
-                    s += " name=\"$name\""
-                    if (told++ < 40) {
-                        val tall = maxOf(n.bounds.b - n.bounds.t, h / 20)
-                        val near = texts.filter { it.cy >= n.bounds.t - tall * 2 && it.cy <= n.bounds.b + tall / 2 && it.label != n.label }
-                            .sortedBy { kotlin.math.abs(it.cy - n.cy) * 2 + kotlin.math.abs(it.cx - n.cx) / 4 }
-                            .take(2).joinToString(" | ") { it.label.replace('"', ' ').take(40) }
-                        if (near.isNotEmpty()) s += " near=\"$near\""
-                    }
+        // the AI is shown the same names the phone answers to
+        // Same-named controls also carry the text beside them ("add" next to which dish).
+        val texts = handled.filter { it.label.isNotEmpty() && it.numbered == null && !it.editable && it.bounds.area < w.toLong() * h / 4 }
+        var told = 0
+        val extra = handled.associate { n ->
+            var s = ""
+            n.numbered?.let { name ->
+                s += " name=\"$name\""
+                if (told++ < 40) {
+                    val tall = maxOf(n.bounds.b - n.bounds.t, h / 20)
+                    val near = texts.filter { it.cy >= n.bounds.t - tall * 2 && it.cy <= n.bounds.b + tall / 2 && it.label != n.label }
+                        .sortedBy { kotlin.math.abs(it.cy - n.cy) * 2 + kotlin.math.abs(it.cx - n.cx) / 4 }
+                        .take(2).joinToString(" | ") { it.label.replace('"', ' ').take(40) }
+                    if (near.isNotEmpty()) s += " near=\"$near\""
                 }
-                n.seen?.let { s += " ocr=\"$it\"" }   // last: the settle check drops it
-                n.idx to s
             }
-            val body = sb.toString().lineSequence().filter { line ->
-                (line.removePrefix("#").substringBefore(' ').toIntOrNull() ?: 0) <= maxOut
-            }.joinToString("\n") { line ->
-                line + line.removePrefix("#").substringBefore(' ').toIntOrNull()?.let { extra[it] }.orEmpty()
-            }
-            val rawText = head + extraHead + "\n" + body + foot
-            if (rawText.length <= MAX_CHARS) rawText else rawText.take(MAX_CHARS) + "\n(truncated)"
+            n.seen?.let { s += " ocr=\"$it\"" }   // last: the settle check drops it
+            n.idx to s
         }
+        val body = sb.toString().lineSequence().filter { line ->
+            (line.removePrefix("#").substringBefore(' ').toIntOrNull() ?: 0) <= maxOut
+        }.joinToString("\n") { line ->
+            line + line.removePrefix("#").substringBefore(' ').toIntOrNull()?.let { extra[it] }.orEmpty()
+        }
+        val rawText = head + extraHead + "\n" + body + foot
+        val finalText = if (rawText.length <= MAX_CHARS) rawText else rawText.take(MAX_CHARS) + "\n(truncated)"
 
         ScreenIndex.publish(pkg, handled, finalText, webFound, loaderFound, mark,
             complete = omitted == 0 && visited <= MAX_VISIT && rawVisited <= MAX_VISIT + 600)

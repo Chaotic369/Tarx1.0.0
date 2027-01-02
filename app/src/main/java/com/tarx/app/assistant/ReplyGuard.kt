@@ -67,14 +67,6 @@ object ReplyGuard {
     @Synchronized fun tried(tool: String) { if (tool in TREE_TOOLS) blind = false }
     @Synchronized fun mayNudgeRefusal(): Boolean = if (refuseNudges >= 2) false else { refuseNudges++; true }
 
-    /** Model told the user to tap/click/swipe manually instead of executing it itself. */
-    @Volatile private var handoffNudges = 0
-    private val HANDOFF = Regex("""(?i)\b(?:please|kindly|you(?:'ll)?\s+(?:need\s+to|can|should)|go\s+ahead\s+and|just)\s+(?:tap|click|press|swipe|scroll|open|select)\b|\b(?:tap|click|press)\s+(?:it|that|this|on\s+\w+)\s+(?:yourself|manually)\b|\b(?:aap|khud)\b[^.?!]{0,35}\b(?:tap|click|press|khol|swipe)\s*(?:kar|karo|kijiye|dijiye)""")
-    private val HANDOFF_OK = Regex("""(?i)\b(?:captcha|not a robot|human|otp|password|pin|passcode|biometric|fingerprint)\b""")
-    fun handedToUser(reply: String): Boolean =
-        reply.isNotBlank() && !reply.trimEnd().endsWith("?") && HANDOFF.containsMatchIn(reply) && !HANDOFF_OK.containsMatchIn(reply)
-    @Synchronized fun mayNudgeHandoff(): Boolean = if (handoffNudges >= 1) false else { handoffNudges++; true }
-
     /** True when the user asked Tarx to look/check, and no fresh read_screen/look_screen has happened since that request (or since its last action). */
     fun lookMissing(userText: String): Boolean =
         userText.isNotBlank() && LOOK_ASK.containsMatchIn(userText) && (lookCount == 0 || (actions > 0 && !lookedSince))
@@ -121,7 +113,7 @@ object ReplyGuard {
     }
 
     /** The user spoke again: a new request starts with no evidence. */
-    @Synchronized fun reset() { evidence.setLength(0); corrections = 0; kept = 0; teachNudges = 0; refuseNudges = 0; handoffNudges = 0; blind = false; lookCount = 0; lookNudges = 0; lastBad = false; unverifiedBad = false; actions = 0; lookedSince = true; RetryBudget.reset(); Decide.newRequest() }
+    @Synchronized fun reset() { evidence.setLength(0); corrections = 0; kept = 0; teachNudges = 0; refuseNudges = 0; blind = false; lookCount = 0; lookNudges = 0; lastBad = false; unverifiedBad = false; actions = 0; lookedSince = true; RetryBudget.reset(); Decide.newRequest() }
 
     @Synchronized fun evidence(): String = evidence.toString()
 

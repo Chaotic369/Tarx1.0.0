@@ -71,7 +71,9 @@ internal suspend fun LiveSession.handleTarxSettingImpl(action: String, rawKey: S
             "floatingButton=${p.floatingButton}, searchBrowser=${p.searchBrowser}, " +
             "accent=${p.accent}, overlayOpacity=${p.overlayOpacity}, overlayBg=${p.overlayBg}, overlayText=${p.overlayText}, " +
             "overlayRadius=${p.overlayRadius}, overlayOrb=${p.overlayOrb}, overlayOutline=${p.overlayOutline}, " +
-                                    "musicCard=${wObj.optBoolean("music", true)}, " +
+            "timerColor=${wObj.optString("time", "#FF453A")}, timerLabelColor=${wObj.optString("label", "#FFFFFF")}, timerSize=${wObj.optInt("size", 34)}, " +
+            "captionColor=${wObj.optString("cap", "#111827")}, blackoutDim=${wObj.optInt("dim", 100)}, blackoutOrb=${wObj.optBoolean("orb", true)}, " +
+            "musicCard=${wObj.optBoolean("music", true)}, " +
             "model=${p.model}, liveModel=${p.liveModel}"
     }
 
@@ -124,15 +126,12 @@ internal suspend fun LiveSession.handleTarxSettingImpl(action: String, rawKey: S
     val vl = rawValue.trim().lowercase()
     val boolVal = vl in setOf("true", "on", "yes", "1", "enable", "enabled", "show")
     when (k) {
-        "liveengine", "engine", "mode", "speedmode" -> {
-            val offline = vl.contains("offline") || vl.contains("local") || vl.contains("godspeed")
-            switchEngine(if (offline) "offline" else "instant")
-            return if (offline) "Switched to Godspeed Offline mode." else "Switched to Instant Live mode."
+        "liveengine", "engine", "mode" -> {
+            val eng = if (vl.contains("local") || vl.contains("fast") || vl.contains("offline")) "local" else "cloud"
+            switchEngine(eng)
+            return if (eng == "local") "Switched to fastest local mode." else "Switched to Gemini intelligence mode."
         }
-        "localoffline", "offline", "offlineonly", "hardoffline", "hardofflinemode", "godspeed", "godspeedoffline" -> {
-            switchEngine(if (boolVal) "offline" else "instant")
-            return if (boolVal) "Switched to Godspeed Offline mode." else "Switched to Instant Live mode."
-        }
+        "localoffline", "offline", "offlineonly", "hardoffline", "hardofflinemode" -> { s.setLocalOffline(boolVal); return "Hard offline mode set to $boolVal." }
         "localspeak", "speak", "tts" -> { s.setLocalSpeak(boolVal); return "Speak replies aloud set to $boolVal." }
         "geminivoice", "voicename", "voice" -> {
             val list = Voices.available(app.settings.geminiKey().orEmpty(), p.liveModel)

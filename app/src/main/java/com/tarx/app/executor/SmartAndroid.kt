@@ -58,6 +58,46 @@ object ClipWatcher {
     }
 }
 
+/**
+ * Item 10: runs the auto-organizer rules by itself. Watches every rule's source folder; a short while after something lands
+ * (so a download can finish) one pass applies all rules. A slow timer is the safety net. Works while Tarx's process is running.
+ */
+object OrganizerWatcher {
+    private val observers = ArrayList<FileObserver>()
+    private val io = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "tarx-organizer").apply { isDaemon = true } }
+    @Volatile private var pending: ScheduledFuture<*>? = null
+    @Volatile private var ctx: Context? = null
+    @Volatile private var timer = false
+    @Volatile var lastRun: String = "not run yet"
+
+    @Synchronized fun refresh(c: Context) {
+        ctx = c.applicationContext
+        observers.forEach { runCatching { it.stopWatching() } }; observers.clear()
+        val fo = FileTools.opsOrNull(c) ?: return
+        val dirs = SmartStores.rules(c).load().filter { it.enabled }.map { it.from }.distinct().map { File(fo.root, it) }.filter { it.isDirectory }
+        for (d in dirs) {
+            @Suppress("DEPRECATION")
+            val o = object : FileObserver(d.path, FileObserver.CLOSE_WRITE or FileObserver.MOVED_TO or FileObserver.CREATE) { override fun onEvent(event: Int, path: String?) { if (path != null) schedule() } }
+            o.startWatching(); observers += o
+        }
+        if (!timer && dirs.isNotEmpty()) { timer = true; io.scheduleWithFixedDelay(Runnable { runCatching { runNow(null) } }, 5, 5, TimeUnit.MINUTES) }
+        if (dirs.isNotEmpty()) schedule()
+    }
+
+    private fun schedule() { pending?.cancel(false); pending = io.schedule(Runnable { runCatching { runNow(null) } }, 20, TimeUnit.SECONDS) }
+
+    /** One pass over all rules. Null when All files access is not granted. */
+    fun runNow(c: Context?): OrganizerRun? {
+        val app = c?.applicationContext ?: ctx ?: return null
+        val fo = FileTools.opsOrNull(app) ?: return null
+        val rules = SmartStores.rules(app).load()
+        if (rules.none { it.enabled }) return OrganizerRun(emptyList(), emptyList(), 0)
+        val r = synchronized(this) { Organizer(fo, fo.root).apply(rules) }
+        if (r.pending > 0) schedule()
+        lastRun = java.text.SimpleDateFormat("d MMM h:mm a", java.util.Locale.getDefault()).format(java.util.Date()) + ": moved ${r.moved.size}" + (if (r.failed.isEmpty()) "" else ", ${r.failed.size} failed")
+        return r
+    }
+}
 
 /** Item 8: installed apps as numbers for [AppRules]. */
 object AppInventory {
