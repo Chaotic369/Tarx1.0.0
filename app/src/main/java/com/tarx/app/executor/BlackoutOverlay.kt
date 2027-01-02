@@ -322,10 +322,7 @@ object BlackoutOverlay {
         return tool in SCREEN_TOOLS
     }
 
-    fun command(op: String, seconds: String, label: String): String =
-        try { runCommand(op, seconds, label) } finally { Reminders.timer() }
-
-    private fun runCommand(op: String, seconds: String, label: String): String {
+    fun command(op: String, seconds: String, label: String): String {
         val s = svc() ?: throw StepFailure("FAILED: the accessibility service is off.")
         val cleanLabel = label.trim().take(40)
         return when (op.trim().lowercase(Locale.US)) {
@@ -639,7 +636,6 @@ object BlackoutOverlay {
         else timerPausedAtMs = now
         lastPushedClock = ""
         if (black) pushTimerToWeb()
-        Reminders.timer()
     }
 
     fun restartTimer() {
@@ -649,7 +645,6 @@ object BlackoutOverlay {
         if (timerPausedAtMs > 0L) timerPausedAtMs = now
         lastPushedClock = ""
         if (black) pushTimerToWeb()
-        Reminders.timer()
     }
 
     fun enterBlackoutFromMain() {
@@ -750,7 +745,6 @@ object BlackoutOverlay {
             } ?: run { black = false }
             detachWebNow(destroy = (s == null))
         }
-        Reminders.timer()
     }
 
     private fun detachWebNow(destroy: Boolean) {

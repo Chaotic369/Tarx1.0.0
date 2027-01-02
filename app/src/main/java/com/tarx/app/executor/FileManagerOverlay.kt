@@ -245,7 +245,7 @@ object FileManagerOverlay {
     /** A task is starting: pop the sheet up (already looking at the right folder) and show the working line. */
     fun begin(c: Context, hint: () -> String?) {
         busy++
-        if (!isOpen && (System.currentTimeMillis() < quietUntil || !com.tarx.app.assistant.OwnApps.files(c))) return
+        if (!isOpen && System.currentTimeMillis() < quietUntil) return
         if (!isOpen) { val h = norm(hint() ?: ""); if (!show(c, h)) { busy--; return } }
         card?.busy()
         ev("busy", JSONObject().put("on", true))

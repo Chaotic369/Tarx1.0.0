@@ -1,0 +1,71 @@
+/* Polish: soft tints, flat grouped lists */
+.btn:not(.g):not(.d),.chip.p{background:color-mix(in srgb,var(--ac) 18%,transparent);color:color-mix(in srgb,var(--ac) 80%,var(--tx))}
+.chip{background:color-mix(in srgb,var(--tx) 6%,transparent)}
+.chip.p{box-shadow:0 0 0 1px color-mix(in srgb,var(--ac) 40%,transparent) inset}
+.sw.on{background:color-mix(in srgb,var(--ac) 42%,var(--sf))}
+.sw.on::after{background:var(--ac)}
+/* settings: no boxes, hairline rows */
+#setb .slist,#setb .card,#setb .accb>.card{background:none;border-radius:0;box-shadow:none}
+#setb .acc.open .acch{background:none}
+#setb .accb>.card{padding:12px 0}
+#setb .accb>.row{padding:10px 0;min-height:52px;gap:12px}
+#setb .accb>.row+.row,#setb .accb>.card+.card{border-top:1px solid var(--line)}
+.pl-ic{width:30px;height:30px;flex:none;border-radius:10px;display:grid;place-items:center;background:color-mix(in srgb,var(--c,var(--ac)) 14%,transparent);color:var(--c,var(--ac))}
+.pl-ic svg.i{width:16px;height:16px}
+/* tutorial */
+.tu-row,.tu-pad{background:none}
+.tu-row{border-radius:0;padding:12px 2px}
+.tu-row+.tu-row{border-top:1px solid var(--line)}
+#tuP{gap:0!important}
+.tu-pad{border:1px dashed var(--line2)}
+.tu-badge{align-self:center;width:52px;height:52px;border-radius:17px}
+.tu-badge svg.i{width:24px;height:24px}
+#tuB{background:color-mix(in srgb,var(--ac) 45%,var(--sf));border:2px solid var(--ac)}
+#spC .row .btn{box-shadow:none}
+/* no icon boxes, no background glow */
+.pl-ic,.acci{background:none!important}
+.slist>.btn::before{background:radial-gradient(circle,var(--c) 0 5px,transparent 6px)!important}
+#acglow{display:none!important}
+.tu-badge{color:var(--ac)}
+/* tints in both themes */
+html[data-theme] .btn:not(.g):not(.d),html[data-theme] .chip.p,html[data-theme] .accpb{background:color-mix(in srgb,var(--ac) 18%,transparent)!important;color:color-mix(in srgb,var(--ac) 75%,var(--tx))!important}
+html[data-theme] .sw.on{background:color-mix(in srgb,var(--ac) 42%,var(--sf))!important}
+html[data-theme] .sw.on::after{background:var(--ac)!important}
+html[data-theme] body #nvfab:not(.live),html[data-theme] .seg button.p,html[data-theme] .npb #npp,html[data-theme] .npr #npp2,html[data-theme] #msgs .m.u,html[data-theme] .chk.on,html[data-theme] .cpdone,html[data-theme] #setb>.card>.chips .chip.p{background:color-mix(in srgb,var(--ac) 22%,var(--sf))!important;color:color-mix(in srgb,var(--ac) 75%,var(--tx))!important}
+#setupBox .card{background:color-mix(in srgb,var(--ac) 9%,transparent)!important}
+/* flat background: no glows or blobs */
+#tu::before,#tu::after,#acglow{display:none!important;content:none!important}
+html[data-theme]{--glass:color-mix(in srgb,var(--tx) 5%,var(--bg));--rim:none;--sh:none}
+.acch,#acts .bar{background-image:none!important}
+/* no outlines */
+*:not(#spH):not(:focus-visible){outline:0!important;box-shadow:none!important}
+*:not(:focus-visible){border-color:transparent!important}
+#setb .accb>.row+.row,#setb .accb>.card+.card,.tu-row+.tu-row{border-top-color:var(--line)!important}
+.slist>.btn::after{border-color:var(--tx3)!important}
+.tu-dots button.on{transform:scale(1.25)}
+/* line icons */
+svg.t{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;vertical-align:-4px}
+.tu-badge svg.t{width:34px;height:34px;stroke-width:1.6}
+.pl-ic svg.t{width:21px;height:21px}
+/* toggles */
+.sw{width:52px;height:30px;border-radius:99px}
+html[data-theme] .sw{background:color-mix(in srgb,var(--tx) 13%,var(--bg))!important}
+html[data-theme] .sw::after{top:5px;left:5px;width:20px;height:20px;background:var(--tx3)!important;transition:transform .26s var(--ease),width .18s,background-color .2s}
+html[data-theme] .sw:active::after{width:25px}
+html[data-theme] .sw.on{background:color-mix(in srgb,var(--ac) 34%,var(--bg))!important}
+html[data-theme] .sw.on::after{transform:translateX(22px);background:var(--ac)!important}
+html[data-theme] .sw.on:active::after{transform:translateX(17px)}
+/* one neutral grey set for dark */
+html:root[data-theme=dark]{--bg:#0c0c0c;--sf:#1c1c1c;--sf2:#282828;--sf3:#363636;--dockbg:#1c1c1c;--glass:#1c1c1c;--tx2:#b8b8b8;--tx3:#8a8a8a}
+/* settings: every group is the same rounded surface */
+html[data-theme] #setb>.card,html[data-theme] #setb .slist,html[data-theme] #setupBox .card{background:var(--sf)!important;border-radius:22px!important}
+html[data-theme] #setb>.card{padding:16px}
+html[data-theme] #setb .slist{overflow:hidden}
+html[data-theme] #setb .slist>.acc{background:none!important;border-radius:0!important}
+html[data-theme] #setb .slist>.acc+.acc{border-top:1px solid var(--line)!important}
+.tu-row>.sw{flex:none}
+
+/* light mode: solid accent pill so the open tab is unmistakable */
+html[data-theme=light] body #ph #nv#nv .lgs{background:var(--ac)!important;border:0!important}
+html[data-theme=light] body #ph #nv#nv button.on,
+html[data-theme=light] body #ph #nv#nv button.on :is(.ni,.nl){color:var(--ac-fg)!important}

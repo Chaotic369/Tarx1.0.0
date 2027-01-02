@@ -10,7 +10,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 
-/** Compact floating music card. Opens right at the overlay's position; tap any empty spot to minimise back to the pill. */
+/** The small music card. A tap on any empty part of it minimises it; the full screen button opens [LyricsPanel]. */
 internal object MusicCard {
     private const val EXPAND = "M4 9V4H9 M15 4H20V9 M20 15V20H15 M9 20H4V15"
 
@@ -18,26 +18,15 @@ internal object MusicCard {
         val c = k.c
         val main = Handler(Looper.getMainLooper())
         var track = NowPlaying.read(c)
-        val scale = (com.tarx.app.TarxApp.get(c).latestPrefs.overlayOrb.coerceIn(40, 100) / 48f).coerceIn(0.88f, 1.45f)
-        fun sd(v: Float) = k.dp((v * scale).toInt().coerceAtLeast(1))
-
-        val padH = sd(9f); val padT = sd(8f); val padB = sd(6f)
-        val root = k.column().apply { background = k.panel(); setPadding(padH, padT, padH, padB); isClickable = true }
-        val art = ImageView(c).apply { scaleType = ImageView.ScaleType.CENTER_CROP; background = k.round(k.soft, 8); clipToOutline = true }
-        // the corner shape is set here, not taken from the background, so a new picture never shows square first
-        art.outlineProvider = object : android.view.ViewOutlineProvider() {
-            override fun getOutline(v: View, o: android.graphics.Outline) {
-                o.setRoundRect(0, 0, v.width, v.height, k.dp(com.tarx.app.executor.cornerFor(c, 8)).toFloat())
-            }
-        }
+        val root = k.column().apply { background = k.panel(); setPadding(k.dp(12), k.dp(12), k.dp(12), k.dp(10)); isClickable = true }
+        val art = ImageView(c).apply { scaleType = ImageView.ScaleType.CENTER_CROP; background = k.round(k.soft, 10); clipToOutline = true }
         val note = k.icon(Icons.NOTE, k.mute)
-        val coverSize = sd(32f)
         val cover = FrameLayout(c).apply {
-            addView(note, FrameLayout.LayoutParams(sd(14f), sd(14f), Gravity.CENTER))
+            addView(note, FrameLayout.LayoutParams(k.dp(18), k.dp(18), Gravity.CENTER))
             addView(art, -1, -1)
         }
-        val name = k.text("", 11.5f * scale.coerceAtMost(1.25f), k.ink, true, 1)
-        val by = k.text("", 9.5f * scale.coerceAtMost(1.25f), k.mute, lines = 1)
+        val name = k.text("", 12.5f, k.ink, true, 1)
+        val by = k.text("", 10.5f, k.mute, lines = 1)
 
         var repeatIcon: com.tarx.app.executor.SvgIconView? = null
         fun paintRepeat() {
@@ -45,26 +34,23 @@ internal object MusicCard {
             icon.setPath(if (Repeat.mode == Repeat.ONCE) Repeat.ONCE_ICON else Repeat.LOOP_ICON)
             icon.setColor(if (Repeat.mode != Repeat.OFF) k.accent else androidx.core.graphics.ColorUtils.setAlphaComponent(name.currentTextColor, 130))
         }
-        val icSm = (12f * scale.coerceAtMost(1.25f)).toInt()
-        val icMd = (13f * scale.coerceAtMost(1.25f)).toInt()
-        val icPlay = (15f * scale.coerceAtMost(1.25f)).toInt()
-        val repeat = k.button(Repeat.LOOP_ICON, "Repeat: off, loop, once", k.ink, icMd) { Repeat.next(c); paintRepeat() }
+        val repeat = k.button(Repeat.LOOP_ICON, "Repeat: off, loop, once", k.ink, 15) { Repeat.next(c); paintRepeat() }
         repeatIcon = repeat.getChildAt(0) as com.tarx.app.executor.SvgIconView
-        val shut = k.button(Icons.CLOSE, "Close", size = icSm) { close() }
-        val expand = k.button(EXPAND, "Full screen", k.ink, icSm) { LyricsPanel.show(c, true) }   // the card stays underneath
+        val shut = k.button(Icons.CLOSE, "Close", size = 13) { close() }
+        val expand = k.button(EXPAND, "Full screen", k.ink, 12) { LyricsPanel.show(c, true) }   // the card stays underneath
         val head = k.row().apply {
-            addView(cover, LinearLayout.LayoutParams(coverSize, coverSize))
-            addView(k.column().apply { k.put(this, name); k.put(this, by, 2) }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = sd(8f) })
-            addView(shut, LinearLayout.LayoutParams(sd(22f), sd(24f)))
+            addView(cover, LinearLayout.LayoutParams(k.dp(40), k.dp(40)))
+            addView(k.column().apply { k.put(this, name); k.put(this, by, 4) }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = k.dp(10) })
+            addView(shut, LinearLayout.LayoutParams(k.dp(26), k.dp(32)))
         }
         root.addView(head, -1, -2)
-        root.setOnClickListener { close() }   // tapping any empty part of the card minimises it back to the pill
+        root.setOnClickListener { close() }   // the same spot that opened the card minimises it
 
         var share = 0f
         var track1 = k.soft
         var track2 = k.accent
         val bar = object : View(c) {
-            private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = k.dp(2).coerceAtLeast(2).toFloat(); strokeCap = Paint.Cap.ROUND }
+            private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = k.dp(3).toFloat(); strokeCap = Paint.Cap.ROUND }
             override fun onDraw(g: Canvas) {
                 val y = height / 2f
                 val from = paint.strokeWidth / 2
@@ -74,20 +60,18 @@ internal object MusicCard {
             }
         }
         var play: com.tarx.app.executor.SvgIconView? = null
-        val playButton = k.button(Icons.PLAY, "Play or pause", k.ink, icPlay, true) { track?.let { NowPlaying.toggle(it) } }
+        val playButton = k.button(Icons.PLAY, "Play or pause", k.ink, 18, true) { track?.let { NowPlaying.toggle(it) } }
         play = playButton.getChildAt(0) as com.tarx.app.executor.SvgIconView
-        val btnH = sd(26f)
-        fun btnLp() = LinearLayout.LayoutParams(0, btnH, 1f)
         val controls = k.row().apply {
             gravity = Gravity.CENTER
-            addView(repeat, btnLp())
-            addView(k.button(Icons.PREV, "Previous", k.ink, icMd, true) { track?.let { NowPlaying.previous(it) } }, btnLp())
-            addView(playButton, btnLp())
-            addView(k.button(Icons.NEXT, "Next", k.ink, icMd, true) { track?.let { NowPlaying.next(it) } }, btnLp())
-            addView(expand, btnLp())
+            addView(repeat, LinearLayout.LayoutParams(k.dp(40), k.dp(32)))
+            addView(k.button(Icons.PREV, "Previous", k.ink, 14, true) { track?.let { NowPlaying.previous(it) } }, LinearLayout.LayoutParams(k.dp(40), k.dp(32)))
+            addView(playButton, LinearLayout.LayoutParams(k.dp(40), k.dp(32)))
+            addView(k.button(Icons.NEXT, "Next", k.ink, 14, true) { track?.let { NowPlaying.next(it) } }, LinearLayout.LayoutParams(k.dp(40), k.dp(32)))
+            addView(expand, LinearLayout.LayoutParams(k.dp(40), k.dp(32)))
         }
-        val player = k.column().apply { k.put(this, bar, 0, sd(7f)); k.put(this, controls, 2) }
-        root.addView(player, LinearLayout.LayoutParams(-1, -2).apply { topMargin = sd(5f) })
+        val player = k.column().apply { k.put(this, bar, 0, k.dp(10)); k.put(this, controls, 4) }
+        root.addView(player, LinearLayout.LayoutParams(-1, -2).apply { topMargin = k.dp(8) })
 
         // ---- the blurred cover behind the card, with buttons in its colour ----
         var wornKey = ""   // other apps give a new Bitmap object on every read, so the song's name decides, not the object
@@ -99,7 +83,7 @@ internal object MusicCard {
             val sig = song + if (art != null) "+" else "-"
             if (sig == wornKey) return
             wornKey = sig
-            val back = art?.let { BlurArt(it, k.dp(com.tarx.app.executor.cornerFor(c, 16)).toFloat()) }
+            val back = art?.let { BlurArt(it, k.dp(com.tarx.app.executor.cornerFor(c, 20)).toFloat()) }
             root.background = back ?: k.panel()
             root.clipToOutline = back != null
             val ink = if (back != null) android.graphics.Color.WHITE else k.ink
@@ -116,7 +100,6 @@ internal object MusicCard {
             name.text = LyricsMatch.display(t.title)
             by.text = t.artist.removeSuffix(" - Topic")
             art.setImageBitmap(t.art)
-            art.invalidateOutline()
             dress(t.art, t.title + "\n" + t.artist)
             paintRepeat()
             share = if (t.length > 0L) (t.position.toFloat() / t.length).coerceIn(0f, 1f) else 0f

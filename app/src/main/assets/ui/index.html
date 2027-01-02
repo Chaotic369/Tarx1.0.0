@@ -70,7 +70,7 @@ html[data-theme=light] #acglow{background:radial-gradient(85% 85% at 50% 0%,colo
 #banner,#edgefx{display:none}
 main{position:relative;z-index:1;flex:1;min-height:0}
 .scr{position:absolute;inset:0;display:none;flex-direction:column;min-height:0}
-.scr.on{display:flex}
+.scr.on{display:flex;animation:scrIn .28s var(--ease)}
 @keyframes scrIn{from{opacity:0;transform:translateY(7px)}}
 .body{display:flex;flex-direction:column;gap:12px;min-width:0}
 .body>*{flex:none}
@@ -907,17 +907,8 @@ html[data-theme=light] body #ph #nv#nv{background:#ffffff!important}
 /* No animation, transition, smooth scroll or bounce. 0s (not "none") keeps each finished state. */
 html *:not(#_):not(#_):not(#_):not(#_):not(#_),html *:not(#_):not(#_):not(#_):not(#_):not(#_)::before,html *:not(#_):not(#_):not(#_):not(#_):not(#_)::after,html:not(#_):not(#_):not(#_):not(#_):not(#_){
   animation-duration:0s!important;animation-delay:0s!important;animation-iteration-count:1!important;
-  transition-duration:0s!important;transition-delay:0s!important;scroll-behavior:auto!important}
+  transition-duration:0s!important;transition-delay:0s!important;scroll-behavior:auto!important;overscroll-behavior:none!important}
 </style>
-<style id="bootbg">html,body,#ph{background:#000!important}html[data-theme=light],html[data-theme=light] body,html[data-theme=light] #ph{background:#f3f3f3!important}</style>
-<link rel="stylesheet" href="fx.css">
-<link rel="stylesheet" href="tour.css">
-<link rel="stylesheet" href="polish.css">
-<link rel="stylesheet" href="guide.css">
-<link rel="stylesheet" href="flat.css">
-<link rel="stylesheet" href="art.css">
-<link rel="stylesheet" href="still.css">
-<link rel="stylesheet" href="round.css">
 </head><body>
 <div id="ph" data-tab="home">
  <div id="acglow" aria-hidden="true"></div>
@@ -1093,7 +1084,7 @@ document.querySelectorAll('[data-ic]').forEach(e=>{e.innerHTML=ic(e.dataset.ic)}
 const waiting={};let nid=1;const EV={};
 window.__tarx={res(id,ok,d){const w=waiting[id];delete waiting[id];if(w)ok?w.r(d):w.j(new Error(d))},ev(n,d){if(EV[n])EV[n](d)}};
 const MK={apps:[{packageName:'com.whatsapp',label:'WhatsApp',manual:false},{packageName:'com.spotify.music',label:'Spotify',manual:false}],actions:[{id:1,packageName:'com.whatsapp',name:'Message {contact}',steps:[{type:'LAUNCH',value:'com.whatsapp',timeoutMs:5000,retries:1},{type:'TAP',target:{text:'{contact}'},timeoutMs:5000,retries:1}],phrases:[]},{id:2,packageName:'com.whatsapp',name:'Delete chat',steps:[],phrases:[]}],aliases:[{alias:'mom',contactName:'Mother',number:'+91 98765 43210'}],runs:[{at:Date.now(),title:'Open Spotify',ok:true,detail:'Completed 1 steps'}]};
-const MP={autoSaveTasks:true,voiceOutput:'speaker',accent:'#71717a',theme:'light',overlayOpacity:96,overlayBg:'auto',overlayText:14.5,overlayRadius:20,overlayOrb:48,overlayOutline:false,silenceSec:0.8,tarxFirst:false,turboSteps:false,model:'gemini-3.5-flash-lite',liveModel:'gemini-4-live',liveModels:[{id:'gemini-4-live',desc:'Gemini 4 Live'},{id:'gemini-3.8-live',desc:'Gemini 3.8 Live'}],volumeDoubleDown:true,volumeUpDown:false,floatingButton:false,confirmRisky:true,hasGeminiKey:false};
+const MP={autoSaveTasks:true,voiceOutput:'speaker',accent:'#71717a',theme:'light',overlayOpacity:96,overlayBg:'auto',overlayText:14.5,overlayRadius:20,overlayOrb:60,overlayOutline:false,silenceSec:0.8,tarxFirst:false,turboSteps:false,model:'gemini-3.5-flash-lite',liveModel:'gemini-4-live',liveModels:[{id:'gemini-4-live',desc:'Gemini 4 Live'},{id:'gemini-3.8-live',desc:'Gemini 3.8 Live'}],volumeDoubleDown:true,volumeUpDown:false,floatingButton:false,confirmRisky:true,hasGeminiKey:false};
 const MM=[{id:'gemini-3.5-flash-lite',desc:'Preview sample model'}];
 function mock(m,a){
   const r={boot:()=>({dark:true,flavorAll:true,version:'preview',prefs:{...MP},data:{...MK},perms:[{id:'accessibility',title:'Accessibility service',why:'Performs taps.',group:'core',granted:true},{id:'mic',title:'Microphone',why:'Listen.',group:'core',granted:false},{id:'contacts',title:'Contacts',why:'Shortcuts.',group:'ondemand',granted:false}]}),
@@ -1595,15 +1586,15 @@ function ovPrev(){galleryPrev();const p=S.prefs,e=$('ovc'),o=$('ovo');if(!e||!o)
   const op=(p.overlayOpacity==null?96:p.overlayOpacity)/100,rad=(p.overlayRadius==null?20:p.overlayRadius);
   const rw=o.parentNode;
   o.innerHTML=ovOrbInner(!light);
-  const osz=Math.max(40,Math.min(100,p.overlayOrb||48)),osc=osz/48;o.style.width=o.style.height=Math.round(30*osc)+'px';
+  o.style.width=o.style.height=Math.round((p.overlayOrb||60)*.72)+'px';
   const ring=p.overlayOutline?'0 0 0 .75px '+ACCNOW+'55':'';
   const sh=light?(op>.1?'0 12px 30px rgba(15,23,42,.15),0 3px 10px rgba(15,23,42,.07)'+(ring?','+ring:''):(ring||'none')):(ring||'none');
-  const ph=Math.round(8*osc),pv=Math.round(7*osc);rw.style.cssText='position:relative;display:flex;align-items:center;gap:5px;width:fit-content;max-width:100%;padding:'+pv+'px '+ph+'px;background:rgba('+rv+','+gv+','+bv+','+op+');border-radius:'+rad+'px;border:0;'+sh;
+  rw.style.cssText='position:relative;display:flex;align-items:center;gap:6px;width:fit-content;max-width:100%;padding:8px 10px;background:rgba('+rv+','+gv+','+bv+','+op+');border-radius:'+rad+'px;border:0;'+sh;
   rw.style.setProperty('border-radius',(rad===0?0:rad===20?999:rad)+'px','important');
   const wcap=String(wdg().cap||'#111827'),wLum=(parseInt(wcap.slice(1,3),16)*299+parseInt(wcap.slice(3,5),16)*587+parseInt(wcap.slice(5,7),16)*114)/1000;
   const capCol=light?(wLum>165?'#111827':wcap):(wLum<65?'#f2f4f8':wcap);
   const lblCol=light?'#64748b':'#787e8a';
-  e.style.cssText='flex:none;width:auto;max-width:'+Math.round(98*osc)+'px;font-size:'+((p.overlayText||14.5)*.72*Math.min(1.35,osc))+'px;font-weight:500;line-height:1.25;padding:1px 4px;';
+  e.style.cssText='flex:none;width:auto;max-width:'+140+'px;font-size:'+((p.overlayText||14.5)*.85)+'px;font-weight:500;line-height:1.34;padding:3px 6px 3px 4px;';
   e.style.setProperty('color',capCol,'important');e.style.setProperty('-webkit-text-fill-color',capCol,'important');
   e.innerHTML='<b style="display:block;font-size:.7em;font-weight:700;letter-spacing:.08em;margin-bottom:1px;color:'+lblCol+'">TARX</b>Saved the video to your playlist.'}
 function HP(p){const n=Number(p.humour);return isNaN(n)?25:Math.max(0,Math.min(100,Math.round(n)))}
@@ -1784,7 +1775,7 @@ function renderSettings(){
     +trow('Speak replies aloud','Read responses using your phone’s text-to-speech.','localSpeak',p.localSpeak!==false)
     +'<div style="display:'+(p.liveEngine==='system'?'none':'contents')+'">'
     +'</div>'
-    +trow('Hard offline mode','Run everything locally with zero AI round trips. Turn off for hybrid mode (local-first + AI fallback for unknown tasks).','localOffline',!!p.localOffline)
+    +trow('Offline only','Run only saved actions, app launches, and calls without calling Gemini.','localOffline',!!p.localOffline)
     +'<div class="mut">Say “stop” anytime to cancel a running task.</div>',engVal);
   g1+=sec('Listening','mic','<div class="row"><div class="sp"><div>Continuous listening</div><div class="mut">Gemini Live only. Executes commands back-to-back and replies after a short pause.</div></div><button class="sw'+(INS.chain?' on':'')+'" role="switch" aria-checked="'+!!INS.chain+'" data-a="insChain"></button></div>'+trow('Allow fast lane','Proven actions run with shorter waits (also speeds up Live steps). Off: every saved action runs Slow.','turboSteps',p.turboSteps)+'<button class="chip" data-a="resetLanes">Reset all lanes to Slow</button>'+trow('Require “Tarx” prefix','Only act when a spoken command starts with “Tarx”.','tarxFirst',p.tarxFirst)+trow('Timing logs in chat','Small grey lines in the chat showing how long every action, toggle and background step takes.','perfLog',p.perfLog)+trow('Live screen stream','Sends your screen to Gemini up to 3 times a second while it changes. Android asks permission each time and shows a sharing notice.','screenStream',p.screenStream)+'<div class="row"><span class="sp">Silence timeout</span><span class="mut" id="silv">'+(p.silenceSec<0.05?'Instant':Number(p.silenceSec).toFixed(1)+' s')+'</span></div><input type="range" min="0" max="10" step="0.1" value="'+p.silenceSec+'" data-in="sil" aria-label="Silence before action in seconds" style="width:100%"><div class="mut">Wait time after you finish speaking before acting. Slide all the way left for Instant.</div>',silVal);
   g1+=sec('Voice','user','<div class="chips">'+(p.voices||[]).map(v=>'<button class="chip'+(p.liveVoice===v?' p':'')+'" data-a="gvoice" data-id="'+v+'">'+v+'</button>').join('')+'</div><div class="mut">Or just say “change your voice” during a live session. On Gemini 4 Live you can also ask by accent or gender.</div>',esc(p.liveVoice||''));
@@ -1812,7 +1803,7 @@ function renderSettings(){
     +'<span class="albl">Accent border</span><div class="chips">'+[['off','Off'],['on','On']].map(x=>'<button class="chip'+(!!p.overlayOutline===(x[0]==='on')?' p':'')+'" data-a="ovline" data-id="'+x[0]+'">'+x[1]+'</button>').join('')+'</div>'
     +'<div class="mut">Colour, opacity, corners and border also apply to all cards. While music plays they take the song’s colour.</div>'
     +ovSl('Font size','ovts',p.overlayText||14.5,10,24,0.5,' sp')
-    +ovSl('Overlay size','ovsz',p.overlayOrb||48,40,100,2,' dp')
+    +ovSl('Orb size','ovsz',p.overlayOrb||60,44,100,2,' dp')
     +'<div class="row"><button class="chip sp" data-a="ovreset">Reset overlay</button></div>',(p.overlayOpacity==null?96:p.overlayOpacity)+'%');}
   ov+=wdgPanel();
   const chips=(a,list,cur)=>'<div class="chips">'+list.map(x=>'<button class="chip'+(cur===x[0]?' p':'')+'" data-a="'+a+'" data-id="'+x[0]+'">'+x[1]+'</button>').join('')+'</div>';
@@ -1879,7 +1870,6 @@ EV.resume=()=>{refreshPerms();applyTheme();reload()};
 EV.theme=m=>{if(!S.prefs)return;S.prefs.theme=String(m);applyTheme();renderSettings()};
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{if(themeMode()==='system'){applyTheme();renderSettings()}});
 EV.toast=toast;
-EV.widgets=w=>{if(!S.prefs)return;S.prefs.widgets=w;applyWidgetColors();renderHome();if(window.__loadTodos)window.__loadTodos()};
 EV.recording=d=>{
   ED={p:d.p,id:0,name:'',steps:d.steps||[],phrases:[],rec:true};
   tab('acts');
@@ -2060,7 +2050,7 @@ const ACT={
   ovline(d){const v=d.id==='on';S.prefs.overlayOutline=v;sp('overlayOutline',v);renderSettings()},
   ovcorner(d){const v=d.id==='pixel'?0:20;S.prefs.overlayRadius=v;sp('overlayRadius',v);renderSettings()},
     ovbg(d){S.prefs.overlayBg=d.id;sp('overlayBg',d.id).then(renderSettings);renderSettings()},
-  async ovreset(){const rs=[['overlayOpacity',96],['overlayBg','auto'],['overlayText',14.5],['overlayRadius',20],['overlayOrb',48],['overlayOutline',false]];
+  async ovreset(){const rs=[['overlayOpacity',96],['overlayBg','auto'],['overlayText',14.5],['overlayRadius',20],['overlayOrb',60],['overlayOutline',false]];
     Object.assign(S.prefs,Object.fromEntries(rs));for(const [k,v] of rs)await sp(k,v);renderSettings()},
   tgRec(d){tgPad(d.n)},
   tgTest(d){toast('Open the target screen. Playing in 2.5 s');native('touch',{op:'play',name:d.n}).catch(fail)},
@@ -2336,7 +2326,7 @@ try{native('liveChat').then(v=>{S.lchat=v||[];renderChat()}).catch(()=>{})}catch
     $('npn').textContent=name;$('nps').textContent=sub;
     if($('npvn'))$('npvn').textContent=name;if($('npvs'))$('npvs').textContent=sub;
     $('npb').style.display=ctl?'flex':'none';
-    $('npp').innerHTML=ic(pl?'mpause':'mplay');$('npp').dataset.pl=pl?'1':'0';
+    $('npp').innerHTML=ic(pl?'mpause':'mplay');
     $('npp2').innerHTML=ic(pl?'mpause':'mplay');
   }
   function poll(force){
@@ -2931,12 +2921,20 @@ const sync=()=>{const a=S.asst||{},m=S.live?S.liveMode:0;
   if(x&&x.textContent!==w){x.textContent=w;x.previousElementSibling.style.cssText=noKey?'background:var(--warn);':''}};
 setInterval(sync,150);sync()})();
 </script>
+<link rel="stylesheet" href="fx.css">
 <script src="fx.js"></script>
 <script src="set.js"></script>
 <script src="pv.js"></script>
+<link rel="stylesheet" href="tour.css">
+<link rel="stylesheet" href="polish.css">
 <script src="tour.js"></script>
 <script src="polish.js"></script>
+<link rel="stylesheet" href="guide.css">
 <script src="guide.js"></script>
+<link rel="stylesheet" href="flat.css">
+<link rel="stylesheet" href="art.css">
+<link rel="stylesheet" href="still.css">
+<link rel="stylesheet" href="round.css">
 <script src="orb.js"></script>
 <script src="mcard.js"></script>
 </body></html>

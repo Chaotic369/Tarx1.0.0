@@ -17,7 +17,7 @@ object Shortcuts {
     // Safety limit, not a command rule: these always go through the AI and its confirmations.
     private val RISKY = Regex("\\b(?:send|pay|delete|remove|uninstall|post|publish|bhej|password|pin|status)\\b", RegexOption.IGNORE_CASE)
     // Sentences whose meaning depends on what came before cannot be replayed.
-    private val NEEDS_CONTEXT = Regex("\\b(?:it|this|that|again|more|same|isko|usko|yeh|ye|woh|wo|dobara)\\b")
+    private val NEEDS_CONTEXT = Regex("\\b(?:it|this|that|again|more|same|isko|usko|yeh|ye|woh|wo|aur|phir|dobara)\\b")
     private val RISKY_SAID = Regex("\\b(?:pay|payment|upi|transfer|recharge|buy|purchase|order|book|send|message|msg|text|reply|email|mail|delete|remove|erase|uninstall|post|publish|bhej|password|pin|otp)\\b")
     private const val MAX = 200
 
@@ -52,7 +52,7 @@ object Shortcuts {
     @Synchronized
     fun save(c: Context, said: String, steps: List<Step>): Boolean {
         val k = key(said)
-        if (k.isEmpty() || k.split(" ").size > 28 || NEEDS_CONTEXT.containsMatchIn(k) || RISKY_SAID.containsMatchIn(k) || steps.isEmpty()) return false
+        if (k.isEmpty() || k.split(" ").size > 12 || NEEDS_CONTEXT.containsMatchIn(k) || RISKY_SAID.containsMatchIn(k) || steps.isEmpty()) return false
         val map = LinkedHashMap(all(c))
         if (k in map) return false
         map[k] = JsonArray(steps.map { s -> buildJsonObject { put("tool", s.tool); put("args", s.args) } })

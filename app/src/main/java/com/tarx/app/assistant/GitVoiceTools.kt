@@ -17,9 +17,6 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 
 /** Voice side of git_manage: current repo, spoken names, files and folders in a repo, the GitHub API, and long-running jobs. */
-/** GitHub / repo features are switched off for now. To bring them back: set this to true and restore the repo lines in LiveSessionPrompt.kt. */
-internal const val GITHUB_ON = false
-
 private val CODE_EDIT_ACTIONS = setOf("write_file", "append_file", "edit_file", "delete_file", "move_file", "remote_write", "remote_edit", "remote_delete")
 private val CODE_EXT = setOf("kt", "kts", "java", "gradle", "html", "js", "css", "xml", "yml", "yaml", "properties", "toml")
 private fun isCodePath(p: String): Boolean = p.isNotBlank() && p.substringAfterLast('.', "").lowercase() in CODE_EXT

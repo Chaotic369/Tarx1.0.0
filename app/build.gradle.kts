@@ -7,7 +7,6 @@ plugins {
 // Zip uploads only add and overwrite files, so clear what was removed before it can reach the build.
 delete(listOf("WordEngine", "TfEngine", "TrainEngine", "LiveSpotter", "WordTokens", "AudioFeed", "Resampler").map { "src/main/java/com/tarx/app/sound/$it.kt" })
 delete("src/main/assets/kws", "src/main/assets/tfw", "src/main/assets/oww")
-delete("src/main/java/com/tarx/app/assistant/OpenWakeWordService.kt", "src/main/java/com/tarx/app/assistant/WakeWordService.kt", "src/main/java/com/tarx/app/browser/LyricsCard.kt", "src/main/java/com/tarx/app/executor/MorphPanel.kt", "src/main/java/com/tarx/app/executor/SpokenSearch.kt")
 
 val verCode = (project.findProperty("verCode") as String?)?.toIntOrNull() ?: 1
 val verName = (project.findProperty("verName") as String?) ?: "1.0.0"

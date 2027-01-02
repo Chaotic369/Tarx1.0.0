@@ -73,20 +73,12 @@ object EarlyFire {
 
 object ScreenNeed {
     private val pointsAtScreen = Regex(
-        "\\b(?:this|these|here|screen|tap|click|press|scroll|swipe|select|tick|like|follow|subscribe|comment|share|profile|settings|menu|popup|close|open|back|next|prev|search|type|send|reply|read|check|see|look|dekh|dekho|padh|padho|likha|khula|karo|jao|dabao|bhej|" +
-            "on screen|that one|this one|first|second|third|top|last|result|video|post|reel|chat|button|icon|tab|option|price|cart|buy|order|" +
-            "reply to it|read it|summari[sz]e it|translate it|what is on|kya hai)\\b")
+        "\\b(?:this|these|here|screen|tap|click|press|scroll|swipe|select|tick|" +
+            "on screen|that one|this one|first one|second one|third one|first result|top result|first video|" +
+            "reply to it|read it|summari[sz]e it|translate it)\\b")
 
-    private val pureNoScreen = Regex(
-        "^(?:who is|who was|what is the capital|define |meaning of |tell me a joke|sing |weather |temperature |what time|what date|set (?:a )?timer|set (?:an )?alarm|remind me|calculate |convert |how many (?:days|hours|minutes|seconds)|explain (?:what|how|why) (?:is|are|does|do))\\b")
-
-    /** Always pre-read the live screen for UI/app/contextual tasks (English & Hinglish), skipping only pure trivia/weather/timer asks. */
-    fun wanted(userText: String): Boolean {
-        val n = norm(userText)
-        if (n.isEmpty()) return false
-        if (pointsAtScreen.containsMatchIn(n)) return true
-        return !pureNoScreen.containsMatchIn(n)
-    }
+    /** Whether the screen should be read BEFORE the model is asked. "what's the weather" does not need it; "tap this" / "what is here" do. */
+    fun wanted(userText: String): Boolean = pointsAtScreen.containsMatchIn(norm(userText))
 }
 
 object DeepLinks {

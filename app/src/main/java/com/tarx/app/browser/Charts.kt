@@ -18,7 +18,7 @@ import kotlin.math.min
 /** A chart that draws itself in. */
 internal abstract class ChartView(protected val k: Kit) : View(k.c) {
     protected var shown = 0f
-    protected val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = com.tarx.app.executor.uiFont(k.c, false) }
+    protected val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val grow = ValueAnimator.ofFloat(0f, 1f).apply {
         duration = 0L; interpolator = DecelerateInterpolator()
         addUpdateListener { shown = it.animatedValue as Float; invalidate() }

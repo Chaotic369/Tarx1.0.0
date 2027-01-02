@@ -33,8 +33,6 @@ object SongPlay {
         "chrome" -> listOf("com.android.chrome")
         else -> listOf("app.morphe.android.youtube", "com.google.android.youtube")
     }
-    // "ye wala", "that same one": no name in it, so it is never searched for as it stands
-    private val ONLY_POINTING = Regex("^(?:(?:ye|yeh|yah|wo|woh|vo|voh|wahi|vahi|that|this|same|wala|vala|one|now|ab|abhi) ?)+$")
     // Not a song name: media controls, other apps, multi-step requests.
     private val SKIP = Regex(
         "^(?:it|this|that|music|song|a song|video|the video|next|previous|again|pause|game|recording)$" +
@@ -111,7 +109,7 @@ object SongPlay {
             else -> null
         }
         val q = t.replace(Regex("\\b(?:lagao|laga do|sunao|suna do)\\b"), " ").replace(FILLER, " ").replace(Regex("[,\\s]+"), " ").trim()
-        return q.takeIf { it.isNotEmpty() && !ONLY_POINTING.matches(it) && !SKIP.containsMatchIn(it) && !com.tarx.app.executor.ScreenItems.unfinished(it) }
+        return q.takeIf { it.isNotEmpty() && !SKIP.containsMatchIn(it) && !com.tarx.app.executor.ScreenItems.unfinished(it) }
     }
 
     /** The spoken words with the verb and filler removed: "kesariya arijit bajao" -> "kesariya arijit". */
@@ -255,7 +253,7 @@ object SongPlay {
         return ok
     }
 
-    private fun prefs(ctx: Context) = ctx.getSharedPreferences("song_ids_v6", Context.MODE_PRIVATE)
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("song_ids_v5", Context.MODE_PRIVATE)
     /** One entry however the name was spaced, punctuated or scripted: "Tum Hi Ho" and "tumhiho" are the same song. */
     private fun songKey(q: String) = NameKey.squash(NameKey.of(Roman.of(q))).ifEmpty { q }
     private fun cached(ctx: Context, q: String): String? = prefs(ctx).let { it.getString(songKey(q), null) ?: it.getString(q, null) }?.takeUnless { refused(it) }
@@ -289,21 +287,14 @@ object SongPlay {
         fun source(wait: Long, find: () -> String?) = scope.launch {
             delay(wait)
             if (!out.isCompleted) runCatching(find).getOrNull()?.let {
-                if (out.complete(it)) prefs(ctx).edit().putString(songKey(q), it).apply()   // a late answer must not replace the pick
+                prefs(ctx).edit().putString(songKey(q), it).apply()
+                out.complete(it)
             }
             if (left.decrementAndGet() == 0) out.complete(null)
         }
         // The API reads several results and picks; the bare results page only steps in if that is slow or finds nothing.
         val api = source(0L) { search((if (skippedFor == songKey(q)) identify(q) else null) ?: q, slow) }
-        // the unranked page search starts at the same time, but gives the ranked one 0.6 s to answer before it is used
-        scope.launch {
-            val page = runCatching { searchHtml(q) }.getOrNull()
-            if (page != null) {
-                withTimeoutOrNull(600L) { api.join() }
-                if (out.complete(page)) prefs(ctx).edit().putString(songKey(q), page).apply()
-            }
-            if (left.decrementAndGet() == 0) out.complete(null)
-        }
+        source(0L) { searchHtml(q) }   // both searches start together
         return out
     }
 

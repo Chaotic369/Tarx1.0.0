@@ -227,11 +227,11 @@ object NodeFinder {
         if (txt != null) choose(all.filter { it.text.equals(txt, true) }, true)?.let { return toMatch(it, "text") }
         if (desc != null) choose(all.filter { it.contentDesc.equals(desc, true) }, true)?.let { return toMatch(it, "description") }
         if (txt != null) {
-            (choose(all.filter { it.text?.let { s -> s.startsWith(txt, true) && wordOk(s, txt) && !ThumbTrap.blocks(txt, s) } == true }, false) ?: choose(all.filter { it.text?.let { s -> s.contains(txt, true) && wordOk(s, txt) && !ThumbTrap.blocks(txt, s) } == true }, false))
+            (choose(all.filter { it.text?.let { s -> s.startsWith(txt, true) && wordOk(s, txt) } == true }, false) ?: choose(all.filter { it.text?.let { s -> s.contains(txt, true) && wordOk(s, txt) } == true }, false))
                 ?.let { return toMatch(it, "text") }
         }
         if (desc != null) {
-            (choose(all.filter { it.contentDesc?.let { s -> s.startsWith(desc, true) && wordOk(s, desc) && !ThumbTrap.blocks(desc, s) } == true }, false) ?: choose(all.filter { it.contentDesc?.let { s -> s.contains(desc, true) && wordOk(s, desc) && !ThumbTrap.blocks(desc, s) } == true }, false))
+            (choose(all.filter { it.contentDesc?.let { s -> s.startsWith(desc, true) && wordOk(s, desc) } == true }, false) ?: choose(all.filter { it.contentDesc?.let { s -> s.contains(desc, true) && wordOk(s, desc) } == true }, false))
                 ?.let { return toMatch(it, "description") }
         }
         // Spaces and hyphens do not matter: a spoken "wi fi" matches "Wi-Fi".
