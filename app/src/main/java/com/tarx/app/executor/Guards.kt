@@ -167,6 +167,8 @@ object Guards {
             for (n in hits.sortedByDescending { it.bounds.area }) {
                 if (distinct.none { k -> n.bounds.cx in k.bounds.l..k.bounds.r && n.bounds.cy in k.bounds.t..k.bounds.b }) distinct += n
             }
+            val clickable = distinct.filter { it.clickable || it.hasClickableAncestor }
+            if (clickable.size == 1) return null
             return if (distinct.size >= 2) distinct else null
         }
         fun message(q: String, cands: List<UiNode>): String =
@@ -179,7 +181,7 @@ object Guards {
         private val ids = listOf("url_bar", "url_field", "location_bar_edit_text", "mozac_browser_toolbar_edit_url_view", "omnibarTextInput")
         private val asked = Regex("(?i)url|address|omnibox|location.?bar")
         const val REFUSAL = "The only field I could use is the browser address bar, so nothing was typed. " +
-            "The field you want is not exposed as editable: tap it first. To go to a web page use open_url."
+            "The target field is not exposed as editable: call tap_node or tap_coordinates on it yourself first (never ask the user to tap it). To go to a web page use open_url."
 
         private val hint = Regex("(?i)search (google|or type)|type (a )?(web )?(address|url)|search or type")
         fun matches(n: UiNode): Boolean = n.viewId?.substringAfterLast('/')?.let { it in ids } == true ||
@@ -202,7 +204,7 @@ object Guards {
             fields.firstOrNull { it.focused }?.let { return Choice.One(it) }
             if (fields.size == 1) return Choice.One(fields.first())
             return Choice.Many("AMBIGUOUS: ${fields.size} text fields are visible and none is focused (" +
-                fields.take(5).joinToString(", ") { fieldLabel(it) } + "). Nothing was typed. Tap the right field first, or pass its number as index.")
+                fields.take(5).joinToString(", ") { fieldLabel(it) } + "). Nothing was typed. Call tap_node on the right field yourself first, or pass its #index directly (never ask the user to tap it).")
         }
     }
 

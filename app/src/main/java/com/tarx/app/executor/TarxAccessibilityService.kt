@@ -211,8 +211,8 @@ class TarxAccessibilityService : AccessibilityService() {
         // Every change is read from the picture too while a session is on (stream frames only re-read the rows that changed).
         if (AccuracyFlag.on || active) look()
         val wait = when {
-            active && (urgentRefresh.get() || delayMs <= 15L) -> delayMs.coerceAtLeast(10L)
-            active -> delayMs.coerceAtLeast(20L)
+            active && (urgentRefresh.get() || delayMs <= 15L) -> delayMs.coerceAtLeast(4L)
+            active -> delayMs.coerceAtLeast(8L)
             else -> delayMs.coerceAtLeast(200L)
         }
         hotRequests.trySend(wait)
@@ -240,8 +240,8 @@ class TarxAccessibilityService : AccessibilityService() {
                 refreshNow(hotLearn.getAndSet(false))
                 val took = SystemClock.uptimeMillis() - began
                 delay(when {
-                    active && urgent -> 10L
-                    active -> took.coerceIn(15L, 55L)
+                    active && urgent -> 4L
+                    active -> took.coerceIn(5L, 20L)
                     else -> took.coerceIn(200L, 800L)
                 })
                 if (active) runCatching { com.tarx.app.assistant.ScreenMapper.offer(TarxApp.get(this@TarxAccessibilityService), hotScope) }

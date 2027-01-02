@@ -1301,13 +1301,15 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
                     val isEmptyPromise = replyTxt.isNotBlank() && ReplyGuard.emptyPromise(romReply)
                     val isUnaudited = replyTxt.isNotBlank() && ReplyGuard.unauditedDone(romReply)
                     val isUntriedRefusal = replyTxt.isNotBlank() && ReplyGuard.refusedUntried(romReply)
-                    if ((isFalseOk || isNoToolClaim || isEmptyPromise || isUnaudited || isUntriedRefusal || wrong.isNotEmpty() || skipped.isNotEmpty()) && ReplyGuard.mayCorrect()) {
+                    val isHandoff = replyTxt.isNotBlank() && ReplyGuard.handedToUser(romReply)
+                    if ((isFalseOk || isNoToolClaim || isEmptyPromise || isUnaudited || isUntriedRefusal || isHandoff || wrong.isNotEmpty() || skipped.isNotEmpty()) && ReplyGuard.mayCorrect()) {
                         val reason = when {
                             isFalseOk -> "Last step failed or was unconfirmed — do NOT say it worked! Read the screen, fix the failed step with a tool, or report the exact error."
                             isNoToolClaim -> "You claimed you completed an action, but NO tool ran for it! Call the actual tool now or state clearly that it was not done."
                             isEmptyPromise -> "You promised to do it instead of calling a tool. Call the tool for the next step NOW."
                             isUnaudited -> "You ran multiple actions and claimed it is done without verifying the final screen. Call read_screen now to verify before confirming."
                             isUntriedRefusal -> "You refused without trying any tool. Try carrying out the task with the available tools or screen actions first."
+                            isHandoff -> "You told the user to tap or do a step themselves. Never hand routine steps to the user; call tap_node, tap_element, tap_coordinates, or scroll yourself now."
                             else -> buildString {
                                 if (wrong.isNotEmpty()) append("Your draft stated ${wrong.joinToString(", ")} with no tool proof. ")
                                 if (skipped.isNotEmpty()) append("Missing requested steps: ${skipped.joinToString(", ")}. Call the tools for them now. ")

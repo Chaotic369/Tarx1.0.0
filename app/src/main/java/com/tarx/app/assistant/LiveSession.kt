@@ -261,14 +261,14 @@ class LiveSession(internal val app: TarxApp) {
      * Switch off with "confirm risky off" (the confirmRisky setting).
      */
     private val RISK_BTN = Regex("(?i)\\b(delete|remove|uninstall|erase|format|reset|clear data|clear storage|clear all|wipe|empty trash|log ?out|sign ?out|factory)\\b")
-    private val RISK_SAID = Regex("(?i)delet|remov|uninstall|erase|format|reset|clear|wipe|trash|log ?out|sign ?out|factory|hata|mita|nikal|saaf|khali|khaali|band kar")
+    private val RISK_SAID = Regex("(?i)delet|remov|uninstall|erase|format|reset|clear|wipe|trash|log ?out|sign ?out|factory|hata|mita|nikal|saaf|khali|khaali|band kar|डिलीट|हटा|मिटा|निकाल|साफ|साफ़|खाली")
     private fun riskGuard(step: Step, label: String) {
         if (step.type != StepType.TAP && step.type != StepType.SUBMIT) return
         if (!app.latestPrefs.confirmRisky) return
         val l = label.ifBlank { step.target?.text ?: step.target?.contentDesc ?: "" }.trim()
         if (l.isBlank() || !RISK_BTN.containsMatchIn(l)) return
-        val said = userNow().ifBlank { trace.hint }
-        val task = if (TaskPlan.open(app) > 0) planAsk else ""
+        val said = Roman.of(listOf(userNow(), recentUserText, trace.hint).filter { it.isNotBlank() }.joinToString(" "))
+        val task = if (TaskPlan.open(app) > 0) Roman.of(planAsk) else ""
         if (RISK_SAID.containsMatchIn(said) || RISK_SAID.containsMatchIn(task) || RuleGuard.isConfirmation(said)) return
         throw StepFailure("NEEDS CONFIRMATION: the button \"${l.take(40)}\" is hard to undo and the user did not ask for it. Nothing was tapped. Ask the user ONE short question out loud saying what it will remove, wait for a clear yes, then tap it again.")
     }
@@ -1118,6 +1118,11 @@ class LiveSession(internal val app: TarxApp) {
         if (ReplyGuard.refusedUntried(reply) && ReplyGuard.mayNudgeRefusal()) {
             addEntry("info", "You gave up too early: trying the screen list", false)
             ws?.send(buildJsonObject { putJsonObject("realtimeInput") { put("text", if (ReplyGuard.screenshotOnlyTried()) "(App note: only the screenshot failed. ${com.tarx.app.executor.SecureScreen.TREE_FIRST} Never guess a PIN or password.)" else "(App note: you said you cannot do the user's request, but you have not called a single tool for it. That is not allowed. The user's request must be carried out. Pick the closest tool now (contacts, whatsapp_message, send_media, launch_app, read_screen, tap_node, type_text, scroll, global_action) or do it on screen step by step like a person: open the app, read_screen, tap through its menus, choose the photo from the gallery picker, confirm. Only if a tool result says FAILED may you tell the user, in one short sentence, that tool's exact error and what you already tried.)") } }.toString())
+            return
+        }
+        if (ReplyGuard.handedToUser(Roman.of(reply)) && ReplyGuard.mayNudgeHandoff()) {
+            addEntry("info", "Doing the tap myself instead of asking you", false)
+            ws?.send(buildJsonObject { putJsonObject("realtimeInput") { put("text", "(App note: you told the user to tap or do a step themselves. Never hand routine steps to the user. Call tap_node, tap_element, tap_coordinates, or scroll NOW and finish the task yourself.)") } }.toString())
             return
         }
         if (ReplyGuard.emptyPromise(reply) && ReplyGuard.mayCorrect()) {

@@ -20,10 +20,10 @@ import kotlinx.serialization.json.put
 /** The longest song name the user says: once that many words are heard there is nothing left to wait for. */
 private const val SONG_WORDS = 4
 /** A button's name said alone waits briefly so multi-word sentences never trigger accidental taps mid-speech. */
-private const val BARE_SETTLE_MS = 260L
-private const val BARE_WHOLE_MS = 180L
+private const val BARE_SETTLE_MS = 60L
+private const val BARE_WHOLE_MS = 0L
 /** Shorter song names wait briefly so partial words finish arriving before launching playback. */
-private const val SONG_SETTLE_MS = 240L
+private const val SONG_SETTLE_MS = 80L
 /** First words of a longer command, question, or negation: never taken as a bare button tap mid-sentence. */
 private val NOT_BARE = setOf(
     "open", "launch", "start", "search", "play", "watch", "send", "type", "write", "tell", "read",
@@ -54,28 +54,32 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
     /** What the failed tool answered; for a saved action it names the step that failed and how to resume. */
     private var why = ""
 
-    /** A step of this sentence was left for the model, so the ones after it are too (keeps them in order). */
+    /** Unified lock-free generation counter: AI overrides bump this so stale queued local steps are skipped without blocking. */
+    private val genSeq = java.util.concurrent.atomic.AtomicLong(0L)
     @Volatile private var leftToAi = false
+
+    /** Injects AI recovery/override steps directly into the unified execution queue, superseding stale local steps. */
+    fun injectOverride(steps: List<InstantStep>) {
+        genSeq.incrementAndGet()
+        while (queue.tryReceive().isSuccess) { }
+        for (s in steps) queue.trySend(s)
+    }
 
     val engine: StreamEngine<InstantStep> = StreamEngine(InstantGrammar { lexicon() }, Roman::of) { step -> found(step) }
 
-    /** Gemini Live: phone controls, app opening and saved actions run on the phone at once; searches and everything else are done by the AI. Local mode runs every step. */
+    /** Unified optimistic streaming: every parsed local token executes immediately without waiting for AI mode gates. */
     private fun found(step: InstantStep) {
-        if (engine.firedSoFar() <= 1) leftToAi = false
-        if (live.localMode && step is InstantStep.Tap) {   // revised partial text can spell the same tap again
+        leftToAi = false
+        if (step is InstantStep.Tap) {   // revised partial text can spell the same tap again
             val now = System.currentTimeMillis()
             val before = localTaps.put(key(step), now)
-            if (before != null && now - before < 1_500L) return
+            if (before != null && now - before < 1_200L) return
         }
         val at = earlyTaps.remove(key(step))
         if (at != null && System.currentTimeMillis() - at < 6_000L) { onRepeat?.invoke(); return }
         if (byVosk(step)) return
-        if (!live.localMode && (leftToAi || step is InstantStep.Search)) { leftToAi = true; return }
-        // AI first: the model still handles everything except a plain, harmless tap on something that is on screen.
-        if (!live.localMode && Shortcuts.aiFirst(app) && !direct(step)) { leftToAi = true; return }
-        if (!live.localMode && live.modelWorking && touchesScreen(step)) { leftToAi = true; return }
         if (direct(step) || step is InstantStep.Open) mainRan[key(step)] = System.currentTimeMillis()
-        if (live.localMode) otherRan[key(step)] = System.currentTimeMillis()
+        otherRan[key(step)] = System.currentTimeMillis()
         WordTimer.action("matched", step.toString().take(60)); onFound?.invoke(step); queue.trySend(step)
     }
 
@@ -162,7 +166,7 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
         // looked up once for both checks
         val hit = runCatching { InstantControls.find(app, said, app.repo.appsNow(), actions = app.repo.actionsNow()) }.getOrNull()
         if (actionNow(hit, words, target)) return
-        val wait = commandWait(said, hit) ?: if (moves) (if (InstantControls.noWait(app)) 90L else 180L) else return
+        val wait = commandWait(said, hit) ?: if (moves) (if (InstantControls.noWait(app)) 30L else 60L) else return
         moveSettle = live.scope.launch(Dispatchers.Default) { kotlinx.coroutines.delay(wait); target.flush() }
     }
 
@@ -313,11 +317,8 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
     private fun touchesScreen(s: InstantStep) = s is InstantStep.Tap || s is InstantStep.Open || s is InstantStep.Act || s is InstantStep.Macro ||
         (s is InstantStep.Ctl && s.control.tool in setOf("scroll", "pinch", "global_action", "drag", "hold_element"))
     private fun fromCaption(step: InstantStep) {
-        if (early.firedSoFar() <= 1) captionHeld = false
-        // App opening runs from the captions too. After one step that needs the model, the later ones wait for it (keeps the order).
-        val now0 = direct(step) || (step is InstantStep.Open && !Shortcuts.aiFirst(app))
-        if (captionMuted || (live.modelWorking && touchesScreen(step))) return
-        if (captionHeld || !now0) { captionHeld = true; return }
+        captionHeld = false
+        if (captionMuted) return
         if (byVosk(step)) return
         val done = mainRan.remove(key(step))
         if (done != null && System.currentTimeMillis() - done < 3_000L) return
@@ -365,9 +366,8 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
                     false
                 }
                 WordTimer.action(if (ok) "done" else "failed", s.toString().take(60))
-                val notRun = ArrayList<InstantStep>()
-                // Gemini Live: the next steps would act on the wrong screen, so they go to the model together with the failed one.
-                if (!ok && !live.localMode) { leftToAi = true; while (true) notRun += queue.tryReceive().getOrNull() ?: break }
+                val notRun = emptyList<InstantStep>()
+                // Lock-free fallback: report only the failed step to AI so it can inject an override without stalling subsequent live tokens.
                 runCatching { onDone?.invoke(s, ok, why, notRun) }.onFailure { android.util.Log.w("InstantDriver", "onDone failed", it) }
                 if (ok) { stepDoneAt = System.currentTimeMillis(); runCatching { Beep.ack(live.scope) } }
             }

@@ -50,10 +50,28 @@ class Controller(private val ctx: Context, private val repo: Repo, private val s
             onWakePause?.invoke()
             set { it.copy(listening = true, heard = "", error = null, status = "Listening… ($source)", pending = null) }
             onStatus?.invoke("Listening…")
+            val instant = runCatching { com.tarx.app.TarxApp.get(ctx).live.instant }.getOrNull()
+            instant?.start()
             speech.start(silence, object : Speech.Cb {
-                override fun onPartial(text: String) = set { it.copy(heard = text) }
+                override fun onPartial(text: String) {
+                    set { it.copy(heard = text) }
+                    if (instant != null && instant.on()) instant.partial(text)
+                }
                 override fun onLevel(rms: Float) { OrbAudio.voice(rms / 10f); set { it.copy(level = rms) } }
-                override fun onFinal(text: String) { set { it.copy(listening = false, heard = text) }; handle(text) }
+                override fun onFinal(text: String) {
+                    set { it.copy(listening = false, heard = text) }
+                    if (instant != null && instant.on()) {
+                        instant.finalText(text)
+                        val ended = instant.engine.end(text)
+                        if (ended.fired > 0 && ended.rest.isBlank()) {
+                            set { it.copy(status = "Done") }
+                            onStatus?.invoke(null)
+                            return
+                        }
+                        if (ended.rest.isNotBlank()) { handle(ended.rest); return }
+                    }
+                    handle(text)
+                }
                 override fun onError(msg: String) { set { it.copy(listening = false, error = msg, status = "Idle") }; onStatus?.invoke(null) }
             })
         }
