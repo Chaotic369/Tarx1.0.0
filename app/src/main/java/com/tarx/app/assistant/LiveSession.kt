@@ -549,7 +549,7 @@ class LiveSession(internal val app: TarxApp) {
         val liveSnapText = if (!ScreenStream.active && ScreenNeed.wanted(expanded)) {
             runCatching {
                 val svc = TarxAccessibilityService.instance
-                if (svc != null && !svc.driver().ownAppInFront()) {
+                if (svc != null && svc.rootInActiveWindow?.packageName?.toString() != app.packageName) {
                     val snap = ScreenIndex.snapshot
                     if (snap.description.isNotBlank() && !ScreenIndex.stamp.moved(snap.mark) && System.currentTimeMillis() - snap.updatedAt < 4_000L) {
                         LocalBrain.compactScreen(snap.description)

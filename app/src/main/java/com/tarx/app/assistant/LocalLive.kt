@@ -835,7 +835,13 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
 
         // 5. System steering & notification controls in parallel (only non-screen-stealing tools!)
         val norm = rescueFastCommand(normalizeCmd(clean))
-        val itn = matchLocalIntent(norm)
+        // Not a coroutine here: read the cached apps, actions and matcher.
+        val hit = InstantControls.find(app, norm, app.repo.appsNow(), actions = app.repo.actionsNow())
+        val itn = when (hit) {
+            is InstantControls.Hit.Ctl -> hit.control
+            null -> app.repo.matcherNow()?.match(norm)
+            else -> null
+        }
         if (itn is LocalIntent.Control) {
             val argsJson = buildJsonObject { itn.args.forEach { (k, v) -> put(k, v) } }
             if (!LiveSession.needsScreen(itn.tool, argsJson)) {
@@ -844,7 +850,7 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
                     val (ok, note) = live.runLocalTool(itn.tool, argsJson)
                     LocalActivity.recordQuick("Multitask", "${itn.tool} ${itn.args}", ok, note.take(100))
                     if (ok) {
-                        val sp = itn.spoken.ifBlank { if (itn.tool == "read_notifications" || itn.args["key"] == "notification_count") spoken(note, 180) else "" }
+                        val sp = itn.say.ifBlank { if (itn.tool == "read_notifications" || itn.args["key"] == "notification_count") spoken(note, 180) else "" }
                         if (sp.isNotBlank()) say(sp) else Beep.ack(live.scope)
                     } else say(note.take(120), false)
                 }
