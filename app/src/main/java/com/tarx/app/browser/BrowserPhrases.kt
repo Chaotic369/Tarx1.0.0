@@ -41,7 +41,7 @@ object BrowserPhrases {
         match("open (?:both(?: in half)?|gemini and claude(?: in half)?)")?.let { return go("dual") }
         match("(?:split (?!(?:the )?screen\\b)(.+)|open (.+) in half)")?.let { return go("open", it[1].ifEmpty { it[2] }) }
         match("open (?:the )?(browser|chrome|claude|chatgpt|gemini)(?: browser)?")?.let { return go("open", if (it[1].lowercase() in setOf("browser", "chrome")) "" else it[1]) }
-        match("(?:search|google)(?: for)? (.+?) (?:in|on) (?:the )?(?:tarx )?browser")?.let { return go("open", search(it[1])) }
+        match("(?:search|google)(?: for)? (.+?) (?:in|on) (?:the )?(?:browser|chrome)")?.let { return go("open", search(it[1])) }
         match("(?:open|show)(?: me)?(?: the| my)? (?:player|video)")?.let { return go("show_player") }
         // the hold-menu actions, straight from speech
         val picture = "((?:(?:first|second|third|fourth|\\d+(?:st|nd|rd|th)?) )?(?:image|photo|picture))"

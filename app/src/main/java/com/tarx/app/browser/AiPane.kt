@@ -457,9 +457,6 @@ class AiPane(private val a: Activity, private val chrome: WebChromeClient, priva
 
     /** Opens window.open() sign-ins in a dialog that shares the account and can talk back to the page. */
     private fun popupChrome() = object : WebChromeClient() {
-        override fun onGeolocationPermissionsShowPrompt(origin: String, callback: android.webkit.GeolocationPermissions.Callback) =
-            Geo.ask(a, origin, callback)
-
         override fun onShowFileChooser(view: WebView?, callback: ValueCallback<Array<Uri>>?, params: FileChooserParams?) =
             chrome.onShowFileChooser(view, callback, params)
 

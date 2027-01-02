@@ -87,7 +87,6 @@ internal object LyricsPanel {
             addView(art, -1, -1)
         }
         rounded(cover, 12)
-        rounded(art, 12)
         val name = k.text("", 16f, white, false, 1).apply { typeface = uiFont(c, true) }
         val by = k.text("", 13f, faint, false, 1).apply { typeface = uiFont(c, false) }
         val pill = TextView(c).apply {
@@ -110,12 +109,12 @@ internal object LyricsPanel {
             LinearLayout.LayoutParams(dp(36), dp(36)).apply { gravity = Gravity.TOP; marginStart = dp(6) })
 
         // ---------- words ----------
-        val latinFace = if (Build.VERSION.SDK_INT >= 28) Typeface.create(captionBold(c), 800, false) else captionBold(c)
-        val devaFace = if (Build.VERSION.SDK_INT >= 28) Typeface.create(Typeface.SANS_SERIF, 800, false) else Typeface.create("sans-serif", Typeface.BOLD)
+        val latinFace = captionBold(c)
+        val devaFace = if (Build.VERSION.SDK_INT >= 28) Typeface.create(Typeface.SANS_SERIF, 700, false) else Typeface.create("sans-serif", Typeface.BOLD)
         val words = TextView(c).apply {
-            textSize = if (full) 22f else 17f; setTextColor(white); typeface = latinFace; includeFontPadding = false
-            val size = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, if (full) 22f else 17f, c.resources.displayMetrics)
-            androidx.core.widget.TextViewCompat.setLineHeight(this, (size * 1.5f).toInt())
+            textSize = if (full) 26f else 21f; setTextColor(white); typeface = latinFace; includeFontPadding = false
+            val size = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, if (full) 26f else 21f, c.resources.displayMetrics)
+            androidx.core.widget.TextViewCompat.setLineHeight(this, (size * 1.25f).toInt())
             setPadding(0, dp(4), 0, dp(12))
         }
         val scroll = ScrollView(c).apply {
@@ -303,7 +302,6 @@ internal object LyricsPanel {
         fun dress(cover: Bitmap?) {
             lastArt = cover
             art.setImageBitmap(cover)
-            art.invalidateOutline()
             note.visibility = if (cover == null) View.VISIBLE else View.GONE
             tint = readable(cover?.let { ArtColor.of(it) } ?: PLAIN)
             box.setBackgroundColor(tint)

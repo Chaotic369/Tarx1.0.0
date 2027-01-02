@@ -67,7 +67,6 @@ object LocalControls {
     private val rx7 = Regex("""^(?:lock(?: the)?(?: phone| screen)?|screen off|turn off(?: the)? screen|sleep|screen band(?: karo)?)$""")
     private val rx8 = Regex("""^(?:take (?:a )?)?screen ?shot(?: lo| le)?$""")
     private val rx9 = Regex("""^(?:split screen|split the screen)$""")
-    private val rxCloseApp = Regex("""^(?:(?:close|kill|cut) (?:this |the )?app|(?:(?:ye|yeh|is) )?app (?:ko )?(?:kaat|kat|band) (?:do|kar do|karo))$""")
     private val rxClearRecents = Regex("""^(?:(?:clear|close|remove|cut) (?:all )?(?:the )?(?:recents|recent apps|recent tabs|recent tasks)|recent(?: apps)? (?:clear|saaf|band) (?:karo|kar do))$""")
     private val rxSplitTwo = Regex("""^split screen (?:of |with )?(.+?) (?:and|aur) (.+)$""")
     private val rx10 = Regex("""^(?:all apps|app drawer|open app drawer|show all apps)$""")
@@ -211,8 +210,6 @@ object LocalControls {
      */
     fun earlyDelayMs(spoken: String, c: LocalIntent.Control): Int? {
         val key = c.args["key"]
-        // Next / previous wait for the whole sentence: "previous session on Claude" starts with "previous".
-        if (key == "media" && (c.args["value"] == "next" || c.args["value"] == "previous")) return null
         if (c.tool == "app_quick") return if (c.args["op"] in setOf("search", "type")) null else EARLY_FAST_MS   // words may still be coming
         if (c.tool == "tarx_timer" || c.tool == "window_manage" || c.tool.startsWith("save_") || c.tool == "type_password" || c.tool == "set_auto_pin_pay" || c.tool == "remember_rule" || c.tool == "forget_rule" || c.tool == "call" || c.tool == "send_sms" || c.tool == "tap_element" || c.tool == "hold_element" || c.tool == "web_search" || c.tool == "open_url") return null
         if (c.tool == "system_action" && key == "say") return null
@@ -290,7 +287,7 @@ object LocalControls {
     )
 
     fun match(said: String): LocalIntent.Control? =
-        SkipWords.of(Roman.of(said))?.let { sys("media", it, "") } ?: matchExact(said) ?: PhraseBook.canon(said)?.takeIf { it != said }?.let { matchExact(it) }
+        matchExact(said) ?: PhraseBook.canon(said)?.takeIf { it != said }?.let { matchExact(it) }
 
     private fun matchExact(said: String): LocalIntent.Control? {
         AppCommands.parse(said)?.takeIf { it.op != "search" && it.op != "type" }?.let { return LocalIntent.Control("app_quick", mapOf("op" to it.op), "") }
@@ -308,7 +305,7 @@ object LocalControls {
 
 
         // ---- file manager sheet (file tasks also pop it up by themselves). "open file manager" is ALWAYS Tarx's own sheet, never an installed Files app.
-        Regex("""^(?:please )?(?:open|show|launch|start|bring up|pull up)(?: the| my)?(?: tar[sxz])? (?:file manager|files|file explorer|file overlay|file sheet|file window)(?: pop ?up| sheet| window| overlay| panel)?(?: please)?$|^(?:file manager|files|file explorer) (?:kholo|khol do|khol|open)$|^(?:file manager|file explorer) (?:pop ?up|sheet|window|overlay|panel)$""").find(c)?.let { return LocalIntent.Control("files", mapOf("op" to "open_manager"), "") }
+        Regex("""^(?:please )?(?:open|show|launch|start|bring up|pull up)(?: the| my)? (?:file manager|files|file explorer|file overlay|file sheet|file window)(?: pop ?up| sheet| window| overlay| panel)?(?: please)?$|^(?:file manager|files|file explorer) (?:kholo|khol do|khol|open)$|^(?:file manager|file explorer) (?:pop ?up|sheet|window|overlay|panel)$""").find(c)?.let { return LocalIntent.Control("files", mapOf("op" to "open_manager"), "") }
         Regex("""^(?:please )?(?:close|hide|dismiss|exit|stop)(?: the| my)? (?:file manager|files|file explorer|file overlay|file sheet|file window)(?: pop ?up| sheet| window| overlay| panel)?(?: please)?$|^(?:file manager|files|file explorer) (?:band karo|close|band kar do)$""").find(c)?.let { return LocalIntent.Control("files", mapOf("op" to "close_manager"), "") }
 
         // ---- find a file or folder by name, without the AI. Searches inside file contents ("... that mentions x") stay with the AI.
@@ -333,38 +330,7 @@ object LocalControls {
             rx7.matches(c) -> return glob("lock_screen", "Screen off.")
             rx8.matches(c) -> return glob("screenshot", "Screenshot taken.")
             rx9.matches(c) -> return glob("split_screen", "Split screen.")
-            rxCloseApp.matches(c) -> return glob("close_app", "App closed.")
             rxClearRecents.matches(c) -> return glob("clear_recents", "Recent apps cleared.")
-            Regex("""^(?:expand|full|open full|pull down)\s+quick settings$""").matches(c) -> return glob("expand_quick_settings", "Quick settings expanded.")
-            Regex("""^expand(?:\s+the)?(?:\s+(?:latest|top|first))?\s+notifications?$""").matches(c) -> return glob("expand_notification", "Expanded.")
-        }
-        Regex("""^(?:close|remove|kill|clear|dismiss)\s+([a-z0-9][a-z0-9 ._-]{1,28}?)\s+from\s+(?:recents?|recent\s+(?:apps?|tasks?))$""").find(c)?.let {
-            return glob("close_recent:${it.groupValues[1].trim()}", "Closed ${it.groupValues[1].trim()}.")
-        }
-        Regex("""^expand(?:\s+the)?\s+(.+?)\s+notifications?$""").find(c)?.let {
-            return glob("expand_notification:${it.groupValues[1].trim()}", "Expanded.")
-        }
-        if (Regex("""^(?:how many notifications|notification count|count notifications|kitni notifications?)$""").matches(c)) {
-            return sys("notification_count", "true", "")
-        }
-        Regex("""^(?:clear|dismiss|remove|delete)\s+(?:all\s+)?(?:the\s+)?(.+?)\s+notifications?$""").find(c)?.let { m ->
-            val q = m.groupValues[1].trim()
-            if (q !in setOf("all", "my", "the", "sab", "saare", "sare")) return sys("dismiss_notification", q, "")
-        }
-        Regex("""^open(?:\s+the)?\s+(?:(.+?)\s+)?notifications?$""").find(c)?.let { m ->
-            val q = m.groupValues[1].trim()
-            if (q.isNotEmpty() && q !in setOf("my", "the", "all")) return sys("open_notification", q, "")
-        }
-        Regex("""^reply(?:\s+to)?(?:\s+the)?(?:\s+(.+?))?\s+notifications?\s+(?:saying|with|that)?\s*(.+)$""").find(c)?.let { m ->
-            return sys("reply_notification", "${m.groupValues[1].trim()}|${m.groupValues[2].trim()}", "")
-        }
-        Regex("""^mark(?:\s+the)?(?:\s+(.+?))?\s+notifications?\s+(?:as\s+)?read$""").find(c)?.let { m ->
-            return sys("action_notification", "${m.groupValues[1].trim()}|mark as read", "")
-        }
-        Regex("""^snooze(?:\s+the)?(?:\s+(.+?))?\s+notifications?(?:\s+for\s+(\d+)\s*(?:m|min|mins|minutes?)?)?$""").find(c)?.let { m ->
-            return sys("snooze_notification", "${m.groupValues[1].trim()}|${m.groupValues[2].toIntOrNull() ?: 15}", "")
-        }
-        when {
             rx10.matches(c) -> return glob("all_apps", "All apps.")
         }
 

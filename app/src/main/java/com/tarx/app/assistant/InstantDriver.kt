@@ -325,7 +325,7 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
 
     private fun safeTap(s: InstantStep.Tap): Boolean =
         !com.tarx.app.executor.LabelMatch.risky(s.query) && !com.tarx.app.executor.LabelMatch.risky(s.label) &&
-            RuleGuard.blocked(app.settings.userRulesCache, "tap_element ${s.query}") == null && AskRules.matching(app.settings.userRulesCache, "tap_element", s.query) == null
+            RuleGuard.blocked(app.settings.userRulesCache, "tap_element ${s.query}") == null
 
     private fun lexicon(): Lexicon = InstantControls.lexicon(app, app.repo.appsNow(), app.repo.actionsNow())
 
@@ -489,7 +489,8 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
         is InstantStep.Ctl -> s.control.args["query"]?.takeIf { s.control.tool == "hold_element" }?.let { com.tarx.app.executor.ScreenItems.parse("hold $it") }?.let { itemNow(it) }
             ?: holdNow(s) || tool(s.control.tool, buildJsonObject { s.control.args.forEach { (k, v) -> put(k, v) } })
         is InstantStep.Act -> tool("run_skill", buildJsonObject { put("name", s.action.name) })
-                is InstantStep.Tap -> com.tarx.app.executor.ScreenItems.parse(s.query)?.let { itemNow(it) } ?: run {
+                is InstantStep.Tap -> if (com.tarx.app.browser.BrowserVoice.pageFront()) tool("tap_element", buildJsonObject { put("query", s.query) })
+                else com.tarx.app.executor.ScreenItems.parse(s.query)?.let { itemNow(it) } ?: run {
                     if (live.isOffScreen()) {
                         if (s.nodeIdx < 0) tool("tap_element", buildJsonObject { put("query", s.query) })
                         else tool("tap_node", buildJsonObject { put("index", s.nodeIdx) })

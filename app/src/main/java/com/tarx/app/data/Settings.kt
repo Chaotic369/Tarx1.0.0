@@ -68,7 +68,7 @@ data class Prefs(
     val overlayBg: String = "auto",
     val overlayText: Float = 14.5f,
     val overlayRadius: Int = 20,
-    val overlayOrb: Int = 48,
+    val overlayOrb: Int = 60,
     val overlayOutline: Boolean = false,
     /** Where Live-mode speech plays: "speaker" (loudspeaker) or "earpiece" (phone-call speaker). */
     val voiceOutput: String = "speaker",
@@ -87,7 +87,7 @@ data class Prefs(
     /** Read the screen before the model is asked, but only when the request points at it ("this", "here", tap, scroll). Off = never; the model calls read_screen when it needs the screen. */
     val autoReadScreen: Boolean = true,
     /** Browser for web searches: "chrome" (Google in Chrome, falls back to the default browser) or "default". */
-    val searchBrowser: String = "default",
+    val searchBrowser: String = "chrome",
     /** Tarx stays on but only acts when the sentence starts with "Tarx". */
     val tarxFirst: Boolean = true,
     /** Turbo steps: cut the short pauses between action steps and skip waiting for the screen to settle. Faster, but taps can land before a screen is ready. */
@@ -147,7 +147,7 @@ class SettingsRepo(private val ctx: Context) {
         val liveModel = stringPreferencesKey("live_model_v5")
                 val ext = booleanPreferencesKey("ext_triggers")
         val oOpacity = intPreferencesKey("ov_opacity_v2"); val oBg = stringPreferencesKey("ov_bg_v3"); val oText = floatPreferencesKey("ov_text")
-        val oRadius = intPreferencesKey("ov_radius"); val oOrb = intPreferencesKey("ov_orb_v2"); val oOutline = booleanPreferencesKey("ov_outline"); val voiceOut = stringPreferencesKey("voice_output"); val autoSave = booleanPreferencesKey("auto_save_tasks"); val accent = stringPreferencesKey("accent_v3")
+        val oRadius = intPreferencesKey("ov_radius"); val oOrb = intPreferencesKey("ov_orb"); val oOutline = booleanPreferencesKey("ov_outline"); val voiceOut = stringPreferencesKey("voice_output"); val autoSave = booleanPreferencesKey("auto_save_tasks"); val accent = stringPreferencesKey("accent_v3")
         val tarxFirst = booleanPreferencesKey("tarx_first"); val turbo = booleanPreferencesKey("turbo_steps")
         val liveEngine = stringPreferencesKey("live_engine"); val localSpeak = booleanPreferencesKey("local_speak"); val localOffline = booleanPreferencesKey("local_offline"); val liveVoice = stringPreferencesKey("live_voice"); val askSend = booleanPreferencesKey("ask_before_send"); val autoRead = booleanPreferencesKey("auto_read_screen"); val searchBrowser = stringPreferencesKey("search_browser")
         val autoPinPay = booleanPreferencesKey("auto_pin_pay"); val vaultPw = stringPreferencesKey("vault_pw_enc"); val userRules = stringPreferencesKey("user_rules_json")
@@ -169,8 +169,8 @@ class SettingsRepo(private val ctx: Context) {
         Prefs(0f /* always Fastest */, p[K.model] ?: DEFAULT_CHAT_MODEL, 
             p[K.volDD] ?: true, p[K.volUD] ?: false, p[K.float] ?: false, p[K.confirm] ?: true,
             p[K.gKey] != null, p[K.ext] ?: false, p[K.liveModel] ?: DEFAULT_LIVE_MODEL,
-            p[K.oOpacity] ?: 96, cleanBg(p[K.oBg] ?: p[stringPreferencesKey("ov_bg_v2")]?.takeIf { it.lowercase() !in setOf("#000000", "#ffffff", "#061a10") } ?: "auto"), p[K.oText] ?: 14.5f, p[K.oRadius] ?: 20, p[K.oOrb] ?: 48, p[K.oOutline] ?: false, p[K.voiceOut] ?: "speaker", p[K.autoSave] ?: false, "#71717A",
-            (p[K.liveEngine]?.let { if (it == "system") "local" else it } ?: "cloud"), p[K.localSpeak] ?: true, p[K.localOffline] ?: false, p[K.askSend] ?: false, false /* always Fastest */, p[K.searchBrowser] ?: "default", p[K.tarxFirst] ?: true, true /* always Fastest */,
+            p[K.oOpacity] ?: 96, cleanBg(p[K.oBg] ?: p[stringPreferencesKey("ov_bg_v2")]?.takeIf { it.lowercase() !in setOf("#000000", "#ffffff", "#061a10") } ?: "auto"), p[K.oText] ?: 14.5f, p[K.oRadius] ?: 20, p[K.oOrb] ?: 60, p[K.oOutline] ?: false, p[K.voiceOut] ?: "speaker", p[K.autoSave] ?: false, "#71717A",
+            (p[K.liveEngine]?.let { if (it == "system") "local" else it } ?: "cloud"), p[K.localSpeak] ?: true, p[K.localOffline] ?: false, p[K.askSend] ?: false, false /* always Fastest */, p[K.searchBrowser] ?: "chrome", p[K.tarxFirst] ?: true, true /* always Fastest */,
             ap, p[K.vaultPw] != null, rules, darkWidgets(p[K.widgets] ?: "{}"), p[K.instantModel] ?: "live", com.tarx.app.assistant.Voices.clean(p[K.liveVoice]), (p[K.humourPct] ?: p[K.humour]?.let { com.tarx.app.assistant.Humour.fromLegacy(it) } ?: 25).coerceIn(0, 100))
     }
     suspend fun edit(f: (MutablePreferences) -> Unit) { ctx.store.edit { f(it) } }
@@ -186,7 +186,7 @@ class SettingsRepo(private val ctx: Context) {
         suspend fun setOverlayBg(v: String) = edit { it[K.oBg] = cleanBg(v) }
         suspend fun setOverlayText(v: Float) = edit { it[K.oText] = v.coerceIn(10f, 34f) }
         suspend fun setOverlayRadius(v: Int) = edit { it[K.oRadius] = v.coerceIn(0, 34) }
-        suspend fun setOverlayOrb(v: Int) = edit { it[K.oOrb] = v.coerceIn(40, 100) }
+        suspend fun setOverlayOrb(v: Int) = edit { it[K.oOrb] = v.coerceIn(44, 100) }
         suspend fun setOverlayOutline(v: Boolean) = edit { it[K.oOutline] = v }
         suspend fun setAutoSaveTasks(v: Boolean) = edit { it[K.autoSave] = v }
         suspend fun setAccent(v: String) = edit { it[K.accent] = "#71717A" }

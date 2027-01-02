@@ -52,7 +52,6 @@ object TodoStore {
         root.put("version", version)
         com.tarx.app.data.writeSafe(file(ctx), root.toString())
         BlackoutOverlay.refreshTodos()
-        com.tarx.app.executor.Reminders.sync(ctx)
     }
 
     fun jsonString(ctx: Context): String = synchronized(lock) { loadLocked(ctx).toString() }

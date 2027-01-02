@@ -109,6 +109,50 @@
     return hit[0];
   }
 
+  // "first link", "second result", "wikipedia website": what people actually say to click.
+  function pickClick(t) {
+    if (typeof t === 'number' || /^\d+$/.test(t)) return pick(t);
+    const q = String(t).toLowerCase().trim().replace(/^(?:on )?(?:the |this |that )/, '');
+    const anchors = () => walk(document, []).filter(e => e.tagName === 'A' && /^https?:/.test(e.href) && visible(e) && label(e).length > 2);
+    const nth = q.match(/^(?:(first|second|third|fourth|fifth|\d+(?:st|nd|rd|th)?) )?(link|result|website|site|url|video|article)$/);
+    if (nth) {
+      const all = anchors();
+      const main = nth[2] === 'video' ? all.filter(e => /\/(watch|shorts|video)/.test(e.href))
+        : all.filter(e => e.querySelector('h1,h2,h3') || e.closest('h1,h2,h3'));
+      const list = main.length ? main : all.filter(e => new URL(e.href).host !== location.host);
+      const from = list.length ? list : all;
+      const n = nth[1] ? ({ first: 1, second: 2, third: 3, fourth: 4, fifth: 5 }[nth[1]] || parseInt(nth[1], 10)) : 1;
+      return n === 1 ? from.find(inView) || from[0] : from[n - 1];
+    }
+    const name = q.replace(/ (?:link|website|site|url|button|option|tab)$/, '');
+    try { const e = pick(name); if (e) return e; } catch (err) {
+      if (!String(err.message).startsWith('ambiguous')) throw err;
+      const hit = walk(document, []).filter(e => visible(e) && label(e).toLowerCase().includes(name));
+      return hit.find(inView) || hit[0];
+    }
+    const host = name.replace(/\s+/g, '').replace(/dot/g, '.');
+    return host.length > 2 ? anchors().find(e => new URL(e.href).host.includes(host)) : null;
+  }
+
+  // The page itself, or else the biggest box on it that scrolls that way.
+  function scrollPage(dir, amount) {
+    const side = dir === 'left' || dir === 'right';
+    const sign = dir === 'up' || dir === 'left' ? -1 : 1;
+    const size = e => side ? [e.scrollLeft, e.scrollWidth - e.clientWidth] : [e.scrollTop, e.scrollHeight - e.clientHeight];
+    const can = e => { const [at, max] = size(e); return max > 8 && (sign < 0 ? at > 1 : at < max - 1); };
+    const shows = e => { const s = getComputedStyle(e); return /auto|scroll|overlay/.test(side ? s.overflowX : s.overflowY); };
+    const root = document.scrollingElement || document.documentElement;
+    let el = can(root) ? root : null;
+    if (!el) {
+      const area = e => { const r = e.getBoundingClientRect(); return Math.max(0, Math.min(r.right, innerWidth) - Math.max(r.left, 0)) * Math.max(0, Math.min(r.bottom, innerHeight) - Math.max(r.top, 0)); };
+      el = [...document.querySelectorAll('*')].filter(e => can(e) && shows(e) && area(e) > 0).sort((a, b) => area(b) - area(a))[0];
+    }
+    if (!el) return 'error: the page cannot scroll ' + dir + ' any further';
+    const by = sign * (amount || 0.8) * (side ? Math.min(el.clientWidth, innerWidth) : Math.min(el.clientHeight, innerHeight));
+    el.scrollBy({ left: side ? by : 0, top: side ? 0 : by, behavior: 'instant' });
+    return 'ok';
+  }
+
   // Only a visible, usable Stop button for generation counts. Hidden ones and "stop listening" do not.
   const stopButton = () => (sel.stop && qAll(sel.stop).find(b => visible(b) && !b.disabled &&
     !/listen|record|voice|mic|dictat|audio|read|shar/i.test(b.getAttribute('aria-label') || ''))) || null;
@@ -517,7 +561,7 @@
         if (!b) return 'error: no ' + cmd + ' button';
         b.click(); return 'ok';
       }
-      if (cmd === 'scroll') { scrollBy(0, (a.up ? -0.8 : 0.8) * innerHeight); return 'ok'; }
+      if (cmd === 'scroll') return scrollPage(a.dir || (a.up ? 'up' : 'down'), a.amount);
       if (cmd === 'find') return window.find(a.text) ? 'ok' : 'not found';
       if (cmd === 'item') {
         const t = String(a.target || '').toLowerCase().trim();
@@ -534,7 +578,7 @@
         const img = el.tagName === 'IMG' ? el : el.querySelector('img');
         return JSON.stringify({ link: anchor ? anchor.href : '', image: img ? img.currentSrc || img.src : '', text: label(el) });
       }
-      const e = pick(a.target);
+      const e = cmd === 'click' ? pickClick(a.target) : pick(a.target);
       if (!e) return 'error: not found';
       e.scrollIntoView({ block: 'center', behavior: 'instant' });
       if (cmd === 'click' && /\b(pay|buy|purchase|place order|checkout|delete|remove|log ?out|sign ?out|uninstall|send money)\b/i.test(label(e))) return 'error: tap that one yourself';

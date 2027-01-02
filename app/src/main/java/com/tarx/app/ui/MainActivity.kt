@@ -30,6 +30,7 @@ import java.io.File
 
 /** Hosts the HTML UI (assets/ui/index.html, or a custom file pushed to the app's files/ui folder) and the native bridge. */
 class MainActivity : ComponentActivity() {
+    private companion object { var streamAsked = false }
     lateinit var web: WebView
     private lateinit var bridge: WebBridge
     lateinit var ai: com.tarx.app.browser.AiPane
@@ -55,12 +56,6 @@ class MainActivity : ComponentActivity() {
     val importLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { u -> if (u != null) bridge.onImport(u) }
 
     private var consentT0 = 0L
-    companion object {
-        /** Set by a voice request to read the screen while sharing is off. */
-        @Volatile var askShare = false
-        private var streamAsked = false
-    }
-    private var backAfterShare = false
     val projLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         val d = r.data
         val ms = android.os.SystemClock.elapsedRealtime() - consentT0
@@ -68,7 +63,6 @@ class MainActivity : ComponentActivity() {
             com.tarx.app.assistant.Perf.log("stream.consent", ms, "granted")
             com.tarx.app.assistant.ScreenStreamService.start(this, r.resultCode, d)
         } else com.tarx.app.assistant.Perf.log("stream.consent", ms, "denied", ok = false)
-        if (backAfterShare) { backAfterShare = false; moveTaskToBack(true) }   // back to the screen the user wants read
         bridge.emit("resume", JsonNull)
         web.postDelayed({ bridge.emit("resume", JsonNull) }, 900)   // the stream starts a moment after the dialog closes
     }
@@ -103,7 +97,7 @@ class MainActivity : ComponentActivity() {
         }
         window.attributes = window.attributes.apply { preferredRefreshRate = 120f }
         if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true)   // chrome://inspect to edit the UI live
-        val bg = if (isDark) Color.parseColor("#000000") else Color.parseColor("#F3F3F3")
+        val bg = if (isDark) Color.parseColor("#000000") else Color.parseColor("#F3F4F9")
         window.decorView.setBackgroundColor(bg)
         WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = !isDark
         WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightNavigationBars = !isDark
@@ -113,24 +107,17 @@ class MainActivity : ComponentActivity() {
         @Suppress("DEPRECATION") run { window.statusBarColor = Color.TRANSPARENT; window.navigationBarColor = Color.TRANSPARENT }
         if (Build.VERSION.SDK_INT >= 29) { window.isStatusBarContrastEnforced = false; window.isNavigationBarContrastEnforced = false }
         web = WebView(this).apply {
-            alpha = 0f   // stay hidden until all head stylesheets finish first styled frame (zero flash/jitter)
             settings.javaScriptEnabled = true; settings.domStorageEnabled = true; settings.allowFileAccess = true
             settings.textZoom = com.tarx.app.SmallText.zoom(0.9f)   // smaller text only; boxes, icons and spacing keep their size
             setBackgroundColor(bg); overScrollMode = WebView.OVER_SCROLL_NEVER
             webViewClient = object : WebViewClient() {
-                override fun onPageFinished(view: WebView, url: String?) {
-                    view.post { if (view.alpha < 1f) view.alpha = 1f }
-                }
                 // A dead renderer (GPU / shader crash) must not take the app down: rebuild the screen.
                 override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
                     (view.parent as? android.view.ViewGroup)?.removeView(view)
                     recreate(); return true
                 }
             }
-            postDelayed({ if (alpha < 1f) alpha = 1f }, 450L)
             webChromeClient = object : WebChromeClient() {
-                override fun onGeolocationPermissionsShowPrompt(origin: String, callback: android.webkit.GeolocationPermissions.Callback) =
-                    com.tarx.app.browser.Geo.ask(this@MainActivity, origin, callback)
                 override fun onShowFileChooser(view: WebView?, callback: android.webkit.ValueCallback<Array<android.net.Uri>>?, params: FileChooserParams?): Boolean {
                     fileCallback?.onReceiveValue(null); fileCallback = callback
                     imageLauncher.launch("image/*"); return true
@@ -185,8 +172,6 @@ class MainActivity : ComponentActivity() {
                 launch { app.recorder.review.collect { pkg -> if (pkg != null) { bridge.emit("recording", bridge.recordingJson(pkg)); app.recorder.review.value = null } } }
                                 launch { app.live.active.collect { bridge.emit("live", kotlinx.serialization.json.JsonPrimitive(it)) } }
                 launch { com.tarx.app.assistant.Perf.json.collect { bridge.emit("perf", kotlinx.serialization.json.Json.parseToJsonElement(it)); kotlinx.coroutines.delay(250) } }
-                // Home cards turned on or off by voice appear at once, without reopening the app
-                launch { app.settings.prefs.map { it.widgets }.distinctUntilChanged().collect { bridge.emit("widgets", kotlinx.serialization.json.JsonPrimitive(it)) } }
                 launch { app.live.micOn.collect { bridge.emit("liveMic", kotlinx.serialization.json.JsonPrimitive(it)) } }
                 launch { app.live.chat.collect { bridge.emit("liveChat", com.tarx.app.assistant.LiveHistory.chatJson(it)) } }
                 launch { com.tarx.app.executor.LiveStatus.text.collect { bridge.emit("liveStatus", kotlinx.serialization.json.JsonPrimitive(it)) } }
@@ -199,7 +184,7 @@ class MainActivity : ComponentActivity() {
 
     /** Paints everything behind the web page for the Tarx theme (black / white). */
     private fun applyChrome(dark: Boolean) {
-        val c = Color.parseColor(if (dark) "#000000" else "#F3F3F3")
+        val c = Color.parseColor(if (dark) "#000000" else "#F3F4F9")
         window.decorView.setBackgroundColor(c)
         if (::web.isInitialized) web.setBackgroundColor(c)
         val ic = WindowCompat.getInsetsController(window, window.decorView)
@@ -218,9 +203,7 @@ class MainActivity : ComponentActivity() {
         c.show(WindowInsetsCompat.Type.systemBars())
     }
     override fun onWindowFocusChanged(hasFocus: Boolean) { super.onWindowFocusChanged(hasFocus); if (hasFocus) hideBars() }
-    override fun onResume() {
-        if (askShare) { askShare = false; backAfterShare = true; window.decorView.post { requestProjection() } }
-        super.onResume(); askStreamForAccuracy(); Thread { runCatching { com.tarx.app.sound.SoundService.ensure(applicationContext) } }.start(); hideBars(); if (::bridge.isInitialized) bridge.emit("resume", JsonNull) }
+    override fun onResume() { super.onResume(); askStreamForAccuracy(); Thread { runCatching { com.tarx.app.sound.SoundService.ensure(applicationContext) } }.start(); hideBars(); if (::bridge.isInitialized) bridge.emit("resume", JsonNull) }
     /** Gemini sees every page through the live stream. Android wants consent each time, so ask once per app start, unless switched off. Never while a voice session is running: the dialog would cover the task. */
     private fun askStreamForAccuracy() {
         window.decorView.postDelayed({
@@ -231,7 +214,7 @@ class MainActivity : ComponentActivity() {
         }, 1_500L)
     }
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); handleIntent(intent) }
-    private fun handleIntent(i: Intent?) { if (i?.getBooleanExtra("askLocation", false) == true) { i.removeExtra("askLocation"); permsLauncher.launch(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION)) }; if (i?.getBooleanExtra("browser", false) == true) { i.removeExtra("browser"); window.decorView.post { workspace.set("full") } }; if (i?.getBooleanExtra("player", false) == true) { i.removeExtra("player"); window.decorView.post { workspace.openPlayer() } }; i?.getStringExtra("listen")?.let { src -> window.decorView.post { TarxApp.get(this).live.start(src) } } }
+    private fun handleIntent(i: Intent?) { if (i?.getBooleanExtra("browser", false) == true) { i.removeExtra("browser"); window.decorView.post { workspace.set("full") } }; if (i?.getBooleanExtra("player", false) == true) { i.removeExtra("player"); window.decorView.post { workspace.openPlayer() } }; i?.getStringExtra("listen")?.let { src -> window.decorView.post { TarxApp.get(this).live.start(src) } } }
     override fun onPause() { ai.flush(); secondPane?.flush(); fetchPane?.flush(); playerPane?.flush(); super.onPause() }
     override fun onDestroy() { if (::web.isInitialized) { com.tarx.app.browser.TarxPlayer.activityGone(); ai.destroy(); secondPane?.destroy(); fetchPane?.destroy(); playerPane?.destroy(); if (com.tarx.app.browser.BrowserVoice.space === workspace) com.tarx.app.browser.BrowserVoice.space = null; web.removeJavascriptInterface("TarxNative"); web.destroy() }; super.onDestroy() }
 }

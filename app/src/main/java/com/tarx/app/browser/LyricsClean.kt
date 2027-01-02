@@ -14,16 +14,6 @@ object LyricsClean {
     }
     private fun hindi(l: String) = words(l).let { w -> w.any { it in HINDI } || l.any { it in '\u0900'..'\u0A7F' || it in '\u0600'..'\u06FF' } }
 
-    /** Easy to read: one blank line between verses. A long unbroken block is split every four lines. */
-    fun paragraphs(text: String): String = text.trim().split(Regex("\n\\s*\n")).joinToString("\n\n") { block ->
-        val lines = block.lines().map { it.trim() }.filter { it.isNotEmpty() }
-        if (lines.size <= 6) lines.joinToString("\n")
-        else lines.chunked(4).fold(mutableListOf<List<String>>()) { out, part ->
-            if (part.size == 1 && out.isNotEmpty()) out[out.lastIndex] = out.last() + part else out.add(part)
-            out
-        }.joinToString("\n\n") { it.joinToString("\n") }
-    }
-
     fun strip(text: String): String {
         var lines = text.lines()
         // a "Translation" heading after the words: everything below it is the meaning
