@@ -549,7 +549,7 @@ class LiveSession(internal val app: TarxApp) {
         val liveSnapText = if (!ScreenStream.active && ScreenNeed.wanted(expanded)) {
             runCatching {
                 val svc = TarxAccessibilityService.instance
-                if (svc != null && !svc.driver().ownAppInFront()) {
+                if (svc != null && svc.rootInActiveWindow?.packageName?.toString() != svc.packageName) {
                     val snap = ScreenIndex.snapshot
                     if (snap.description.isNotBlank() && !ScreenIndex.stamp.moved(snap.mark) && System.currentTimeMillis() - snap.updatedAt < 4_000L) {
                         LocalBrain.compactScreen(snap.description)
@@ -3435,8 +3435,7 @@ class LiveSession(internal val app: TarxApp) {
         val side = calls.isNotEmpty() && calls.all { isSide(it) }
         if (!side) autoScroll?.cancel()   // torch, music or notifications leave a running scroll alone
         if (lastKind == "you") { flushSpeech() }
-        // the model got there before the words settled: the phone stands down
-        if (browserRanTurn != userTurn && calls.any { ((it as? JsonObject)?.get("name") as? JsonPrimitive)?.contentOrNull in setOf("browser", "tap_element", "tap_node", "type_text") })         if (lastUserText.isNotBlank()) { fireRule(lastUserText); fireShortcut(lastUserText) }
+        if (lastUserText.isNotBlank()) { fireRule(lastUserText); fireShortcut(lastUserText) }
         if (suppressing() && (!instantStream || System.currentTimeMillis() < songUntil)) {   // the phone already ran this sentence from the transcript: answer the model without running anything twice (a "toggle" would flip back)
             val msg = buildJsonObject {
                 putJsonObject("toolResponse") {
@@ -4114,11 +4113,6 @@ class LiveSession(internal val app: TarxApp) {
         val now = System.currentTimeMillis()
         // continuing from a later step is not a repeat
         if (name == "run_skill" && ((a["from"] as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull() ?: 1.0) > 1.0) return null
-        browserRan?.let { ran ->
-            val action = (a["action"] as? JsonPrimitive)?.contentOrNull.orEmpty()
-            val same = (name == "browser" && action == ran.action) || (ran.action == "click" && (name == "tap_element" || name == "tap_node"))
-            if (same && false) { return Res(true, "VERIFIED: the phone already did this while the user was speaking. Do not repeat it. Now do every remaining part of the request.", name) }
-        }
         // a search the phone already opened inside the app: the model must not open Google (or another page) over it
         // only the same search is a repeat: a different one asked a few seconds later must still run
         val asked = normQuery((a["query"] as? JsonPrimitive)?.contentOrNull.orEmpty()).split(' ').filter { it.length > 2 }

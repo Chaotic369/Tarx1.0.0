@@ -130,7 +130,7 @@ object MusicCard {
         hostCtx = null
     }
 
-    fun view(k: Kit, close: () -> Unit): View {
+    internal fun view(k: Kit, close: () -> Unit): View {
         val c = k.c
         val main = Handler(Looper.getMainLooper())
         var track = NowPlaying.read(c)

@@ -40,18 +40,16 @@ object SmartStores {
 object SmartTools {
     val NAMES = setOf("contact_groups", "contact_notes", "clipboard_history", "app_control", "call_stats", "block_number", "delete_texts")
 
-    suspend fun run(app: TarxApp, tool: String, a: (String) -> String): String = try {
-        when (tool) {
-            "contact_groups" -> groups(app, a)
-            "contact_notes" -> notes(app, a)
-            "clipboard_history" -> clipboard(app, a)
-            "app_control" -> appControl(app, a)
-            "call_stats" -> callStats(app, a)
-            "block_number" -> blockNumber(app, a)
-            "delete_texts" -> deleteTexts(app, a)
-            else -> throw StepFailure("FAILED: unknown tool $tool.")
-        }
-    } catch (e: FileFailure) { throw StepFailure(e.message ?: "FAILED") }
+    suspend fun run(app: TarxApp, tool: String, a: (String) -> String): String = when (tool) {
+        "contact_groups" -> groups(app, a)
+        "contact_notes" -> notes(app, a)
+        "clipboard_history" -> clipboard(app, a)
+        "app_control" -> appControl(app, a)
+        "call_stats" -> callStats(app, a)
+        "block_number" -> blockNumber(app, a)
+        "delete_texts" -> deleteTexts(app, a)
+        else -> throw StepFailure("FAILED: unknown tool $tool.")
+    }
 
     private fun conf(a: (String) -> String) = a("confirmed").equals("true", true)
     private fun int(s: String, d: Int) = s.trim().toIntOrNull() ?: d

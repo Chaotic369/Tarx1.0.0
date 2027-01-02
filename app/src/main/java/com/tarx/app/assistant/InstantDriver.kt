@@ -597,7 +597,7 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
             } else if (!s.play && s.target in setOf("maps", "ytmusic", "spotify", "flipkart", "playstore") && !live.isOffScreen()) {
                 why = "${s.target} could not be opened, so nothing was searched."
                 false
-            } else tool("web_search", buildJsonObject { put("query", s.query) }).also { if (it && live.localMode) live.local.sayFetched() }
+            } else tool("web_search", buildJsonObject { put("query", s.query) })
         }
     }
 }

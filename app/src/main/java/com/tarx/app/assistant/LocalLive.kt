@@ -717,8 +717,8 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
 
         // 5. System steering & notification controls in parallel (only non-screen-stealing tools!)
         val norm = rescueFastCommand(normalizeCmd(clean))
-        val itn = matchLocalIntent(norm)
-        if (itn is LocalIntent.Control) {
+        val itn = LocalControls.match(norm)
+        if (itn != null) {
             val argsJson = buildJsonObject { itn.args.forEach { (k, v) -> put(k, v) } }
             if (!LiveSession.needsScreen(itn.tool, argsJson)) {
                 live.scope.launch {
@@ -726,7 +726,7 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
                     val (ok, note) = live.runLocalTool(itn.tool, argsJson)
                     LocalActivity.recordQuick("Multitask", "${itn.tool} ${itn.args}", ok, note.take(100))
                     if (ok) {
-                        val sp = itn.spoken.ifBlank { if (itn.tool == "read_notifications" || itn.args["key"] == "notification_count") spoken(note, 180) else "" }
+                        val sp = itn.say.ifBlank { if (itn.tool == "read_notifications" || itn.args["key"] == "notification_count") spoken(note, 180) else "" }
                         if (sp.isNotBlank()) say(sp) else Beep.ack(live.scope)
                     } else say(note.take(120), false)
                 }
@@ -1005,7 +1005,7 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
                 Log.i(TAG, "Fast-path web search: $q")
                 logBrain("rules", "web search", text)
                 val (ok, note) = live.runLocalTool("web_search", buildJsonObject { put("query", q) })
-                if (ok) sayFetched("Searching for $q.") else say(note.take(120), false)
+                if (ok) confirmQuietly("Searching for $q.") else say(note.take(120), false)
                 return
             }
         }
@@ -1422,7 +1422,7 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
         val (ok, note) = live.runLocalTool(m.tool, args)
         val line = if (!ok) spoken(note, 160) else m.say.ifBlank { spoken(note, if (m.tool == "read_notifications") 3900 else if (m.tool in LONG_NOTES) 420 else 160) }
         val speakInfo = text.contains("battery") || text.contains("time") || text.contains("date")
-        if (ok && m.tool == "web_search") { sayFetched(line); return }
+        if (ok && m.tool == "web_search") { confirmQuietly(line, rearm = rearm); return }
         if (!speakInfo && EarlyFire.beepOnly(text, m, ok, note)) confirmQuietly(line, rearm = rearm) else say(line, ok)
     }
 
