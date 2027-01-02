@@ -637,13 +637,11 @@ class StepExecutor(
         val t = step.target ?: return null
         if (t.text.isNullOrBlank() && t.contentDesc.isNullOrBlank() && t.viewId.isNullOrBlank()) return null
         if (step.mode.equals("append", true) || why.startsWith("AMBIGUOUS") || why.contains("password", true)) return null
-        for (name in listOf("closed the keyboard", "reset the zoom", "scrolled down", "scrolled up")) {
+        for (name in listOf("closed the keyboard", "reset the zoom")) {
             currentCoroutineContext().ensureActive()
             val fixed = when (name) {
                 "closed the keyboard" -> driver.keyboardTop() < driver.screenSize().second && driver.back()
-                "reset the zoom" -> { repairZoom(doubleTap = false); true }
-                "scrolled down" -> scrollOnce("down", null, false)
-                else -> scrollOnce("up", null, false) && scrollOnce("up", null, false)
+                else -> { repairZoom(doubleTap = false); true }
             }
             if (!fixed) continue
             react(400)

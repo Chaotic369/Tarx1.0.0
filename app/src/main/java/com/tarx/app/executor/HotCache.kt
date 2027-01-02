@@ -143,7 +143,7 @@ object HotCache {
             val kNow = NameKey.of(nowLabel)
             val kLbl = NameKey.of(label)
             val sameLabel = nowLabel == label ||
-                (kNow.isNotBlank() && kLbl.isNotBlank() && (kNow.startsWith(kLbl) || kLbl.startsWith(kNow)))
+                (kNow.isNotBlank() && kLbl.isNotBlank() && ("$kNow ".startsWith("$kLbl ") || "$kLbl ".startsWith("$kNow ")))
             it.visible && it.enabled && sameLabel &&
                 (cached == null || cached.target.viewId == null || it.viewId == cached.target.viewId)
         }

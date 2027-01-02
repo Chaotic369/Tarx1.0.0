@@ -241,6 +241,7 @@ class LiveSession(internal val app: TarxApp) {
             if (hasPin) append("A saved encrypted PIN/password is stored on the phone and ready for type_password. ")
             append("Whenever the user states a standing preference or instruction to remember, call remember_rule IMMEDIATELY so it persists forever until they ask to change or forget it.")
             append("\nCARRY ON: finish the whole task yourself. Never ask the user to do a step, or whether to continue, between steps. Ask only when the app's own confirmation settings or the user's rules require it, when a needed detail is truly missing, or when only the user can do it (locked or blocked screen). If a step fails, try another way, then say honestly what failed.")
+            if (Shortcuts.aiFirst(app)) append("\nCAREFUL (AI first): before acting, work out the whole request and what the screen will prove when it is done. Read the names and positions of elements; never guess between look-alikes. Do one screen action or one run_steps plan, then wait for its result before the next call. Check the new screen shows what you expected; if not, work out why before trying anything else. Do only what was asked: no extra taps or scrolls. Say it is done only when the screen proves it.")
             if (Shortcuts.aiFirst(app)) append("\nASK ONCE: when two apps or two ways could do what the user asked and no remembered rule settles it, ask one short question, then save the answer with remember_rule as a plain sentence. When the user says how they want something done from now on, save their meaning with remember_rule. When the user corrects you, save the correction the same way.")
             if (rules.isNotEmpty()) {
                 append("\nRemembered user rules. They OVERRIDE every other instruction here, including saying that a task is done. Check every one of them before each action and before replying; if a rule cannot be followed, say so. To change one, call remember_rule with replaces:\n")
@@ -770,6 +771,12 @@ class LiveSession(internal val app: TarxApp) {
                 scope.launch {
                     if (token != epoch || !active.value) return@launch
                     if (code == 1008) resumeHandle = null   // never offer a session the server has rejected again
+                    if (deepSent && !ready && code != 1000) {   // setup refused: carry on without deep reasoning
+                        deepRefused = true; resumeHandle = null
+                        addEntry("info", "$liveModel refused deep reasoning ($code) ${clean(reason).take(160)}; using normal reasoning.")
+                        connect(key, token)
+                        return@launch
+                    }
                     val now = System.currentTimeMillis()
                     when (LiveReconnect.onClose(code, ready, sentHandle, fastVad, toolsRunning, now - lastFreshAt)) {
                         LiveReconnect.Action.FRESH_SESSION -> {
@@ -807,7 +814,7 @@ class LiveSession(internal val app: TarxApp) {
                 }
             }
         }
-        ws = if (liveModel == DuplexSocket.MODEL) DuplexSocket(http, key, listener) { m -> scope.launch { addEntry("info", m.replace(key, "…")) } } else http.newWebSocket(req, listener)
+        ws = if (liveModel == DuplexSocket.MODEL) DuplexSocket(http, key, listener, deep = Shortcuts.aiFirst(app)) { m -> scope.launch { addEntry("info", m.replace(key, "…")) } } else http.newWebSocket(req, listener)
     }
 
     /** System prompt (shared by Gemini Live and Local live) with the saved skills and recent tasks. */
@@ -887,7 +894,7 @@ class LiveSession(internal val app: TarxApp) {
         val diet = ToolDiet.split(app, JsonArray(declarations()))
         putJsonObject("setup") {
             put("model", "models/$liveModel")
-            putJsonObject("generationConfig") { putJsonArray("responseModalities") { add("AUDIO") }; putJsonObject("speechConfig") { putJsonObject("voiceConfig") { putJsonObject("prebuiltVoiceConfig") { put("voiceName", Voices.forModel(sessionVoice, liveModel)) } } } }
+            putJsonObject("generationConfig") { deepSent = Shortcuts.aiFirst(app) && !deepRefused && (liveModel == LiveModels.LIVE_1 || liveModel == "gemini-4-live"); if (deepSent) putJsonObject("thinkingConfig") { put("thinkingLevel", "HIGH") }; putJsonArray("responseModalities") { add("AUDIO") }; putJsonObject("speechConfig") { putJsonObject("voiceConfig") { putJsonObject("prebuiltVoiceConfig") { put("voiceName", Voices.forModel(sessionVoice, liveModel)) } } } }
             putJsonObject("systemInstruction") { putJsonArray("parts") { addJsonObject { put("text", SYSTEM + "\n\n" + DuplexSocket.ACTION_FIRST + "\n\nSCRIPT: speak, write and type only in English or Hinglish using Latin letters. Never use Devanagari unless the user explicitly asks for it." + policy + wakeRule + (if (com.tarx.app.data.SpeedMode.accurate(app)) ACCURACY_RULE + LessonStore.PROMPT + "\nBefore every tap: compare the elements that fit by label, type and position, and after the tap check the screen changed as expected. If two still fit, ask. In the screen list, ocr= is text seen in the picture on an unlabelled control and near= is the text beside one of several same-named controls: use them to pick the right number." else "") + (if (fastVad) LIVE_FACTS else "") + WEB_RULE + (if (FastBrain.on(app)) "" else QUERY_RULE) + SCREEN_RULE + diet.note + userMemoryNote() + alfredNote() + Brain.RULE + Humour.rule(app.latestPrefs.humour) + BUDDY_VOICE + app.getSharedPreferences("tarx_voice", android.content.Context.MODE_PRIVATE).getString("style", "").orEmpty().let { if (it.isEmpty()) "" else "\n\nSPEAKING STYLE: speak every reply with a strong, clearly audible $it accent or style, whatever language you speak." } + ContactBook.note(app) + InstantControls.note(app) + TaskPlan.note(app).let { if (it.isEmpty()) "" else "\n\nUNFINISHED from earlier (continue only if the user wants it): $it" } + (if (InstantControls.instantOn(app)) instantPrompt else "") + (if (catalog.isNotBlank()) "\n\nSaved skills:\n$catalog" else "\n\nSaved skills: none yet.") + (if (recent.isNotBlank()) "\n\nPast requests (Tarx's memory of earlier sessions, newest first; NOT the phone's recent apps):\n$recent" else "")) } } }
             putJsonObject("contextWindowCompression") { putJsonObject("slidingWindow") {} }
             putJsonObject("sessionResumption") { resumeHandle?.let { put("handle", it) } }   // a dropped or timed-out connection continues the same conversation
@@ -908,7 +915,7 @@ class LiveSession(internal val app: TarxApp) {
             // Extras share the fastVad fallback: if the server refuses the setup, it is retried without them.
             putJsonArray("tools") {
                 // Part of the fastVad fallback too: if the server refuses the setup, the retry leaves "behavior" out.
-                addJsonObject { put("functionDeclarations", if (fastVad) blockingDeclarations(diet.tools) else diet.tools) }
+                addJsonObject { put("functionDeclarations", if (deepSent) asyncDeclarations(diet.tools) else if (fastVad) blockingDeclarations(diet.tools) else diet.tools) }
             }
             putJsonObject("inputAudioTranscription") {
                 if (fastVad) {
@@ -926,6 +933,11 @@ class LiveSession(internal val app: TarxApp) {
         val o = d as? JsonObject ?: return@map d
         val name = (o["name"] as? JsonPrimitive)?.contentOrNull.orEmpty()
         if (ToolBehavior.blocking(liveModel, name)) JsonObject(o + ("behavior" to JsonPrimitive("BLOCKING"))) else o
+    })
+
+    /** Deep reasoning refuses blocking tools: every one is declared asynchronous. */
+    private fun asyncDeclarations(list: JsonArray): JsonArray = JsonArray(list.map { d ->
+        (d as? JsonObject)?.let { JsonObject(it + ("behavior" to JsonPrimitive("NON_BLOCKING"))) } ?: d
     })
 
     private fun process(raw: String) {
@@ -960,7 +972,8 @@ class LiveSession(internal val app: TarxApp) {
             }
             ((sc["inputTranscription"] as? JsonObject)?.get("text") as? JsonPrimitive)?.contentOrNull?.let { addSpeech("you", it) }
             ((sc["outputTranscription"] as? JsonObject)?.get("text") as? JsonPrimitive)?.contentOrNull?.let { if ((!executing || liveModel == DuplexSocket.MODEL) && !muteTurn && gateOkSoft() && !suppressing()) ReplyGuard.cleanSpoken(it).takeIf { c -> c.isNotEmpty() }?.let { c -> if (holdReply) heldText.append(c) else addSpeech("tarx", c) } }
-            val turnDone = (sc["turnComplete"] as? JsonPrimitive)?.booleanOrNull == true
+            val turnDone = (sc["turnComplete"] as? JsonPrimitive)?.booleanOrNull == true &&
+                (sc["interactionStatus"] as? JsonPrimitive)?.contentOrNull != "IN_PROGRESS"
             if (turnDone) TurnTimeline.end(app.filesDir)
             if (turnDone) {   // the server is done before the phone is: go back to listening when the voice actually ends
                 val heardAt = speechSeq; val token = epoch
@@ -1211,6 +1224,13 @@ class LiveSession(internal val app: TarxApp) {
 
     /** #number to what it was when last shown to Gemini: name, id and place; for unnamed icons also how it looked. */
     @Volatile private var shownNodes: Map<Int, String> = emptyMap()
+    /** The element list the planner last received, and its app: what a "#n" in a plan refers to. */
+    @Volatile private var shownList: List<com.tarx.app.executor.IndexedNode> = emptyList()
+    @Volatile private var shownPkg = ""
+    /** AI first: this session asked for deep reasoning / the server refused it once. */
+    @Volatile private var deepSent = false
+    @Volatile private var deepRefused = false
+    private val deafToScroll: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
     @Volatile private var shownIcons: Map<Int, IntArray> = emptyMap()
     /** Layout sequence when the last picture/list was sent to Gemini; fences stale coordinate taps after a screen switch. */
     @Volatile private var lastSentLayout = 0L
@@ -1301,6 +1321,7 @@ class LiveSession(internal val app: TarxApp) {
                         }
                     }
                     shownNodes = snap.nodes.associate { it.idx to nodeKey(it) }
+                    shownList = snap.nodes; shownPkg = snap.pkg
                     shownIcons = icons.associate { (idx, b) -> idx to look(b) }
                     sent = sig
                 }
@@ -1720,34 +1741,63 @@ class LiveSession(internal val app: TarxApp) {
                 val f = line.split('|', limit = 3).map { it.trim() }
                 val op = f[0].lowercase()
                 val x = f.getOrElse(1) { "" }
-                val call = when (op) {
+                val no = com.tarx.app.executor.HotMap.ref(x)
+                val listNo = com.tarx.app.executor.HotMap.ref(f.getOrElse(2) { "" })
+                val call = if (no != null) when (op) {
+                    "tap" -> "tap_node" to args("index" to "$no")
+                    "double" -> "double_tap" to args("index" to "$no")
+                    "hold" -> "hold_element" to args("index" to "$no")
+                    "type" -> "type_text" to args("index" to "$no", "text" to f.getOrElse(2) { "" })
+                    else -> null
+                } else when (op) {
                     "back" -> "press_key" to args("key" to "BACK")
                     "home" -> "press_key" to args("key" to "HOME")
                     else -> if (x.isEmpty()) null else when (op) {
                         "open" -> "launch_app" to args("appName" to x, "fast" to "true")
                         "tap" -> "tap_element" to args("query" to x)
+                        "double" -> "double_tap" to args("query" to x)
                         "hold" -> "hold_element" to args("query" to x)
                         "type" -> "type_text" to args("field" to x, "text" to f.getOrElse(2) { "" })
                         "key" -> "press_key" to args("key" to x)
-                        "scroll" -> "scroll" to args("direction" to x)
+                        "scroll" -> "scroll" to (if (listNo != null) args("direction" to x, "index" to "$listNo") else args("direction" to x))
                         "wait" -> "wait_until" to args("condition" to x, "timeoutMs" to "3000")
                         else -> null
                     }
                 }
                 line to (call ?: return Res(false, "FAILED: unknown step \"$line\". Nothing was done.", desc))
             }
-            // Never from the top again: skip what this same request already did.
+            // Pin every "#n" to its element before anything moves.
+            val seen = shownList.ifEmpty { ScreenIndex.snapshot.nodes }
+            val seenPkg = shownPkg.ifEmpty { ScreenIndex.snapshot.pkg }
+            val pins = HashMap<Int, com.tarx.app.executor.HotMap.Pin>()
+            plan.forEachIndexed { i, (line, call) ->
+                if (call.first !in setOf("tap_node", "double_tap", "hold_element", "type_text", "scroll")) return@forEachIndexed
+                val n = (call.second["index"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull() ?: return@forEachIndexed
+                pins[i] = com.tarx.app.executor.HotMap.pin(seen, n)
+                    ?: return Res(false, "FAILED: \"$line\": there is no #$n on the last screen list. Nothing was done.", desc)
+            }
+            val startMark = ScreenIndex.stamp.mark()
+            if (pins.isNotEmpty()) { shownNodes = emptyMap(); shownIcons = emptyMap() }   // identity is checked by the pins
+            // Never from the top again: skip what this same request already did. "#n" lines mean something new on each screen.
             var from = 0
-            planStuck?.takeIf { it.first == userTurn }?.second?.let { ok -> if (ok.size < lines.size && lines.take(ok.size) == ok) from = ok.size }
+            planStuck?.takeIf { pins.isEmpty() && it.first == userTurn }?.second?.let { ok -> if (ok.size < lines.size && lines.take(ok.size) == ok) from = ok.size }
             planStuck = null
-            if (from == 0) while (from < plan.size && chainDone(plan[from].second.first, plan[from].second.second) != null) from++
+            if (from == 0) while (from < plan.size) {
+                val pin = pins[from]
+                val call = plan[from].second
+                val done = if (pin == null) chainDone(call.first, call.second)
+                    else if (call.first == "tap_node" && pin.label.isNotBlank()) chainDone("tap_element", args("query" to pin.label)) else null
+                if (done == null) break
+                from++
+            }
             val stopAt = stopSeq
             val bargeAt = bargeSeq
             val done = StringBuilder()
             inStepChain = true
             try {
                 for ((i, item) in plan.withIndex()) {
-                    val (line, call) = item
+                    val (line, planned) = item
+                    var call = planned
                     if (i < from) { done.append("${i + 1}. ${if (call.first == "type_text") "type" else line}: already done, not repeated\n"); continue }
                     if (stopSeq != stopAt || !active.value) return Res(false, "FAILED: stopped by the user before step ${i + 1}.\n$done", desc)
                     if (bargeSeq != bargeAt) {
@@ -1759,14 +1809,20 @@ class LiveSession(internal val app: TarxApp) {
                     val prevEv = svc?.lastUiEventMs ?: 0L
                     val prevPkg = ScreenIndex.snapshot.pkg
                     val prevVer = ScreenIndex.version.value
+                    pins[i]?.let { pin ->
+                        val now = hotFind(pin, seenPkg, startMark, stopAt, plan.take(i).any { it.second.first == "scroll" })
+                            ?: return Res(false, "FAILED: stopped at step ${i + 1} of ${plan.size}: the element for \"$line\" is not on this screen any more. Nothing was done for it. Choose again from the attached screen.\n$done", desc)
+                        call = call.first to JsonObject(call.second + ("index" to JsonPrimitive("${now.idx}")) +
+                            (if (call.first == "tap_node") mapOf("label" to JsonPrimitive(now.label)) else emptyMap()))
+                    }
                     val r = exec(call.first, call.second)
                     val label = if (call.first == "type_text") "type" else line
                     done.append("${i + 1}. $label: ${if (r.ok) "ok" else "stopped"} (${System.currentTimeMillis() - began} ms)\n")
                     if (!r.ok || com.tarx.app.executor.Outcome.bad(r.note) || com.tarx.app.executor.Outcome.noEffect(r.note)) {
-                        if (i > 0) planStuck = userTurn to lines.take(i)
+                        if (i > 0 && pins.isEmpty()) planStuck = userTurn to lines.take(i)
                         return Res(false, "FAILED: stopped at step ${i + 1} of ${plan.size}: ${r.note.take(300)}\nFinish from the current screen; do not repeat earlier steps.\n$done", desc)
                     }
-                    if (i < plan.lastIndex && call.first in setOf("launch_app", "tap_element", "hold_element", "press_key", "scroll")) {
+                    if (i < plan.lastIndex && call.first in setOf("launch_app", "tap_element", "tap_node", "double_tap", "hold_element", "press_key", "scroll")) {
                         waitForChainUpdate(call.first, prevEv, prevPkg, prevVer, plan[i + 1].second, stopAt)
                     }
                 }
@@ -1774,6 +1830,43 @@ class LiveSession(internal val app: TarxApp) {
                 inStepChain = false
             }
             return Res(true, "VERIFIED: All ${plan.size} steps ran. The updated screen is already attached — confirm briefly if the goal is visible without calling read_screen again.\n$done", desc)
+        }
+
+        /** The pinned element on the screen as it is now; waits briefly for the cache to catch up. */
+        private suspend fun hotFind(pin: com.tarx.app.executor.HotMap.Pin, pkg: String, mark: com.tarx.app.executor.ScreenStamp.Mark, stopAt: Int, scrolled: Boolean): com.tarx.app.executor.IndexedNode? {
+            val began = System.currentTimeMillis()
+            while (stopSeq == stopAt && active.value) {
+                if (ScreenIndex.dirty) TarxAccessibilityService.instance?.refreshNow()
+                val snap = ScreenIndex.snapshot
+                if (snap.pkg == pkg) com.tarx.app.executor.HotMap.find(pin, snap.nodes, ScreenIndex.stamp.moved(mark), scrolled)?.let { return it }
+                if (System.currentTimeMillis() - began >= 900L) break
+                delay(40)
+            }
+            return null
+        }
+
+        /** Scrolls the cached list itself. False = not done or not proven, so the normal scroll should run. */
+        private suspend fun hotScroll(drv: ScreenDriver, dir: String, idx: Int?): Boolean {
+            if (com.tarx.app.data.SpeedMode.accurate(app)) return false
+            val pkg = drv.currentPackage().orEmpty().lowercase()
+            if (pkg in deafToScroll) return false
+            // pages and full-screen video feeds need a real finger swipe
+            if (ScreenIndex.hasWebView || isBrowserPkg(pkg) || Regex("instagram|tiktok|facebook|youtube|snapchat").containsMatchIn(pkg)) return false
+            val snap = ScreenIndex.snapshot
+            if (snap.pkg.lowercase() != pkg || ScreenIndex.stamp.moved(snap.mark)) return false
+            val (w, h) = drv.screenSize()
+            val list = com.tarx.app.executor.HotMap.scroller(snap.nodes, dir, idx, w.toLong() * h) ?: return false
+            val before = drv.root()?.signature()
+            val movedBefore = ScreenIndex.movedAt
+            if (!list.scrollDir(dir)) return false
+            var waited = 0
+            while (waited < 300) {
+                if (ScreenIndex.movedAt != movedBefore) return true
+                delay(20); waited += 20
+            }
+            // Accepted but nothing seen: do not add a swipe on top. Next time this app gets the swipe instead.
+            if (drv.root()?.signature() == before) deafToScroll += pkg
+            return true
         }
 
         private val SEARCH_WORDS = Regex("\\b(?:search|serch|google|khoj\\w*|dhoo?ndh?\\w*|look up)\\b")
@@ -1895,7 +1988,7 @@ class LiveSession(internal val app: TarxApp) {
             val exactMode = com.tarx.app.data.SpeedMode.accurate(app)
             // Zero-tree-walk HotCache fast path: if we already have the verified live UiNode (non-switch, outside Accuracy mode),
             // click it directly using RAM snapshot metadata instead of doing 3-4 redundant Binder full-tree walks.
-            if (single && directNode != null && !exactMode) {
+            if (single && directNode != null && !exactMode && !ScreenIndex.hasWebView) {
                 val live = runCatching {
                     val wantLabel = label.split(" · ").first().trim()
                     directNode.fresh()?.takeIf { n ->
@@ -1919,19 +2012,9 @@ class LiveSession(internal val app: TarxApp) {
                     if (live.click()) {
                         var effect = false
                         var wMs = 0
-                        while (wMs < 180) {
+                        while (wMs < 450) {   // pressed once only: a slow app gets longer, never a second tap
                             delay(25L); wMs += 25
                             if (drv.lastUiEventMs() != ev0 || drv.currentPackage() != pkg0 || ScreenIndex.snapshot.mark.content != mark0) { effect = true; break }
-                        }
-                        // Silent ACTION_CLICK no-op (WebView / RecyclerView / custom view): fall back once to real coordinate tap!
-                        if (!effect && b.cx in 1 until size.first && b.cy in 1 until size.second) {
-                            if (drv.tapAt(b.cx, b.cy)) {
-                                wMs = 0
-                                while (wMs < 180) {
-                                    delay(25L); wMs += 25
-                                    if (drv.lastUiEventMs() != ev0 || drv.currentPackage() != pkg0 || ScreenIndex.snapshot.mark.content != mark0) { effect = true; break }
-                                }
-                            }
                         }
                         dupKeyFast?.let { dupGuard.record(it) }
                         com.tarx.app.executor.MistakeBook.tapped(tapPkgFast, tapNameFast, ramTexts)
@@ -1981,7 +2064,7 @@ class LiveSession(internal val app: TarxApp) {
             // Direct Accessibility ACTION_CLICK on the exact verified node first: instant and cannot hit a neighbouring icon.
             val evDirect0 = drv.lastUiEventMs()
             val pkgDirect0 = drv.currentPackage()
-            val directHit = if (single && directNode != null) runCatching {
+            val directHit = if (single && directNode != null && !ScreenIndex.hasWebView) runCatching {
                 val wantLabel = label.split(" · ").first().trim()
                 directNode.fresh()?.takeIf { live ->
                     live.visible && live.enabled &&
@@ -1995,18 +2078,9 @@ class LiveSession(internal val app: TarxApp) {
                 val b = directHit.bounds
                 var effect = false
                 var wMs = 0
-                while (wMs < 180) {
+                while (wMs < 450) {
                     delay(25L); wMs += 25
                     if (drv.lastUiEventMs() != evDirect0 || drv.currentPackage() != pkgDirect0) { effect = true; break }
-                }
-                if (!effect && b.cx in 1 until size.first && b.cy in 1 until size.second) {
-                    if (drv.tapAt(b.cx, b.cy)) {
-                        wMs = 0
-                        while (wMs < 180) {
-                            delay(25L); wMs += 25
-                            if (drv.lastUiEventMs() != evDirect0 || drv.currentPackage() != pkgDirect0) { effect = true; break }
-                        }
-                    }
                 }
                 resolved = Match(directHit, b.cx, b.cy, "text")
                 facts = runCatching { Learn.facts(root0, step, resolved!!, size) }.getOrNull()
@@ -2234,7 +2308,16 @@ class LiveSession(internal val app: TarxApp) {
                                     }
                                     val again = tapLabel.trim().length >= 12 && !tappedLabels.add(tapLabel.trim().lowercase())
                                     val directHandle = if (dbl) null else ScreenIndex.get(i)?.handle
-                                    val tapNote = act(Step(StepType.TAP, posTarget(i), mode = if (dbl) "double" else null, timeoutMs = 2500, retries = 0), tapLabel, directHandle)
+                                    // Untouched screen, unique name, live handle: no new tree walk; every guard in act() still runs.
+                                    val hot = ScreenIndex.get(i)?.takeIf { n ->
+                                        !dbl && !com.tarx.app.data.SpeedMode.accurate(app) && n.label.isNotBlank() && " · " !in n.label &&
+                                            !ScreenIndex.stamp.moved(ScreenIndex.snapshot.mark) && n.cy < drv.keyboardTop() &&
+                                            com.tarx.app.executor.VisionState.known(drv.currentPackage().orEmpty()) != true &&
+                                            ScreenIndex.snapshot.nodes.count { it.label.equals(n.label, true) } == 1 &&
+                                            n.handle?.fresh()?.let { ScreenReader.labelOf(it).first == n.label } == true
+                                    }
+                                    val tapTarget = if (hot != null) Target(viewId = hot.target.viewId, text = hot.label, contentDesc = hot.label) else posTarget(i)
+                                    val tapNote = act(Step(StepType.TAP, tapTarget, mode = if (dbl) "double" else null, timeoutMs = 2500, retries = 0), tapLabel, directHandle)
                                     (if (again) tapNote + " REPEAT: you already tapped this same title earlier in this request. If the user asked for the next or second result, this is NOT it: go back, read_screen and tap a different title." else tapNote) + pinAfterTap() }
                                 "tap_coordinates", "tap_coord" -> {
                                     val x = (d("xNorm") ?: 0.5).coerceIn(0.0, 1.0); val y = (d("yNorm") ?: 0.5).coerceIn(0.0, 1.0)
@@ -2331,9 +2414,21 @@ class LiveSession(internal val app: TarxApp) {
                                     } else {
                                         val step = Step(StepType.SCROLL, container, value = dir,
                                             mode = if (until.isNotBlank()) "until" else s("mode").lowercase().ifBlank { null }, amount = d("amount")?.toFloat(), timeoutMs = 3000, retries = 0)
-                                        var out = act(step)
-                                        repeat((d("times")?.toInt() ?: 1).coerceIn(1, 10) - 1) { out = act(step) }
-                                        out
+                                        // A plain scroll goes straight to the cached list; anything else takes the full route.
+                                        val plain = until.isBlank() && s("query").isBlank() && s("mode").isBlank() && s("speed").isBlank() &&
+                                            d("amount") == null && (d("times")?.toInt() ?: 1) <= 1
+                                        val wasDeaf = drv.currentPackage().orEmpty().lowercase() in deafToScroll
+                                        val hot = if (plain) hotScroll(drv, dir, d("index")?.toInt()) else false
+                                        if (hot) {
+                                            trace.add(step, drv.currentPackage())
+                                            if (!wasDeaf && drv.currentPackage().orEmpty().lowercase() in deafToScroll)
+                                                "UNCONFIRMED: scroll $dir was accepted but the screen did not change. Check the attached screen."
+                                            else "VERIFIED: scrolled $dir"
+                                        } else {
+                                            var out = act(step)
+                                            repeat((d("times")?.toInt() ?: 1).coerceIn(1, 10) - 1) { out = act(step) }
+                                            out
+                                        }
                                     }
                                 }
                                 "pinch" -> {
@@ -3463,6 +3558,7 @@ class LiveSession(internal val app: TarxApp) {
         val stopAt = stopSeq; val speechAt = speechSeq; val token = epoch
         val turnAt = userTurn; val queuedAt = System.currentTimeMillis()
         val batch = if (side) screenBatch else ++screenBatch
+        val overlapped = deepSent && !side && toolLock.isLocked
         (if (side) sideLock else toolLock).withLock {
             val results = mutableListOf<Triple<String, String, Res>>()
             val ran = mutableListOf<Pair<String, JsonObject>>()
@@ -3471,7 +3567,7 @@ class LiveSession(internal val app: TarxApp) {
             var memoryNote: String? = null
             val reqNow = typedRequest.ifBlank { userNow().ifBlank { recentUserText } }.take(6000)
             val mustPlan = if (blocked || side) null
-                else if (com.tarx.app.data.SpeedMode.accurate(app) || (reqNow.split(Regex("\\s+")).size >= 18 && TaskGuard.multiPart(reqNow))) TaskGuard.planGate(reqNow)
+                else if (com.tarx.app.data.SpeedMode.accurate(app) || Shortcuts.aiFirst(app) || (reqNow.split(Regex("\\s+")).size >= 18 && TaskGuard.multiPart(reqNow))) TaskGuard.planGate(reqNow)
                 else null
             var screenMoved = false   // a tap/type/scroll/launch already succeeded in this batch: every "#N" read before it is stale
             val wrapped = mutableSetOf<String>()   // calls that came in as use_tool: answered under that name
@@ -3496,6 +3592,10 @@ class LiveSession(internal val app: TarxApp) {
                 val name = inner?.first ?: asked
                 val args = inner?.second ?: sent
                 ToolDiet.count(app, name)
+                if (overlapped && name in BATCH_SCREEN_MOVERS) {
+                    results += Triple(id, name, Res(false, "Skipped: this was sent before the previous step's result. Nothing was done. Look at the screen now and decide again.", name)); ran += name to args
+                    continue
+                }
                 if (!fast) addEntry("info", TurnLog.callLine(name, args))
                 app.overlay.setLiveMode(OverlayManager.ORB_WORKING)
                 if (blocked) {
@@ -3525,7 +3625,7 @@ class LiveSession(internal val app: TarxApp) {
                     results += Triple(id, name, Res(false, "Skipped: an earlier step in this batch already changed the screen, so #${(args["index"] as? JsonPrimitive)?.contentOrNull ?: "?"} may now be a different element. Nothing was tapped. Call read_screen, then do ONE tap per read.", name)); ran += name to args
                     continue
                 }
-                if (unproven && name in BATCH_SCREEN_MOVERS && com.tarx.app.data.SpeedMode.accurate(app)) {
+                if (unproven && name in BATCH_SCREEN_MOVERS && (com.tarx.app.data.SpeedMode.accurate(app) || Shortcuts.aiFirst(app))) {
                     results += Triple(id, name, Res(false, "BLOCKED: the last step is not proven. Call look_screen or read_screen, check what really happened, then decide. Do not repeat a send or payment that may have gone through.", name)); ran += name to args
                     continue
                 }
@@ -3586,10 +3686,11 @@ class LiveSession(internal val app: TarxApp) {
             if (!blocked && !com.tarx.app.data.SpeedMode.accurate(app) && allClean && !screen.startsWith("screen_changed=unknown") && ScreenIndex.last.isNotEmpty()) ReplyGuard.sawScreen()
             if (!active.value) return@withLock
             val goal = typedRequest.ifBlank { userNow().ifBlank { recentUserText } }.take(6000)
-            val planHint = if (blocked || !com.tarx.app.data.SpeedMode.accurate(app)) null else TaskGuard.planHint(goal, TaskPlan.open(app) > 0)
+            val planHint = if (blocked || !(com.tarx.app.data.SpeedMode.accurate(app) || Shortcuts.aiFirst(app))) null else TaskGuard.planHint(goal, TaskPlan.open(app) > 0)
             // A read the model asked for, or a failed step, always gets the whole list.
             val wantFull = results.any { !it.third.ok || it.second == "read_screen" || it.second == "look_screen" }
             val screenOut = if (blocked) screen else screenDelta.payload(screen, wantFull)
+            if (!blocked && !screen.startsWith("screen_changed=unknown")) ScreenIndex.snapshot.let { shownList = it.nodes; shownPkg = it.pkg }
             // The rules are in the system instruction already: repeat them once per request, or when they change.
             val rules = com.tarx.app.memory.PromptRules.pick(app.settings.userRulesCache, goal).rules.joinToString("; ")
             val rulesKey = "$token/${goal.hashCode()}/${rules.hashCode()}"

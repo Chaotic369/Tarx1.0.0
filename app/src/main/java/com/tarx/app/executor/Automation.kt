@@ -202,6 +202,7 @@ object ScreenOcr {
     @androidx.annotation.RequiresApi(34)
     suspend fun windowShot(service: AccessibilityService, id: Int): Bitmap? {
         val r = Rect().also { rect -> service.windows.firstOrNull { it.id == id }?.getBoundsInScreen(rect) ?: return null }
+        ShotGate.claim()
         val shot: Bitmap = suspendCancellableCoroutine<Bitmap?> { c ->
             try {
                 service.takeScreenshotOfWindow(id, executor, object : AccessibilityService.TakeScreenshotCallback {
@@ -227,6 +228,7 @@ object ScreenOcr {
 
     private suspend fun takeRawX(service: AccessibilityService): Pair<Bitmap?, Int> {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null to -1
+            ShotGate.claim()
             return suspendCancellableCoroutine { c ->
                 try {
                     service.takeScreenshot(Display.DEFAULT_DISPLAY, executor, object : AccessibilityService.TakeScreenshotCallback {
@@ -261,6 +263,7 @@ object ScreenOcr {
         suspend fun canvasShot(service: AccessibilityService): Pair<Bitmap?, Boolean> {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null to false
             val ov = runCatching { TarxApp.get(service).overlay }.getOrNull()
+            delay(ShotGate.waitMs())
             ov?.setHiddenForCapture(true)
             return try {
                 delay(45)
@@ -289,6 +292,7 @@ object ScreenOcr {
         suspend fun screenshotRaw(service: AccessibilityService): Bitmap? {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
             val ov = runCatching { TarxApp.get(service).overlay }.getOrNull()
+            delay(ShotGate.waitMs())
             ov?.setHiddenForCapture(true)
             return try {
                 delay(45)

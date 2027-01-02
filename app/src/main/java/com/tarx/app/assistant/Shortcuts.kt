@@ -12,6 +12,8 @@ object Shortcuts {
     class Step(val tool: String, val args: JsonObject)
 
     private val SAFE = setOf("launch_app", "open_url", "web_search", "system_action", "global_action", "tap_element", "window_manage", "run_steps", "type_text", "press_key", "scroll")
+    /** Replays that stay safe when the screen looks different from last time. */
+    private val NO_SCREEN_GUESS = setOf("launch_app", "open_url", "web_search", "system_action", "global_action", "window_manage")
     /** Looking at the screen changes nothing, so it is neither saved nor a reason not to save. */
     val LOOKING = setOf("read_screen", "look_screen", "wait_until")
     // Safety limit, not a command rule: these always go through the AI and its confirmations.
@@ -46,7 +48,7 @@ object Shortcuts {
     @Synchronized
     fun find(c: Context, said: String): List<Step>? = runCatching {
         all(c)[key(said)]?.jsonArray?.map { Step(it.jsonObject.getValue("tool").jsonPrimitive.content, it.jsonObject.getValue("args").jsonObject) }
-    }.getOrNull()?.takeIf { it.isNotEmpty() }
+    }.getOrNull()?.takeIf { steps -> steps.isNotEmpty() && (!aiFirst(c) || steps.all { it.tool in NO_SCREEN_GUESS }) }
 
     /** True when something new was saved. */
     @Synchronized

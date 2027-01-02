@@ -1,5 +1,46 @@
 # Changelog
 
+## CHANGES-shot-1050
+
+- Screenshots are at least 1050 ms apart on every path (ShotGate). While a session is on, the hot cache takes one each 1050 ms when the live stream is not supplying frames.
+
+Not compiled, not run on a phone.
+
+## CHANGES-continuous-read
+
+- While a session is on, every screen change is read into the hot cache from both the element tree and the picture (before: picture reading paused while the live stream ran).
+- The screen is re-checked even when Android reports no change, in every mode. Nothing extra runs with no session or the screen off.
+
+Not compiled, not run on a phone.
+
+## CHANGES-ai-first-careful
+
+Only while AI first is on:
+- Live models reason at HIGH (falls back to normal if the setup is refused). Spoken progress lines no longer count as the end of a task.
+- Screen steps sent before the previous result are skipped.
+- Full tool set, checklist for multi-part requests, and no next screen action until an unproven one is checked.
+- The phone no longer taps, scrolls or replays screen steps ahead of the AI.
+
+Not compiled, not run on a phone or against the API.
+
+## CHANGES-no-extra-actions
+
+- A tap is pressed once: removed the automatic second tap (cached path, direct path, 75 ms nudge). Web views use the real-touch route.
+- Removed the search scrolls after a missed element and the repeat scroll when nothing moved. A cached scroll is never followed by a swipe.
+- A #number only follows its element to a new place when the plan itself scrolled.
+- "Follow" no longer matches "Following"; share/post/download/convert/back no longer press differently named buttons.
+
+Not compiled, not run on a phone.
+
+## CHANGES-hot-actions
+
+- run_steps takes #numbers from the screen list (tap, double, hold, type, scroll): each is pinned to its element and run from the hot cache, with the usual guards. Look-alike elements run only while the screen has not moved.
+- tap_node skips the extra tree walk when the cached element is unchanged and uniquely named.
+- Plain scrolls use the cached list's own scroll action, falling back to the finger swipe.
+- run_steps is always sent to the model.
+
+APK not built, not compiled, not run on a phone.
+
 ## CHANGES-split-send-header
 
 - Split screen: a working split is no longer reported as failed and the second app is not launched again (panes with side margins were read as floating windows). Asking for a split already on screen does nothing.

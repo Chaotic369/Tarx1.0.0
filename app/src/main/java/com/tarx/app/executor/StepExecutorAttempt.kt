@@ -102,10 +102,6 @@ internal suspend fun StepExecutor.attemptStep(
         }
         val tVerify = System.nanoTime()
         val evBefore = driver.lastUiEventMs()
-        val safeForAdaptiveRetry = !cheapFast && !isDouble && step.type == StepType.TAP && !usedNodeClick &&
-            !LabelMatch.risky(Guards.labelOf(m.node)) &&
-            !LabelMatch.risky(step.target?.text.orEmpty()) &&
-            !LabelMatch.risky(step.target?.contentDesc.orEmpty())
         var readEv = -1L; var readAt = 0L
         suspend fun pollChange(budgetMs: Long) = waitFor(budgetMs) {
             val ev = driver.lastUiEventMs(); val now = System.currentTimeMillis()
@@ -113,20 +109,7 @@ internal suspend fun StepExecutor.attemptStep(
             readEv = ev; readAt = now
             driver.currentPackage() != pkgBefore || driver.keyboardTop() != kbBefore || moved(driver.root())
         }
-        val initialWindow = if (safeForAdaptiveRetry && firstLook > 200L) 180L else firstLook
-        var changed = pollChange(initialWindow)
-        // Tier-3 Pure-Android Adaptive Fallback: if a crisp 28 ms tap produced zero UI events and zero tree change
-        // within 180 ms (common on Unity/Flutter/custom touch filters), fire ONE 75 ms + 2 px micro-nudge retry locally.
-        if (changed == null && safeForAdaptiveRetry) {
-            if (driver.lastUiEventMs() == evBefore) {
-                val (sw, sh) = screen
-                val nx = (ax + 2).coerceIn(1, (sw - 2).coerceAtLeast(1))
-                val ny = (ay + 2).coerceIn(1, (sh - 2).coerceAtLeast(1))
-                driver.tapAtDuration(nx, ny, 75L)
-            }
-            val rem = (firstLook - initialWindow).coerceAtLeast(160L)
-            changed = pollChange(rem)
-        }
+        var changed = pollChange(firstLook)
         if (changed == null && !cheapFast && isWebUi && driver.lastUiEventMs() != evBefore) {
             // On browsers/WebViews, wait longer for the real touch to render instead of firing a second ACTION_CLICK/LONG_CLICK on a parent link.
             changed = waitFor(minOf(checkLimit, 900L)) { moved(driver.root()) || driver.currentPackage() != pkgBefore || driver.keyboardTop() != kbBefore }

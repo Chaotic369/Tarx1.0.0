@@ -166,7 +166,7 @@ internal suspend fun StepExecutor.scrollOnceRaw(dir: String, amount: Float?, fas
     if (!ok) throw StepFailure("Nothing could be scrolled $dir")
     if (root == null) { react(350); return true }
     val changed = waitFor(if (fast) 850 else if (slow) 1300 else 950) { driver.root()?.signature() != before } != null
-    if (!changed && sc != null && sc.scrollDir(dir)) {
+    if (!changed && !isWebUi && sc != null && sc.scrollDir(dir)) {
         return waitFor(650) { driver.root()?.signature() != before } != null
     }
     return changed
@@ -205,7 +205,7 @@ internal suspend fun StepExecutor.scrollStep(step: Step): String {
             throw StepFailure("Did not find \"$q\" while scrolling $dir (reached the end)")
         }
         else -> {
-            var moved = scrollOnce(dir, step.amount, mode == "fast", container, slow = mode == "slow")
+            val moved = scrollOnce(dir, step.amount, mode == "fast", container, slow = mode == "slow")
             val pager = lastPager
             if (pager) {
                 // Reels / Shorts: scrollOnce already tried a normal and a strong full-page flick. Say plainly what happened.
@@ -214,8 +214,6 @@ internal suspend fun StepExecutor.scrollStep(step: Step): String {
                 if (streakP >= 8) return "Moved to the next reel, but that is $streakP in a row. Stop and ask the user if they want more."
                 return "Moved to the ${if (dir == "up") "previous" else "next"} reel (one full-page swipe, checked). Do not scroll again unless the user asks."
             }
-            // Nothing moved on a plain scroll: one stronger try before calling it the end of the list.
-            if (!moved && step.amount == null && mode == null) moved = scrollOnce(dir, 0.92f, false, container)
             val pct = lastScrollPct
             val howFar = when {
                 pct < 0 -> ""

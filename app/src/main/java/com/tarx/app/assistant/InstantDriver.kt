@@ -281,12 +281,12 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
         is InstantStep.Ctl -> s.control.tool + s.control.args
         else -> s.toString()
     }
-    /** Runs without the model even with AI first on: harmless taps, media, volume and the usual switches. */
+    /** Runs without the model. With AI first on, only media, volume and the usual switches do. */
     private fun direct(s: InstantStep): Boolean = when (s) {
-        is InstantStep.Tap -> safeTap(s)
+        is InstantStep.Tap -> !Shortcuts.aiFirst(app) && safeTap(s)
         is InstantStep.Macro -> !Shortcuts.aiFirst(app)
         // screen gestures change nothing by themselves: no need to wait for the model
-        is InstantStep.Ctl -> (s.control.tool in setOf("scroll", "pinch", "global_action") ||
+        is InstantStep.Ctl -> !Shortcuts.aiFirst(app) && (s.control.tool in setOf("scroll", "pinch", "global_action") ||
                 (s.control.tool == "drag" && s.control.args["toQuery"] == null) ||
                 (s.control.tool == "hold_element" && !com.tarx.app.executor.LabelMatch.risky(s.control.args["query"].orEmpty()))) &&
             RuleGuard.blocked(app.settings.userRulesCache, "${s.control.tool} ${s.control.args}") == null ||

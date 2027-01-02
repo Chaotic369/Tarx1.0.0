@@ -14,7 +14,7 @@ object HotFrame {
     private class Frame(val bmp: Bitmap, val mark: ScreenStamp.Mark, val at: Long, val covered: Float, val own: List<Rect>, val w: Int = bmp.width, val h: Int = bmp.height)
     @Volatile private var frame: Frame? = null
     @Volatile private var lastTry = 0L
-    val MIN_GAP_MS = if (android.os.Build.VERSION.SDK_INT >= 34) 360L else 1_100L   // Android rate-limits screenshots
+    const val MIN_GAP_MS = ShotGate.GAP_MS
 
     /** How long until a screenshot may be taken again, [gap] apart. A change waits this out instead of being dropped. */
     fun waitMs(gap: Long): Long = (lastTry + gap - SystemClock.uptimeMillis()).coerceAtLeast(0L)

@@ -37,6 +37,7 @@ class DuplexSocket(
     private val http: OkHttpClient,
     private val key: String,
     private val listener: WebSocketListener,
+    private val deep: Boolean = false,
     private val onNotice: (String) -> Unit = {},
 ) : WebSocket {
     companion object {
@@ -199,7 +200,7 @@ class DuplexSocket(
                     }
                 }
                 putJsonObject("generation_config") {
-                    put("thinking_level", "low")   // the lowest this model accepts
+                    put("thinking_level", if (deep) "high" else "low")   // low is the lowest this model accepts
                     if (withVoice && voice.isNotEmpty()) putJsonObject("speech_config") { put("voice", voice) }
                     putJsonObject("audio_config") { put("input_stream", "audio/pcm;rate=16000") }
                 }

@@ -192,8 +192,8 @@ class TarxAccessibilityService : AccessibilityService() {
     fun scheduleHotRefresh(delayMs: Long = 110L, learn: Boolean = true) {
         if (learn) hotLearn.set(true)
         val active = listening()
-        // While 1 FPS ScreenStream is active in Instant mode, skip continuous background ML Kit OCR (on-demand OCR still runs if a tap misses).
-        if (AccuracyFlag.on || (active && !com.tarx.app.assistant.ScreenStream.active)) look()
+        // Every change is read from the picture too while a session is on (stream frames only re-read the rows that changed).
+        if (AccuracyFlag.on || active) look()
         val wait = when {
             active && (urgentRefresh.get() || delayMs <= 15L) -> delayMs.coerceAtLeast(10L)
             active -> delayMs.coerceAtLeast(20L)
@@ -235,22 +235,19 @@ class TarxAccessibilityService : AccessibilityService() {
 
     private var watchJob: kotlinx.coroutines.Job? = null
 
-    /** Accuracy mode: keep the hot cache reading the screen even when Android reports no change. */
+    /** While a session is on (and in Accuracy mode): keep reading even when Android reports no change. */
     private fun startWatch() {
         if (watchJob?.isActive == true) return
         watchJob = hotScope.launch {
             while (isActive) {
-                if (AccuracyFlag.on) {
-                    // Walk the tree only when it changed or is old; the picture is still checked every time.
-                    if (ScreenIndex.dirty || System.currentTimeMillis() - ScreenIndex.snapshot.updatedAt > 1_500L) scheduleHotRefresh(learn = false) else look()
+                val reading = AccuracyFlag.on || listening()
+                if (reading) {
+                    // Walk the tree only when it changed or is old; a picture is taken every round, for games
+                    // and video that change without telling Android.
+                    if (ScreenIndex.dirty || System.currentTimeMillis() - ScreenIndex.snapshot.updatedAt > 1_000L) scheduleHotRefresh(learn = false)
+                    look()
                 }
-                // Without the live stream each look is a real screenshot, so leave room for the ones tools ask for.
-                delay(when {
-                    !AccuracyFlag.on -> 1_000L
-                    com.tarx.app.assistant.ScreenStream.active -> 500L
-                    android.os.Build.VERSION.SDK_INT >= 34 -> 700L
-                    else -> 1_800L
-                })
+                delay(if (reading) ShotGate.GAP_MS else 1_000L)
             }
         }
     }
@@ -263,7 +260,7 @@ class TarxAccessibilityService : AccessibilityService() {
         if (!listening() && !AccuracyFlag.on) return
         eyeAgain.set(true)
         if (HotFrame.onStreamFrame == null) {
-            HotFrame.onStreamFrame = { if (AccuracyFlag.on) look() }
+            HotFrame.onStreamFrame = { if (AccuracyFlag.on || listening()) look() }
         }
         if (eyeJob?.isActive == true) return
         eyeJob = hotScope.launch {

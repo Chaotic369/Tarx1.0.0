@@ -11,10 +11,10 @@ import kotlinx.serialization.json.*
 object ToolDiet {
     /** false = send every tool in full, as before. */
     const val ON = true
-    private const val INSTANT_SIZE = 8
+    private const val INSTANT_SIZE = 9
     private const val ACCURATE_SIZE = 15
     private val INSTANT_CORE = listOf(
-        "tap_node", "tap_element", "tap_coordinates", "type_text",
+        "run_steps", "tap_node", "tap_element", "tap_coordinates", "type_text",
         "scroll", "launch_app", "global_action", "system_action"
     )
     private val ALWAYS = listOf(
@@ -60,7 +60,7 @@ object ToolDiet {
         if (!ON) return Split(all, "")
         val names = all.map { it.name() }
         val used = prefs(c).all.mapNotNull { (k, v) -> (v as? Int)?.let { k to it } }.sortedByDescending { it.second }.map { it.first }
-        val accurate = com.tarx.app.data.SpeedMode.accurate(c)
+        val accurate = com.tarx.app.data.SpeedMode.accurate(c) || Shortcuts.aiFirst(c)
         val base = if (accurate) listOf("task_plan") + ALWAYS else INSTANT_CORE
         val limit = if (accurate) ACCURATE_SIZE else INSTANT_SIZE
         val keep = (base + used + DEFAULTS).distinct().filter { it in names }.take(limit).toSet()
