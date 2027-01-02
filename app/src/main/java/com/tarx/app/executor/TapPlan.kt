@@ -18,11 +18,11 @@ object TapPlan {
 
     private fun inside(n: UiNode, x: Int, y: Int) = n.bounds.l <= x && x <= n.bounds.r && n.bounds.t <= y && y <= n.bounds.b
 
-    /** Own click action only for a native, enabled node that is itself clickable (an ancestor's click often lands on the wrong thing). */
+    /** Tier-1 direct ACTION_CLICK for native, enabled, visible nodes (or a non-scrollable clickable ancestor within 4 levels). */
     fun method(isWebUi: Boolean, m: Match): Method {
         val n = m.node ?: return Method.COORDINATE
         if (isWebUi || m.how == "position") return Method.COORDINATE
-        if (!n.clickable || !n.enabled || !n.visible) return Method.COORDINATE
+        if ((!n.clickable && !n.hasClickableAncestor) || !n.enabled || !n.visible) return Method.COORDINATE
         if (n.bounds.r <= n.bounds.l || n.bounds.b <= n.bounds.t) return Method.COORDINATE
         return Method.NODE_CLICK
     }

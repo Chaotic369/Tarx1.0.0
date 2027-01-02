@@ -102,13 +102,30 @@ internal suspend fun StepExecutor.attemptStep(
         }
         val tVerify = System.nanoTime()
         val evBefore = driver.lastUiEventMs()
+        val safeForAdaptiveRetry = !cheapFast && !isDouble && step.type == StepType.TAP && !usedNodeClick &&
+            !LabelMatch.risky(Guards.labelOf(m.node)) &&
+            !LabelMatch.risky(step.target?.text.orEmpty()) &&
+            !LabelMatch.risky(step.target?.contentDesc.orEmpty())
         var readEv = -1L; var readAt = 0L
-        var changed = waitFor(firstLook) {
-            if (driver.currentPackage() != pkgBefore || driver.keyboardTop() != kbBefore) true else {
-                // The tree is walked only after Android reports something, or now and then for apps that report nothing.
-                val ev = driver.lastUiEventMs(); val now = System.currentTimeMillis()
-                if (ev == readEv && now - readAt < 200L) false else { readEv = ev; readAt = now; moved(driver.root()) }
+        suspend fun pollChange(budgetMs: Long) = waitFor(budgetMs) {
+            val ev = driver.lastUiEventMs(); val now = System.currentTimeMillis()
+            if (ev == readEv && now - readAt < 90L) return@waitFor false
+            readEv = ev; readAt = now
+            driver.currentPackage() != pkgBefore || driver.keyboardTop() != kbBefore || moved(driver.root())
+        }
+        val initialWindow = if (safeForAdaptiveRetry && firstLook > 200L) 180L else firstLook
+        var changed = pollChange(initialWindow)
+        // Tier-3 Pure-Android Adaptive Fallback: if a crisp 28 ms tap produced zero UI events and zero tree change
+        // within 180 ms (common on Unity/Flutter/custom touch filters), fire ONE 75 ms + 2 px micro-nudge retry locally.
+        if (changed == null && safeForAdaptiveRetry) {
+            if (driver.lastUiEventMs() == evBefore) {
+                val (sw, sh) = screen
+                val nx = (ax + 2).coerceIn(1, (sw - 2).coerceAtLeast(1))
+                val ny = (ay + 2).coerceIn(1, (sh - 2).coerceAtLeast(1))
+                driver.tapAtDuration(nx, ny, 75L)
             }
+            val rem = (firstLook - initialWindow).coerceAtLeast(160L)
+            changed = pollChange(rem)
         }
         if (changed == null && !cheapFast && isWebUi && driver.lastUiEventMs() != evBefore) {
             // On browsers/WebViews, wait longer for the real touch to render instead of firing a second ACTION_CLICK/LONG_CLICK on a parent link.
@@ -287,13 +304,11 @@ internal suspend fun StepExecutor.attemptStep(
             }
             val setOk = targetNode.setText(full)
             if (setOk) {
-                react(250)
-                if (verified()) { used = targetNode; return@waitFor true }
+                if (waitFor(260L) { if (verified()) true else null } != null) { used = targetNode; return@waitFor true }
             }
             // Fallback for JS/React/WebView inputs that ignore ACTION_SET_TEXT or silently discard it.
             if (targetNode.pasteText(full)) {
-                react(250)
-                if (verified()) { used = targetNode; return@waitFor true }
+                if (waitFor(280L) { if (verified()) true else null } != null) { used = targetNode; return@waitFor true }
             }
             null
         } ?: throw StepFailure(ambiguousFields ?: if (barRefused) Guards.AddressBar.REFUSAL else if (hasExplicitTarget && !activatedWrapper) "Could not find editable field ${step.target?.describe()}" else "Text was not accepted by the field")

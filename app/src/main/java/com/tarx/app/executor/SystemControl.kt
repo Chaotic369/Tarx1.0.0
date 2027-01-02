@@ -242,7 +242,7 @@ object SystemControl {
                     "next" -> "next"
                     "previous", "prev" -> "prev"
                     else -> null
-                }?.let { k -> LiveStatus.musicFlash.tryEmit(k); BlackoutOverlay.flashMusic(k) }
+                }?.let { k -> LiveStatus.musicFlash.tryEmit(k) }
                 when (v.lowercase()) {
                     "status", "state", "check", "is_playing", "playing" -> {   // answers from the player itself; never starts, stops or toggles anything
                         val all = sessions()
@@ -301,7 +301,6 @@ object SystemControl {
                 @Suppress("DEPRECATION") val wl = pm.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP or PowerManager.ON_AFTER_RELEASE, "tarx:wake")
                 wl.acquire(15000); "Screen woken (a PIN/pattern lock still has to be unlocked by the user)"
             }
-            "timer" -> { val s = v.toIntOrNull() ?: throw StepFailure("timer needs seconds"); BlackoutOverlay.command("timer", s.toString(), "") }
             "alarm" -> {
                 val hm = v.split(":"); val hh = hm.getOrNull(0)?.trim()?.toIntOrNull(); val mm = hm.getOrNull(1)?.trim()?.toIntOrNull() ?: 0
                 if (hh == null) throw StepFailure("alarm needs HH:MM (24h)")
@@ -362,7 +361,6 @@ object SystemControl {
                 NotificationCleaner.snoozeMatching(ctx, appQ, mins)
             }
             "show_alarms" -> { if (!start(ctx, Intent(AlarmClock.ACTION_SHOW_ALARMS))) throw StepFailure("No clock app found"); "Showing alarms" }
-            "show_timers" -> if (BlackoutOverlay.hasTimer) "VERIFIED: " + BlackoutOverlay.timerStatus() + " (read from the timer itself, not the screen)" else { if (!start(ctx, Intent(AlarmClock.ACTION_SHOW_TIMERS))) throw StepFailure("No clock app found"); "Showing timers (no Tarx timer is running; the Clock app's list was opened)" }
             "dpi" -> setDpi(ctx, v)
             "font_scale" -> {
                 needWriteSettings(ctx)
@@ -375,7 +373,6 @@ object SystemControl {
             }
             "say" -> v
             "app_voice" -> com.tarx.app.assistant.AppVoice.handle(ctx, v)?.say ?: throw StepFailure("Command no longer matches: $v")
-            "dismiss_timer" -> { if (!BlackoutOverlay.cancel() && !start(ctx, Intent(AlarmClock.ACTION_DISMISS_TIMER))) throw StepFailure("No clock app could stop the timer"); "Timer stopped" }
             "dismiss_alarm" -> {
                 if (!start(ctx, Intent(AlarmClock.ACTION_DISMISS_ALARM).putExtra(AlarmClock.EXTRA_ALARM_SEARCH_MODE, AlarmClock.ALARM_SEARCH_MODE_NEXT))) throw StepFailure("No clock app could dismiss the alarm")
                 "Next alarm dismissed"
@@ -442,7 +439,7 @@ object SystemControl {
                 val r = when (ns) { "system" -> Settings.System.getString(cr, k); "secure" -> Settings.Secure.getString(cr, k); "global" -> Settings.Global.getString(cr, k); else -> throw StepFailure("namespace must be system, secure or global") }
                 "$ns.$k = ${r ?: "(not set)"}"
             }
-            else -> throw StepFailure("Unknown system setting \"$key\". Known: brightness, volume, mute, media, flashlight, dnd, rotation, screen_timeout, wake_screen, timer, alarm, ringer, battery, time, date, camera, show_alarms, show_timers, font_scale, battery_saver, hotspot, dark_mode, wifi, bluetooth, airplane, nfc, location, open_settings, setting_put, setting_get")
+            else -> throw StepFailure("Unknown system setting \"$key\". Known: brightness, volume, mute, media, flashlight, dnd, rotation, screen_timeout, wake_screen, alarm, ringer, battery, time, date, camera, show_alarms, font_scale, battery_saver, hotspot, dark_mode, wifi, bluetooth, airplane, nfc, location, open_settings, setting_put, setting_get")
         }
     }
 

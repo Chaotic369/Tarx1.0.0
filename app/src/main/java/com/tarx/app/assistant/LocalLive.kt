@@ -17,8 +17,6 @@ import android.speech.tts.UtteranceProgressListener
 import android.util.Log
 import com.google.mediapipe.tasks.genai.llminference.LlmInference
 import com.tarx.app.TarxApp
-import com.tarx.app.executor.FileManagerOverlay
-import com.tarx.app.executor.FileTools
 import com.tarx.app.executor.OverlayManager
 import com.tarx.app.executor.TarxAccessibilityService
 import com.tarx.app.gemini.FnCall
@@ -97,7 +95,7 @@ class LocalLive(internal val app: TarxApp, internal val live: LiveSession) {
 Rules:
 1. If the user asks to perform a phone action, reply ONLY with ONE compact JSON object:
 {"tool":"<name>","args":{...}}
-Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,app1,app2,position,name), tarx_timer(op,seconds,label), launch_app(appName), tap_element(query), tap_coordinates(xNorm,yNorm), type_text(text,field,submit), press_key(key), scroll(direction,untilText), system_action(key,value), global_action(action), open_settings(page), open_url(url), web_search(query), device_state(), call(number), read_screen(), run_skill(name), list_skills(), end_session().
+Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,app1,app2,position,name), launch_app(appName), tap_element(query), tap_coordinates(xNorm,yNorm), type_text(text,field,submit), press_key(key), scroll(direction,untilText), system_action(key,value), global_action(action), open_settings(page), open_url(url), web_search(query), device_state(), call(number), read_screen(), run_skill(name), list_skills(), end_session().
 2. Understand English, Hindi and Hinglish commands with grammar and spelling slips and any word order (e.g. "kholo"=open, "band karo"=off/close, "batao"=tell, "bhejo"=send, "kam"=less, "badhao"=increase). Infer what the user means from context ("too dark"=brightness up, "can't hear"=volume up, "aur badhao"=again); never send, call or delete from a vague sentence, and do nothing on a negation ("mat", "nahi").
 3. If the user asks a knowledge question or conversation, answer accurately in 1-2 short plain spoken sentences with NO markdown, NO lists, NO JSON.
 4. After a tool you get "Tool(name) -> STATE, result=..." and the screen as a list: role "label" flags (edit = text field, btn/tap = tappable, switch/check, list = scrolls, text = label). Tap by the label in tap_element. STATE is VERIFIED or ALREADY (it worked), OK (it ran: the result text says what happened), UNCONFIRMED (not proven) or FAILED. Say an action worked ONLY for VERIFIED, ALREADY or OK. For UNCONFIRMED or FAILED say in one short sentence that it did not work. Never say "done" otherwise.
@@ -495,7 +493,6 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
             .replace(Regex("\\s+"), " ")
             .trim()
         if (candidate.length < 3) return null
-        if (com.tarx.app.executor.FileNames.isManager(norm) || com.tarx.app.executor.FileNames.isManager(candidate)) return null   // the file manager is Tarx's own sheet, never an app with a similar name
         val apps = app.repo.installedApps().map { Triple(it.packageName, it.label, it.label.lowercase(Locale.US).trim()) }
         val match = apps.firstOrNull { (_, _, l) -> l == candidate || l.startsWith("$candidate ") || candidate == l.substringBefore(" ") }
             ?: apps.firstOrNull { (_, _, l) -> candidate.length >= 4 && (isOneEditAway(candidate, l) || isOneEditAway(candidate, l.substringBefore(" "))) }
@@ -628,107 +625,6 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
      * nothing lands in the storage root by accident, and a destination that is not found is reported instead of being made up.
      * A sentence that is not about files (or an "open chrome" that matches no file) is left to the normal handlers.
      */
-    private suspend fun tryFileVoice(said: String, mySeq: Int, pre: FileVoice.Parsed? = null): Boolean {
-        val parsed = pre ?: FileVoice.parse(said, FileManagerOverlay.isOpen) ?: return false
-        if (parsed.cmds.isEmpty()) return false
-        val first = parsed.cmds.first()
-        if (first.soft) {   // "open chrome" while the sheet is open: only ours when a file or folder of that name is really there
-            val fo = FileTools.opsOrNull(app)
-            if (fo != null) {
-                val miss = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    try { fo.resolve(first.args["path"].orEmpty(), FileManagerOverlay.baseFor(fo)); false } catch (e: Exception) { !e.message.orEmpty().startsWith("AMBIGUOUS") }
-                }
-                if (miss) return false
-            }
-        }
-        logBrain("rules", "file voice of ${parsed.cmds.size}", said)
-        val (ok, text) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runFileCmds(parsed, mySeq) }
-        if (!active || mySeq != turnSeq) return true
-        LocalActivity.recordQuick("FileVoice", said, ok, text.take(140))
-        if (!ok && pre != null) { logBrain("rules", "direct file command failed, handing to Gemini", said); return false }   // quick path could not do it: the smarter model takes over
-        if (!ok) say(text.take(160), false) else if (text.isNotBlank()) say(text.take(160), true) else confirmQuietly("Done.")
-        return true
-    }
-
-    private fun runFileCmds(parsed: FileVoice.Parsed, mySeq: Int): Pair<Boolean, String> {
-        fun tool(op: String, vararg kv: Pair<String, String>): String = FileTools.run(app, op) { k -> kv.firstOrNull { it.first == k }?.second ?: "" }
-        fun spoken(r: String) = r.removePrefix("VERIFIED: ").removePrefix("UNCONFIRMED: ").trim()
-        var told = ""
-        try {
-            val fo = FileTools.ops(app)
-            fun rel(f: java.io.File) = fo.displayPath(f).let { if (it == "/") "" else it }
-            fun abs(f: java.io.File) = "/" + rel(f)
-            var cur = FileManagerOverlay.cwd
-            fun here() = fo.at(cur)
-            fun fileAt(spec: String) = fo.resolve(spec, here())
-            fun show(d: java.io.File) { cur = rel(d); tool("cd", "path" to abs(d)) }
-            for (cmd in parsed.cmds) {
-                if (!active || mySeq != turnSeq) return true to told
-                val a = cmd.args
-                when (cmd.op) {
-                    "open_manager" -> if (!FileManagerOverlay.isOpen) { tool("open_manager"); cur = FileManagerOverlay.cwd }
-                    "close_manager" -> { tool("close_manager"); return true to "" }
-                    "up" -> { val h = here(); if (rel(h).isEmpty()) told = "Already at the top." else show(h.parentFile ?: fo.at("")) }
-                    "root" -> show(fo.at(""))
-                    "go" -> {
-                        val f = fileAt(a["path"].orEmpty())
-                        if (f.isDirectory) show(f)
-                        else { show(f.parentFile ?: fo.at("")); tool("open", "path" to abs(f)); return true to "Opening ${f.name}." }
-                    }
-                    "create" -> {
-                        val parent = a["in"].orEmpty().let { w -> if (w.isBlank()) here() else fo.dirFor(w, false, here()) }
-                        val name = a["name"].orEmpty()
-                        if (a["kind"] == "file") { tool("create", "path" to abs(parent), "name" to name, "text" to a["text"].orEmpty()); told = "Created $name." }
-                        else { tool("mkdir", "path" to abs(parent), "name" to name); cur = rel(java.io.File(parent, name)) }   // go inside, so the next item is made in it
-                    }
-                    "rename" -> {
-                        val f = fileAt(a["path"].orEmpty())
-                        val nn = FileVoice.keepExtension(f.name, a["name"].orEmpty(), f.isFile)
-                        told = spoken(tool("rename", "path" to abs(f), "name" to nn))
-                    }
-                    "copy", "move" -> {
-                        val src = fileAt(a["path"].orEmpty())
-                        val dst = fo.dirFor(a["to"].orEmpty(), false, here())
-                        told = spoken(tool(cmd.op, "path" to abs(src), "to" to abs(dst)))
-                    }
-                    "delete" -> {
-                        val f = fileAt(a["path"].orEmpty())
-                        if (f.canonicalFile == fo.at("") || (f.isDirectory && f.canonicalFile.parentFile == fo.at("")))
-                            return false to "I will not delete the main folder ${f.name} by voice. Open it and say what inside to delete."
-                        tool("delete", "path" to abs(f)); told = "Deleted ${f.name}. Say undo to bring it back."
-                    }
-                    "undo" -> told = spoken(tool("undo"))
-                    "zip" -> { val f = fileAt(a["path"].orEmpty()); told = spoken(tool("zip", "path" to abs(f), "name" to a["name"].orEmpty())) }
-                    "unzip" -> {
-                        val z = fileAt(a["path"].orEmpty())
-                        val dst = a["to"].orEmpty().let { w -> if (w.isBlank()) "" else abs(fo.dirFor(w, true, here())) }
-                        told = spoken(tool("unzip", "path" to abs(z), "to" to dst))
-                    }
-                    "find" -> told = spoken(tool("find", "name" to a["name"].orEmpty(), "path" to abs(here())))
-                    "read" -> told = spoken(tool("read", "path" to abs(fileAt(a["path"].orEmpty()))))
-                    "list" -> told = spoken(tool("list", "path" to abs(here())))
-                    "share" -> { val f = fileAt(a["path"].orEmpty()); told = spoken(tool("share", "path" to abs(f), "app" to a["app"].orEmpty())); return true to "" }
-                    "sharezip" -> { val f = fileAt(a["path"].orEmpty()); told = spoken(tool("sharezip", "path" to abs(f), "app" to a["app"].orEmpty())); return true to "" }
-                    "edit" -> told = spoken(tool("edit", "path" to abs(fileAt(a["path"].orEmpty()))))
-                    "info" -> told = spoken(tool("info", "path" to abs(fileAt(a["path"].orEmpty()))))
-                    "storage" -> told = spoken(tool("storage"))
-                    "biggest" -> told = spoken(tool("biggest", "path" to abs(here())))
-                    "recent" -> told = spoken(tool("recent", "path" to abs(here())))
-                    "duplicates" -> told = spoken(tool("duplicates", "path" to abs(here())))
-                    "emptyfolders" -> told = spoken(tool("empty_folders", "path" to abs(here())))
-                    "sort" -> { FileManagerOverlay.panel("sort", a["by"].orEmpty()); told = "Sorted by ${a["by"]}." }
-                    "hidden" -> { FileManagerOverlay.panel("hidden", a["on"].orEmpty()); told = if (a["on"] == "true") "Showing hidden files." else "Hiding hidden files." }
-                }
-            }
-            if (parsed.leftover != null) return true to "Done, but I did not understand \"${parsed.leftover}\"."
-            return true to told
-        } catch (e: kotlinx.coroutines.CancellationException) { throw e
-        } catch (e: Exception) {
-            val m = (e.message ?: "That did not work.").removePrefix("FAILED: ").replace(Regex("\\. Ask the user.*$"), ".")
-            return false to m
-        }
-    }
-
     private suspend fun tryWorkflow(said: String, mySeq: Int): Boolean {
         val line = said.trim().trimEnd('.', '!')
         if (!Regex("\\b(create|make)\\b.*|\\b(folder|file)\\b", RegexOption.IGNORE_CASE).containsMatchIn(line) ||
@@ -819,20 +715,6 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
             return true
         }
 
-        // 4. Fetch card / show picture / quick info card in parallel (FloatingBrowser pops over current app without stopping chess!)
-        CARD_OR_PIC_RX.find(low)?.let { m ->
-            val q = listOf(m.groupValues[1], m.groupValues[2], m.groupValues[3]).firstOrNull { it.isNotBlank() }?.trim().orEmpty()
-            if (q.isNotBlank()) {
-                live.scope.launch {
-                    logBrain("side-card", "parallel fetch", clean)
-                    val (ok, _) = live.runLocalTool("web_fetch", buildJsonObject { put("query", q) })
-                    LocalActivity.recordQuick("Multitask", "Fetch card: $q", ok)
-                    if (ok) sayFetched("Showing $q.") else say("Could not fetch $q.", false)
-                }
-                return true
-            }
-        }
-
         // 5. System steering & notification controls in parallel (only non-screen-stealing tools!)
         val norm = rescueFastCommand(normalizeCmd(clean))
         val itn = matchLocalIntent(norm)
@@ -865,7 +747,7 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
         if (!active || mySeq != turnSeq) return
         var text = rawText.trim()
         if (!typed && live.instant.voskDid(text)) { scheduleListen(30L); return }
-        val inBlackout = com.tarx.app.executor.BlackoutOverlay.black
+        val inBlackout = false
         if (typed) live.wake()
         else {
             if (live.standbyCommand(text)) { scheduleListen(30L); return }
@@ -976,16 +858,6 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
                 if (ok) confirmQuietly(spoken(note, 120)) else say(spoken(note, 140), false)
                 return
             }
-            // 0d. Direct Fetch Card / Show Picture in Local Mode (opens FloatingBrowser card without leaving current app)
-            CARD_OR_PIC_RX.find(lowCmd)?.let { m ->
-                val q = listOf(m.groupValues[1], m.groupValues[2], m.groupValues[3]).firstOrNull { it.isNotBlank() }?.trim().orEmpty()
-                if (q.isNotBlank()) {
-                    logBrain("card-fetch", q.take(40), text)
-                    val (ok, note) = live.runLocalTool("web_fetch", buildJsonObject { put("query", q) })
-                    if (ok) sayFetched("Showing $q.") else say(note.take(120), false)
-                    return
-                }
-            }
         }
 
         // "4th video", "hold the last chat", "option 2": works offline, from the tree and on-device OCR
@@ -1021,8 +893,6 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
 
         if (com.tarx.app.update.ReleaseUpdate.handle(app, text) { confirmQuietly(it) }) return
 
-        // Commands for the browser inside Tarx.
-        if (kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { com.tarx.app.browser.BrowserVoice.handle(text) { confirmQuietly(it) } }) return
 
         // Already switched while it was being heard. Staying silent keeps the mic open for the next "torch".
         if (!typed && TorchReflex.only(text)) return
@@ -1033,9 +903,6 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
             return
         }
 
-        // The file manager sheet: while it is open (or after "open file manager") every file word goes to it, in any engine mode.
-        if (FileManagerOverlay.isOpen || FileVoice.startsWithManager(text)) { if (tryFileVoice(text, mySeq)) return }
-        else FileVoice.parseDirect(text)?.let { if (tryFileVoice(text, mySeq, it)) return }   // plain file commands with the sheet closed: on the phone, no cloud round trip
 
         // 0. Instant Live mode switching & Tarx app settings control
         run {
@@ -1044,8 +911,6 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
         }
         if (tryTarxModeOrSetting(norm)) return
         if (tryWindowCommand(norm)) return
-        if (tryTimerOrBlackoutCommand(norm)) return
-        if (tryTodoCommand(norm, text)) return
 
         // The answer to "which app?", and "always play songs in X".
         Defaults.answer(app, norm)?.let { (song, player) ->
@@ -1576,10 +1441,6 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
     internal var lastSaySeq = -1
 
     /** Speaks what the last web fetch found; [otherwise] when the search happened inside an app. */
-    internal fun sayFetched(otherwise: String = "") {
-        val found = com.tarx.app.browser.WebData.takeSpoken()
-        if (found.isNotBlank()) say(found) else if (otherwise.isNotBlank()) confirmQuietly(otherwise)
-    }
 
     private fun dialNow(a: com.tarx.app.data.ContactAlias) {
         if (AskRules.matching(app.settings.userRulesCache, "call", a.contactName) != null) {

@@ -71,9 +71,7 @@ internal suspend fun LiveSession.handleTarxSettingImpl(action: String, rawKey: S
             "floatingButton=${p.floatingButton}, searchBrowser=${p.searchBrowser}, " +
             "accent=${p.accent}, overlayOpacity=${p.overlayOpacity}, overlayBg=${p.overlayBg}, overlayText=${p.overlayText}, " +
             "overlayRadius=${p.overlayRadius}, overlayOrb=${p.overlayOrb}, overlayOutline=${p.overlayOutline}, " +
-            "timerColor=${wObj.optString("time", "#FF453A")}, timerLabelColor=${wObj.optString("label", "#FFFFFF")}, timerSize=${wObj.optInt("size", 34)}, " +
-            "captionColor=${wObj.optString("cap", "#111827")}, blackoutDim=${wObj.optInt("dim", 100)}, blackoutOrb=${wObj.optBoolean("orb", true)}, " +
-            "musicCard=${wObj.optBoolean("music", true)}, " +
+                                    "musicCard=${wObj.optBoolean("music", true)}, " +
             "model=${p.model}, liveModel=${p.liveModel}"
     }
 

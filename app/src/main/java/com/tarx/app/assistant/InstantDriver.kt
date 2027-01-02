@@ -104,6 +104,22 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
         WordTimer.action("vosk", step.toString().take(60)); onFound?.invoke(step); queue.trySend(step)
     }
 
+    /** Instant partial-ASR tap on a verified visible ElementIndex label, with full duplicate suppression. */
+    fun voskFireTap(label: String, said: String) {
+        if (label.isBlank() || com.tarx.app.executor.LabelMatch.risky(label)) return
+        val hit = com.tarx.app.executor.ScreenIndex.findLocal(label)
+        val step = if (hit != null) InstantStep.Tap(label, hit.idx, hit.cx, hit.cy, hit.label) else InstantStep.Tap(label, -1, 0, 0, label)
+        val now = System.currentTimeMillis()
+        val k = key(step)
+        val other = otherRan.remove(k)
+        if (other != null && now - other < 2_500L) return
+        if (listOfNotNull(earlyTaps[k], mainRan[k], localTaps[k]).any { now - it < 2_000L }) return
+        voskRan[k] = now
+        voskSaid[InstantControls.core(said)] = now
+        voskSaid[InstantControls.core(label)] = now
+        WordTimer.action("vosk.tap", label.take(60)); onFound?.invoke(step); queue.trySend(step)
+    }
+
     private val localTaps = java.util.concurrent.ConcurrentHashMap<String, Long>()
     @Volatile private var partialAt = 0L
     /** Local mode's partial text. A missing final must not leave the last command's position behind. */
@@ -220,7 +236,6 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
      * True when this text was a song request and has been dealt with.
      */
     private fun songNow(words: String, isFinal: Boolean = false): Boolean {
-        if (OutsideBrowser.named(words) != null) return false
         if (com.tarx.app.executor.ScreenItems.parse(words) != null) return false
         val said = Roman.of(TarxGate.strip(words) ?: words).lowercase().trim().trimEnd('.', '!', '?')
         if (!SONG_WORDING.containsMatchIn(said)) return false

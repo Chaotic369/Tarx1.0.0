@@ -138,7 +138,7 @@ internal class Kit(val c: Context) {
         cache.get(src)?.let { view.setImageBitmap(it); return view }
         if (!src.startsWith("https://") && !src.startsWith("data:image/")) { gone(view); return view }
         val show: (Bitmap?) -> Unit = { bmp ->
-            view.post { if (bmp != null) { view.setImageBitmap(bmp); Motion.arrive(view) } else gone(view) }
+            view.post { if (bmp != null) { view.setImageBitmap(bmp) } else gone(view) }
         }
         // the big picture and its thumbnail share one download
         synchronized(waiting) {

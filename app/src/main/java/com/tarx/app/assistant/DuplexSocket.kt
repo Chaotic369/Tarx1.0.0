@@ -75,6 +75,11 @@ class DuplexSocket(
     private val calls = HashSet<String>()
     private val notes = ArrayList<String>()
     private var reconnects = 0
+    private val videoLock = Any()
+    private var lastVideoSentAt = 0L
+    private var pendingVideo: JsonObject? = null
+    private var videoFlush: ScheduledFuture<*>? = null
+    private val VIDEO_MIN_GAP_MS = 1_050L
 
     init {
         timer.execute {
@@ -97,10 +102,11 @@ class DuplexSocket(
         (o["setup"] as? JsonObject)?.let { setup -> timer.execute { create(setup, true) }; return true }
         (o["realtimeInput"] as? JsonObject)?.let { input ->
             (input["video"] as? JsonObject)?.let { v ->
-                return event(buildJsonObject {
+                val payload = buildJsonObject {
                     put("event_type", "input.video.append")
                     put("data", v.str("data")); put("mime_type", v.str("mimeType"))
-                })
+                }
+                return enqueueVideo(payload)
             }
             val note = input.str("text")
             if (note.isNotEmpty()) synchronized(notes) { notes.add(note.take(2000)); while (notes.size > 3) notes.removeAt(0) }
@@ -125,6 +131,7 @@ class DuplexSocket(
     override fun close(code: Int, reason: String?): Boolean {
         if (closed) return false
         closed = true
+        synchronized(videoLock) { videoFlush?.cancel(false); pendingVideo = null }
         socket?.let { s ->
             s.send("{\"event_type\":\"interaction.complete\"}")
             s.close(code, reason)
@@ -133,9 +140,38 @@ class DuplexSocket(
         return true
     }
 
-    override fun cancel() { closed = true; socket?.cancel(); timer.shutdown() }
+    override fun cancel() { closed = true; synchronized(videoLock) { videoFlush?.cancel(false); pendingVideo = null }; socket?.cancel(); timer.shutdown() }
 
     private fun event(o: JsonObject): Boolean = socket?.send(o.toString()) ?: false
+
+    private fun enqueueVideo(payload: JsonObject): Boolean {
+        synchronized(videoLock) {
+            val now = System.currentTimeMillis()
+            val wait = VIDEO_MIN_GAP_MS - (now - lastVideoSentAt)
+            if (wait <= 0L) {
+                videoFlush?.cancel(false)
+                pendingVideo = null
+                lastVideoSentAt = now
+                return event(payload)
+            }
+            // Coalesce: keep only the newest frame and send it the instant the 1 FPS window opens.
+            pendingVideo = payload
+            if (videoFlush?.isDone != false && !closed) {
+                videoFlush = timer.schedule({
+                    val toSend = synchronized(videoLock) {
+                        val p = pendingVideo
+                        if (p != null) {
+                            pendingVideo = null
+                            lastVideoSentAt = System.currentTimeMillis()
+                        }
+                        p
+                    }
+                    if (toSend != null && !closed) event(toSend)
+                }, wait, TimeUnit.MILLISECONDS)
+            }
+            return true
+        }
+    }
 
     private fun JsonObject.str(name: String): String = (this[name] as? JsonPrimitive)?.contentOrNull.orEmpty()
 

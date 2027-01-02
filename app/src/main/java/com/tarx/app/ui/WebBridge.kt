@@ -193,7 +193,7 @@ class WebBridge(private val a: MainActivity) {
         put("confirmRisky", p.confirmRisky); put("tarxFirst", p.tarxFirst); put("turboSteps", p.turboSteps); put("speedMode", com.tarx.app.data.SpeedMode.of(p)); put("hasGeminiKey", p.hasGeminiKey)
         put("externalTriggers", p.externalTriggers); put("liveModel", p.liveModel); put("instantModel", p.instantModel); put("liveVoice", p.liveVoice); put("voices", buildJsonArray { com.tarx.app.assistant.Voices.STANDARD.forEach { add(JsonPrimitive(it)) } }); put("humour", p.humour)
         put("songPlayer", com.tarx.app.assistant.SongPlay.player(app)); put("exoSaavn", com.tarx.app.assistant.Defaults.exoSaavn(app)); put("saavnKbps", com.tarx.app.assistant.Defaults.saavnKbps(app)); put("ytKbps", com.tarx.app.assistant.Defaults.ytKbps(app)); put("overlayOpacity", p.overlayOpacity); put("overlayBg", p.overlayBg); put("overlayText", p.overlayText); put("overlayRadius", p.overlayRadius); put("overlayOrb", p.overlayOrb); put("overlayOutline", p.overlayOutline); put("voiceOutput", p.voiceOutput); put("autoSaveTasks", p.autoSaveTasks); put("accent", p.accent); put("widgets", p.widgets); put("theme", com.tarx.app.data.ThemeMode.get(app))
-        put("liveEngine", p.liveEngine); put("adBlock", com.tarx.app.browser.AdBlock.enabled(app)); put("popupBlock", com.tarx.app.browser.AdBlock.popups(app)); put("adBlocked", com.tarx.app.browser.AdBlock.blocked); put("songWords", com.tarx.app.assistant.SongWords.on(app)); put("voskFire", com.tarx.app.assistant.VoskFire.on(app)); put("noWait", com.tarx.app.assistant.InstantControls.noWait(app)); put("aiFirst", com.tarx.app.assistant.Shortcuts.aiFirst(app)); put("localSpeak", p.localSpeak); put("localOffline", p.localOffline); put("askBeforeSend", p.askBeforeSend); put("autoReadScreen", p.autoReadScreen); put("searchBrowser", p.searchBrowser)
+        put("liveEngine", p.liveEngine); put("songWords", com.tarx.app.assistant.SongWords.on(app)); put("voskFire", com.tarx.app.assistant.VoskFire.on(app)); put("noWait", com.tarx.app.assistant.InstantControls.noWait(app)); put("aiFirst", com.tarx.app.assistant.Shortcuts.aiFirst(app)); put("localSpeak", p.localSpeak); put("localOffline", p.localOffline); put("askBeforeSend", p.askBeforeSend); put("autoReadScreen", p.autoReadScreen); put("searchBrowser", p.searchBrowser)
         put("autoPinPay", p.autoPinPay); put("hasSavedPin", p.hasSavedPin); put("userRules", buildJsonArray { p.userRules.forEach { add(it) } })
         put("liveModels", buildJsonArray { LIVE_MODELS.forEach { (id, d) -> addJsonObject { put("id", id); put("desc", d) } } })
     }
@@ -258,46 +258,6 @@ class WebBridge(private val a: MainActivity) {
     @Volatile private var cachedBridgeStats: JsonObject? = null
     @Volatile private var cachedBridgeStatsAt: Long = 0L
 
-    private fun deviceStatsJson(): JsonObject {
-        val nowMs = System.currentTimeMillis()
-        cachedBridgeStats?.let { if (nowMs - cachedBridgeStatsAt < 8_000L) return it }
-        return buildJsonObject {
-        val bm = a.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
-        val bi = runCatching { a.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) }.getOrNull()
-        val batPct = bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)?.takeIf { it in 0..100 }
-            ?: run {
-                val lv = bi?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
-                val sc = bi?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
-                if (lv >= 0 && sc > 0) (lv * 100) / sc else -1
-            }
-        val batStatus = bi?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
-        val batCharging = batStatus == BatteryManager.BATTERY_STATUS_CHARGING || batStatus == BatteryManager.BATTERY_STATUS_FULL
-        val batTempC = (bi?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0) / 10.0
-
-        val am = a.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-        val mi = ActivityManager.MemoryInfo()
-        am.getMemoryInfo(mi)
-        val ramTotal = mi.totalMem
-        val ramAvail = mi.availMem
-        val ramUsed = (ramTotal - ramAvail).coerceAtLeast(0L)
-
-        val st = StatFs(Environment.getDataDirectory().path)
-        val storTotal = st.totalBytes
-        val storAvail = st.availableBytes
-        val storUsed = (storTotal - storAvail).coerceAtLeast(0L)
-
-        val scrMs = screenTimeTodayMs()
-
-        put("batPct", batPct)
-        put("batCharging", batCharging)
-        put("batTempC", batTempC)
-        put("ramUsed", ramUsed)
-        put("ramTotal", ramTotal)
-        put("storUsed", storUsed)
-        put("storTotal", storTotal)
-        put("screenTimeMs", scrMs)
-        }.also { cachedBridgeStats = it; cachedBridgeStatsAt = nowMs }
-    }
 
     fun assistantJson(s: AssistantState): JsonElement = buildJsonObject {
         put("listening", s.listening); put("heard", s.heard); put("status", s.status); put("thinking", s.thinking); put("running", s.running)
@@ -538,11 +498,6 @@ class WebBridge(private val a: MainActivity) {
             }
         }
         "data" -> withContext(Dispatchers.Default) { dataJson() }
-        "deviceStats" -> withContext(Dispatchers.Default) { deviceStatsJson() }
-        "openUsageSettings" -> { a.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); JsonNull }
-        "todosGet" -> withContext(Dispatchers.Default) { Json.parseToJsonElement(com.tarx.app.assistant.TodoStore.jsonString(app)) }
-        "todosSave" -> withContext(Dispatchers.Default) { Json.parseToJsonElement(com.tarx.app.assistant.TodoStore.saveFromUi(app, q["data"]?.toString() ?: "{}")) }
-        "todosToggle" -> withContext(Dispatchers.Default) { Json.parseToJsonElement(com.tarx.app.assistant.TodoStore.toggleById(app, q.str("id"))) }
         "instantGet" -> withContext(Dispatchers.Default) { val (ap, ac, _) = app.repo.snapshot(); com.tarx.app.assistant.InstantControls.json(app, ap, ac) }
         "instantSet" -> withContext(Dispatchers.Default) { com.tarx.app.assistant.InstantControls.save(app, q); val (ap, ac, _) = app.repo.snapshot(); com.tarx.app.assistant.InstantControls.json(app, ap, ac) }
         "prefs" -> { val p = app.settings.prefs.first(); withContext(Dispatchers.Default) { prefsJson(p) } }
@@ -676,32 +631,6 @@ class WebBridge(private val a: MainActivity) {
         "liveMic" -> { app.live.setMic(!app.live.micOn.value); JsonNull }
         "liveChat" -> LiveHistory.chatJson(app.live.chat.value)
         "liveMicState" -> JsonPrimitive(app.live.micOn.value)
-        "timerState" -> buildJsonObject {
-            put("active", com.tarx.app.executor.BlackoutOverlay.hasTimer)
-            put("type", com.tarx.app.executor.BlackoutOverlay.timerType)
-            put("len", com.tarx.app.executor.BlackoutOverlay.timerLenMs)
-            put("from", com.tarx.app.executor.BlackoutOverlay.timerFromMs)
-            put("paused", com.tarx.app.executor.BlackoutOverlay.timerPausedAtMs)
-            put("label", com.tarx.app.executor.BlackoutOverlay.timerLabel)
-            put("done", com.tarx.app.executor.BlackoutOverlay.timerDone)
-        }
-        "timerCtl" -> {
-            when (q.str("a")) {
-                "pause" -> com.tarx.app.executor.BlackoutOverlay.togglePause()
-                "restart" -> com.tarx.app.executor.BlackoutOverlay.restartTimer()
-                "blackout" -> com.tarx.app.executor.BlackoutOverlay.enterBlackoutFromMain()
-                "stop" -> com.tarx.app.executor.BlackoutOverlay.close()
-            }
-            buildJsonObject {
-                put("active", com.tarx.app.executor.BlackoutOverlay.hasTimer)
-                put("type", com.tarx.app.executor.BlackoutOverlay.timerType)
-                put("len", com.tarx.app.executor.BlackoutOverlay.timerLenMs)
-                put("from", com.tarx.app.executor.BlackoutOverlay.timerFromMs)
-                put("paused", com.tarx.app.executor.BlackoutOverlay.timerPausedAtMs)
-                put("label", com.tarx.app.executor.BlackoutOverlay.timerLabel)
-                put("done", com.tarx.app.executor.BlackoutOverlay.timerDone)
-            }
-        }
         "approve" -> { app.controller.approve(q.dec("inputs")); JsonNull }
         "reject" -> { app.controller.reject(); JsonNull }
         "clearError" -> { app.controller.clearError(); JsonNull }
@@ -828,8 +757,6 @@ class WebBridge(private val a: MainActivity) {
             "liveEngine" -> s.setLiveEngine(v.content)
             "voskFire" -> com.tarx.app.assistant.VoskFire.set(app, v.boolean)
             "songWords" -> com.tarx.app.assistant.SongWords.set(app, v.boolean)
-            "adBlock" -> com.tarx.app.browser.AdBlock.set(app, "ads", v.boolean)
-            "popupBlock" -> com.tarx.app.browser.AdBlock.set(app, "popups", v.boolean)
             "noWait" -> com.tarx.app.assistant.InstantControls.setNoWait(app, v.boolean)
             "askBeforeSend" -> s.setAskBeforeSend(v.boolean)
             "autoPinPay" -> s.setAutoPinPay(v.boolean)

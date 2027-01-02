@@ -196,7 +196,7 @@ internal object LyricsPanel {
                         words.setOnClickListener {
                             val q = "${LyricsMatch.display(t.title)} ${t.artist.removeSuffix(" - Topic")} lyrics"
                             hide()
-                            BrowserVoice.openFull(c.applicationContext, "https://www.google.com/search?q=" + android.net.Uri.encode(q))
+                            runCatching { c.applicationContext.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://www.google.com/search?q=" + android.net.Uri.encode(q))).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
                         }
                     }
                     paintPill()

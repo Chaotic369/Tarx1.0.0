@@ -49,7 +49,7 @@ import org.json.JSONObject
 
 /** Current live status line (what Tarx is doing now); the Chat tab shows it as a working or loading bar. */
 fun OverlayManager.updateLive(text: String) {
-    LiveStatus.text.value = text; drawLive(text); BlackoutOverlay.ai(text)
+    LiveStatus.text.value = text; drawLive(text)
     if (text.startsWith("You:") || text.startsWith("Tarx:") || text.startsWith("▶")) {
         main.post {
             if (!timerModeOn || forceOrbOverTimer) {
@@ -121,7 +121,7 @@ internal fun OverlayManager.drawLive(text: String) = main.post {
 fun OverlayManager.setLiveMode(m: Int) {
     LiveStatus.mode.value = m; lastLiveMode = m
     if (m == OverlayManager.ORB_SPEAKING || m == OverlayManager.ORB_WORKING) main.post { card?.talk() }
-    card?.orb?.mode = m; BlackoutOverlay.mode(m); BlackoutOverlay.speaking(m == OverlayManager.ORB_SPEAKING)
+    card?.orb?.mode = m
     main.post {
         card?.tv?.let { t ->
             if (m == OverlayManager.ORB_WORKING) t.text = "Working…"
@@ -158,9 +158,26 @@ internal fun OverlayManager.hideEdgeGlow() {
     runCatching { wm()?.removeView(v) }
 }
 
+/** True when screen point (x, y) lies on or within [padPx] of any currently visible, touchable Tarx overlay window. */
+fun OverlayManager.pointHitsOverlay(x: Int, y: Int, padPx: Int = 16): Boolean = runCatching {
+    val views = listOfNotNull<View>(card, bubble, floatBtn, floating, typeBox, extraWindow)
+    val loc = IntArray(2)
+    for (v in views) {
+        if (!v.isAttachedToWindow || v.visibility != View.VISIBLE || v.width <= 0 || v.height <= 0) continue
+        val lp = v.layoutParams as? WindowManager.LayoutParams ?: continue
+        if ((lp.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) != 0) continue
+        v.getLocationOnScreen(loc)
+        if (x >= loc[0] - padPx && x <= loc[0] + v.width + padPx &&
+            y >= loc[1] - padPx && y <= loc[1] + v.height + padPx) {
+            return@runCatching true
+        }
+    }
+    false
+}.getOrDefault(true)
+
 internal fun OverlayManager.applyPassThrough(active: Boolean): Boolean {
     var changed = false
-    listOfNotNull<View>(card, bubble, floatBtn, floating, typeBox, extraWindow, BlackoutOverlay.view).forEach { v ->
+    listOfNotNull<View>(card, bubble, floatBtn, floating, typeBox, extraWindow).forEach { v ->
         val p = v.layoutParams as? WindowManager.LayoutParams ?: return@forEach
         val had = (p.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) != 0
         if (had == active) return@forEach
@@ -173,7 +190,7 @@ internal fun OverlayManager.applyPassThrough(active: Boolean): Boolean {
 fun OverlayManager.setHiddenForCaptureRaw(hide: Boolean) {
     val active = if (hide) hideCount.incrementAndGet() > 0 else hideCount.updateAndGet { maxOf(0, it - 1) } > 0
     runOnMainSync {
-        val views = listOfNotNull<View>(card, edgeGlow, bubble, floatBtn, extraWindow, BlackoutOverlay.view)
+        val views = listOfNotNull<View>(card, edgeGlow, bubble, floatBtn, extraWindow)
         if (active) {
             views.forEach { v -> if (v !in savedVis) savedVis[v] = v.visibility; v.visibility = View.INVISIBLE }
         } else {

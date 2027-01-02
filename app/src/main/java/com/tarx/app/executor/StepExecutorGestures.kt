@@ -63,7 +63,7 @@ internal suspend fun StepExecutor.scrollOnce(dir: String, amount: Float?, fast: 
     val web = ScreenIndex.hasWebView || pkg0.contains("chrome") || pkg0.contains("browser") || pkg0.contains("firefox") || pkg0.contains("brave") || pkg0.contains("edge") || pkg0.contains("opera") || pkg0.contains("webview")
     val thumb0 = if (web && !runCatching { driver.visionBlocked() }.getOrDefault(true)) runCatching { driver.regionThumb(sw / 2, sh / 2) }.getOrNull() else null
     val moved = scrollOnceRaw(dir, amount, fast, container, slow)
-    if (lastPager) { if (moved) scrollSettle(400); return moved }   // short-video feed: the page swipe already checked that the reel changed
+    if (lastPager) { if (moved && !fast && !driver.turbo) scrollSettle(90); return moved }   // fire-and-forget reel swipes skip trailing settle
     if (!moved) {
         // A web page often scrolls without its tree changing: the picture decides.
         if (thumb0 != null) {
@@ -101,20 +101,20 @@ internal suspend fun StepExecutor.scrollOnceRaw(dir: String, amount: Float?, fas
     val before = root?.signature()
     val fwd = dir == "down" || dir == "right"
     if (!slow && container == null && (dir == "up" || dir == "down") && reelFeed(root, pkg, w, h)) {
-        // Reels / Shorts: one quick full-page flick = one video. Judge by the reel's own texts changing, not by how far a list "moved".
+        // Reels / Shorts: one quick full-page flick = one video. Return as soon as the next reel's content arrives.
         lastPager = true
         val t0r = textSet(root)
-        var ok = reelPage(dir, w, h, strong = amount != null)
-        driver.pause(420)
-        var r1 = driver.root()
-        var changed = ok && r1?.signature() != before && !sameContent(t0r, textSet(r1))
-        if (!changed) {
-            ok = reelPage(dir, w, h, strong = true)
-            driver.pause(420)
-            r1 = driver.root()
-            changed = ok && r1?.signature() != before && !sameContent(t0r, textSet(r1))
+        suspend fun tryReel(strong: Boolean): Boolean {
+            val ev0 = driver.lastUiEventMs()
+            if (!reelPage(dir, w, h, strong = strong)) return false
+            driver.pause(90)
+            return waitFor(340L) {
+                if (driver.lastUiEventMs() == ev0) return@waitFor false
+                val r1 = driver.root()
+                r1?.signature() != before && !sameContent(t0r, textSet(r1))
+            } != null
         }
-        return changed
+        return tryReel(amount != null) || tryReel(true)
     }
     val ignoreThinWebStrip = isWebUi && container == null && (dir == "up" || dir == "down") && sc != null && (sc.bounds.b - sc.bounds.t) < h * 0.35f
     val targetBounds = if (sc != null && !ignoreThinWebStrip) sc.bounds.clip(w, h)

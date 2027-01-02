@@ -80,30 +80,6 @@ object Messaging {
         }
     }
 
-    /** Finds a picture of [query] on the web and saves it straight to Pictures/Tarx. No browser, no long-press. */
-    suspend fun saveWebPhoto(app: TarxApp, query: String): Pair<Uri, String>? = withContext<Pair<Uri, String>?>(Dispatchers.IO) {
-        val (bytes, mime) = com.tarx.app.browser.WebResearch.photoUrls(query).asSequence()
-            .mapNotNull { com.tarx.app.browser.WebResearch.photoBytes(it) }
-            .firstOrNull { (b, _) ->
-                val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                android.graphics.BitmapFactory.decodeByteArray(b, 0, b.size, o)
-                minOf(o.outWidth, o.outHeight) >= 200
-            } ?: return@withContext null
-        val values = ContentValues().apply {
-            put(MediaStore.Images.Media.DISPLAY_NAME, "tarx_${System.currentTimeMillis()}.${mime.substringAfter('/')}")
-            put(MediaStore.Images.Media.MIME_TYPE, mime)
-            if (android.os.Build.VERSION.SDK_INT >= 29) put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Tarx")
-        }
-        val uri = app.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return@withContext null
-        val written = runCatching {
-            app.contentResolver.openOutputStream(uri)?.use { it.write(bytes); true } ?: false
-        }.getOrDefault(false)
-        if (!written) {
-            runCatching { app.contentResolver.delete(uri, null, null) }
-            return@withContext null
-        }
-        uri to mime
-    }
 
     /** The newest photo or video in the gallery ([kind] = "photo" or "video"). Needs the photo permission. */
     suspend fun newestMedia(app: TarxApp, kind: String): Pair<Uri, String>? = withContext<Pair<Uri, String>?>(Dispatchers.IO) {

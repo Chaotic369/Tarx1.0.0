@@ -176,10 +176,6 @@ object AppVoice {
     }
 
     private fun parse(raw: String): Cmd? {
-        HomeCards.parse(raw)?.let { (k, on) ->
-            val name = when (k) { "homeTodo" -> "To-do"; "homeStats" -> "Status bar"; else -> "To-do and status bar" }
-            return Cmd(k, "$name ${if (on) "shown" else "hidden"}.", 0L) { a -> a.live.handleTarxSetting("set", k, on.toString()) }
-        }
         val w0 = raw.lowercase().replace(NOISE, " ").trim().split(SPLIT).filter { it.isNotEmpty() }
         val flip = w0.any { it == "toggle" || it == "flip" }
         val t = w0.dropWhile { it in LEAD }.dropLastWhile { it in TAIL }.map { it.trim('.') }.filter { it.isNotEmpty() && it != "toggle" && it != "flip" }
@@ -963,7 +959,6 @@ object InstantControls {
     fun view(ctx: Context, url: String, pkg: String?, strict: Boolean = false): Boolean {
         val c: Context = TarxAccessibilityService.instance ?: ctx
         val target = com.tarx.app.executor.IntentBypass.youtubePkg(c, url, pkg)
-        if (com.tarx.app.browser.BrowserVoice.web(c, url, target)) return true
         fun go(p: String?): Boolean = runCatching {
             c.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)).apply { if (p != null) setPackage(p); addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }); true
         }.getOrDefault(false)

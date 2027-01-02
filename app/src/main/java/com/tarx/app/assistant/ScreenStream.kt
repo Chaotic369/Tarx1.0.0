@@ -42,10 +42,13 @@ import kotlin.math.min
  * Exact tapping still uses the annotated screenshot (look_screen / screenForCalls), which hides the overlay first.
  */
 object ScreenStream {
-    const val SHORT_SIDE = 576
-    const val QUALITY = 68
-    const val MIN_GAP_MS = 1_000L
-    private const val CAPTURE_GAP_MS = 250L
+    const val SHORT_SIDE = 540
+    const val QUALITY = 60
+    const val MIN_GAP_MS = 1_050L
+    private const val CAPTURE_GAP_MS = 160L
+    private const val IDLE_KEEPALIVE_MS = 8_000L
+    /** 2.5% of 255 mean luma change across a 16x16 grid ignores cursor blinks/shimmer while catching real UI updates. */
+    private const val LUMA_DELTA_THRESHOLD = 6.4f
 
     @Volatile var active = false
         private set
@@ -91,7 +94,9 @@ object ScreenStream {
     private var frameH = 0
     private var frameAt = 0L
     private var dirty = false
-    private var lastHash = 0
+    private val lastLuma = IntArray(256)
+    private val curLuma = IntArray(256)
+    private var lastPkg = ""
     private var haveHash = false
     private var lastSendAt = 0L
     private var sendPending = false
@@ -262,9 +267,12 @@ object ScreenStream {
             val px = plane.pixelStride
             val w = img.width
             val h = img.height
-            val hash = sampleHash(buf, rowStride, px, w, h)
-            if (haveHash && hash == lastHash) { statStatic++; return }   // nothing moved: send nothing
-            lastHash = hash; haveHash = true
+            val pkgNow = com.tarx.app.executor.ScreenIndex.snapshot.pkg
+            val meanDelta = sampleLumaDelta(buf, rowStride, px, w, h)
+            if (haveHash && pkgNow == lastPkg && meanDelta < LUMA_DELTA_THRESHOLD) { statStatic++; return }   // <2.5% luma change: skip static frame
+            System.arraycopy(curLuma, 0, lastLuma, 0, 256)
+            lastPkg = pkgNow
+            haveHash = true
             synchronized(frameLock) {
                 val bw = rowStride / px
                 var bmp = frame
@@ -289,15 +297,26 @@ object ScreenStream {
         scheduleSend()
     }
 
-    /** 36 x 72 sample points over the whole frame; cheap enough to run on every callback. */
-    private fun sampleHash(buf: ByteBuffer, rowStride: Int, px: Int, w: Int, h: Int): Int {
-        var x = -2128831035
-        val cols = 36; val rows = 72
-        for (j in 0 until rows) {
-            val base = ((j * (h - 1)) / (rows - 1)) * rowStride
-            for (i in 0 until cols) x = (x xor buf.getInt(base + ((i * (w - 1)) / (cols - 1)) * px)) * 16777619
+    /** 1 ms 16 x 16 mean-luma delta over the RGBA ByteBuffer (zero allocations). */
+    private fun sampleLumaDelta(buf: ByteBuffer, rowStride: Int, px: Int, w: Int, h: Int): Float {
+        val grid = 16
+        var diffSum = 0
+        var idx = 0
+        for (j in 0 until grid) {
+            val rowOff = ((j * (h - 1)) / (grid - 1)) * rowStride
+            for (i in 0 until grid) {
+                val off = rowOff + ((i * (w - 1)) / (grid - 1)) * px
+                if (off + 2 >= buf.limit()) continue
+                val r = buf.get(off).toInt() and 0xFF
+                val g = buf.get(off + 1).toInt() and 0xFF
+                val b = buf.get(off + 2).toInt() and 0xFF
+                val y = (r * 77 + g * 150 + b * 29) ushr 8
+                curLuma[idx] = y
+                if (haveHash) diffSum += kotlin.math.abs(y - lastLuma[idx])
+                idx++
+            }
         }
-        return x
+        return if (!haveHash) 255f else diffSum / 256f
     }
 
     private fun scheduleSend() {
@@ -314,10 +333,12 @@ object ScreenStream {
         val sk = sink ?: return
         val now = SystemClock.elapsedRealtime()
         val gap = if (continuous) 333L else MIN_GAP_MS
-        if (!fromBeat && now - lastSendAt < gap) return
-        if (fromBeat && now - lastSendAt < gap - 80L) return
+        if (now - lastSendAt < gap) return
         val curPkg = com.tarx.app.executor.ScreenIndex.snapshot.pkg
-        val needEncode = dirty || cachedB64 == null || (curPkg.isNotBlank() && curPkg != cachedPkg)
+        val pkgChanged = curPkg.isNotBlank() && curPkg != cachedPkg
+        val needEncode = dirty || cachedB64 == null || pkgChanged
+        // Never waste a 1 FPS Gemini Live slot on an unchanged static frame; keepalive only every 8 s.
+        if (!needEncode && !continuous && (now - lastSendAt < IDLE_KEEPALIVE_MS)) return
         val b64: String
         val bytes: Int
         val encUs: Long
@@ -327,7 +348,6 @@ object ScreenStream {
             b64 = e.b64; bytes = e.bytes; encUs = e.encUs; at = e.at
             cachedB64 = b64; cachedBytes = bytes; cachedAt = at; cachedPkg = curPkg
         } else {
-            // Static screen: reuse cached JPEG on the 1 FPS heartbeat with 0 ms CPU and zero allocations.
             b64 = cachedB64 ?: return
             bytes = cachedBytes; encUs = 0L; at = cachedAt
         }
@@ -340,6 +360,7 @@ object ScreenStream {
             return
         }
         lastSendAt = now
+        com.tarx.app.executor.ScreenIndex.stamp.markFrameSent()
         synchronized(frameLock) { if (frameAt == at) dirty = false }
         statSent++; statBytes += bytes
         if (encUs > 0L) {

@@ -17,8 +17,6 @@ import android.speech.tts.UtteranceProgressListener
 import android.util.Log
 import com.google.mediapipe.tasks.genai.llminference.LlmInference
 import com.tarx.app.TarxApp
-import com.tarx.app.executor.FileManagerOverlay
-import com.tarx.app.executor.FileTools
 import com.tarx.app.executor.OverlayManager
 import com.tarx.app.executor.TarxAccessibilityService
 import com.tarx.app.gemini.FnCall
@@ -73,7 +71,7 @@ internal fun LocalLive.earPartial(text: String) {
     if (!active || !ready || !wantMic || live.standby) return
     val cleaned = earClean(text) ?: return
     com.tarx.app.executor.SystemControl.torchHeard(app, "local", text)
-    val inBlackout = com.tarx.app.executor.BlackoutOverlay.black
+    val inBlackout = false
     val isStop = LocalLive.STOP.matches(cleaned)
     val gatePassed = inBlackout || !app.latestPrefs.tarxFirst || TarxGate.strip(cleaned) != null || live.windowOpen()
     if (isSpeaking && (isStop || TarxGate.strip(cleaned) != null)) {
@@ -101,7 +99,7 @@ internal fun LocalLive.earEnd(text: String) {
     if (!live.standby) com.tarx.app.executor.SystemControl.torchHeard(app, "local", text)
     TorchReflex.end("local")
     if (live.standby && Standby.wakeRest(cleaned) == null && Standby.command(cleaned) != Standby.Cmd.END) { live.instant.engine.reset(); return }
-    val inBlackout = com.tarx.app.executor.BlackoutOverlay.black
+    val inBlackout = false
     val gatePassed = inBlackout || !app.latestPrefs.tarxFirst || TarxGate.strip(cleaned) != null || live.windowOpen()
     val r = if (gatePassed) live.instant.engine.end(TarxGate.strip(cleaned)?.takeIf { it.isNotBlank() } ?: cleaned) else { live.instant.engine.reset(); Ended(0, "") }
     val toHandle = if (r.fired == 0) cleaned else r.rest
@@ -324,7 +322,7 @@ internal fun LocalLive.startListening() {
                             SongPlay.prefetch(app, TarxGate.strip(cleaned) ?: cleaned)
                         }
 
-                        val inBlackout = com.tarx.app.executor.BlackoutOverlay.black
+                        val inBlackout = false
                         val isStop = LocalLive.STOP.matches(cleaned)
                         val gatePassed = inBlackout || !app.latestPrefs.tarxFirst ||
                             TarxGate.strip(cleaned) != null ||

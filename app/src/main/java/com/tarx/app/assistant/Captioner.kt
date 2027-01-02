@@ -121,7 +121,7 @@ class Captioner(private val http: OkHttpClient, private val key: String, private
             val t = sc.optJSONObject(field)?.optString("text").orEmpty().trim()
             if (t.isEmpty()) continue
             lastTextMs = System.currentTimeMillis(); waitingSince = 0L; show(t)
-            if (field == "inputTranscription") { heard = ""; done(t) } else heard = t
+            if (field == "inputTranscription") { heard = ""; silence.setQuietMs(DynamicEndpoint.COMMAND_QUIET_MS); done(t) } else { heard = t; silence.setQuietMs(DynamicEndpoint.quietMs(t)) }
         }
     }
 

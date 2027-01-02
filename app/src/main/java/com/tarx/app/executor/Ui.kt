@@ -30,6 +30,8 @@ interface UiNode {
     val children: List<UiNode>
     val className: String? get() = null
     val clickable: Boolean get() = false
+    /** True when this node or a non-scrollable ancestor within 4 levels can accept ACTION_CLICK directly. */
+    val hasClickableAncestor: Boolean get() = clickable
     val longClickable: Boolean get() = false
     /** null = not a checkable control. */
     val checked: Boolean? get() = null
@@ -72,6 +74,8 @@ interface ScreenDriver {
     suspend fun screenCovered(): Boolean = false
     suspend fun screenSize(): Pair<Int, Int>
     suspend fun tapAt(x: Int, y: Int): Boolean
+    /** Coordinate tap with an explicit press hold duration (used for Tier-3 adaptive 75 ms retry). */
+    suspend fun tapAtDuration(x: Int, y: Int, durationMs: Long): Boolean = tapAt(x, y)
     /** Keeps Tarx's overlays out of the way across a run of taps; every true needs a matching false. */
     suspend fun holdPassThrough(hold: Boolean) {}
         suspend fun doubleTapAt(x: Int, y: Int): Boolean = tapAt(x, y) && tapAt(x, y)

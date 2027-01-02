@@ -18,8 +18,8 @@ private fun norm(s: String) = s.lowercase().replace(NON_WORD, " ").replace(SPACE
 
 object EarlyFire {
     /** Silero VAD silence that ends a segment in Local mode (was the "Silence before action" setting, 0.35 s or more). */
-    const val VAD_SILENCE_SEC = 0.25f
-    const val MIN_HOLD_MS = 500L
+    const val VAD_SILENCE_SEC = 0.20f
+    const val MIN_HOLD_MS = 220L
 
     /**
      * How long text that is NOT run at once is held so the next segment can be merged into it.

@@ -56,11 +56,15 @@ object HotFrame {
         val mark = ScreenIndex.stamp.mark()
         val (bmp, at) = ScreenStream.latest() ?: return false
         if (at + 150L < ScreenIndex.movedAt) return false
-        val size = android.util.DisplayMetrics().also {
-            @Suppress("DEPRECATION") svc.getSystemService(android.view.WindowManager::class.java).defaultDisplay.getRealMetrics(it)
+        val wm = svc.getSystemService(android.view.WindowManager::class.java)
+        val (physW, physH) = if (android.os.Build.VERSION.SDK_INT >= 30 && wm != null) {
+            wm.maximumWindowMetrics.bounds.let { it.width() to it.height() }
+        } else {
+            android.util.DisplayMetrics().also { @Suppress("DEPRECATION") wm?.defaultDisplay?.getRealMetrics(it) }
+                .let { it.widthPixels to it.heightPixels }
         }
-        val sx = size.widthPixels.toFloat() / bmp.width
-        val sy = size.heightPixels.toFloat() / bmp.height
+        val sx = physW.toFloat() / bmp.width
+        val sy = physH.toFloat() / bmp.height
         // A blocked (FLAG_SECURE) screen streams as black: there is nothing to OCR, and old text must not be kept.
         val px = IntArray(bmp.width * bmp.height)
         bmp.getPixels(px, 0, bmp.width, 0, 0, bmp.width, bmp.height)
@@ -93,7 +97,7 @@ object HotFrame {
         }
         val layer = OcrLayer((fresh + kept).distinct(), mark, System.currentTimeMillis())
         rows = now; streamLayer = layer; ScreenIndex.ocr = layer
-        frame = Frame(bmp, mark, SystemClock.uptimeMillis(), covered(own, size.widthPixels, size.heightPixels), own, size.widthPixels, size.heightPixels)
+        frame = Frame(bmp, mark, SystemClock.uptimeMillis(), covered(own, physW, physH), own, physW, physH)
         com.tarx.app.assistant.Perf.log("hotcache.ocr", SystemClock.uptimeMillis() - started, "${fresh.size} new, ${kept.size} kept, stream")
         ScreenIndex.onCache?.invoke()
         return true

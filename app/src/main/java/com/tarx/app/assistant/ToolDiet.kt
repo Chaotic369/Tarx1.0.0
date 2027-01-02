@@ -11,12 +11,20 @@ import kotlinx.serialization.json.*
 object ToolDiet {
     /** false = send every tool in full, as before. */
     const val ON = true
-    private const val SIZE = 22
-    private val ALWAYS = listOf("run_steps", "run_skill", "launch_app", "open_url", "tap_element", "tap_node", "tap_coordinates",
-        "type_text", "press_key", "scroll", "wait_until", "read_screen", "look_screen", "global_action", "system_action",
-        "whatsapp_message", "call", "play_song", "web_fetch", "tarx_timer", "tarx_gesture", "end_session")
+    private const val INSTANT_SIZE = 8
+    private const val ACCURATE_SIZE = 15
+    private val INSTANT_CORE = listOf(
+        "tap_node", "tap_element", "tap_coordinates", "type_text",
+        "scroll", "launch_app", "global_action", "system_action"
+    )
+    private val ALWAYS = listOf(
+        "run_steps", "run_skill", "launch_app", "open_url",
+        "tap_node", "tap_element", "tap_coordinates", "type_text",
+        "press_key", "scroll", "read_screen", "look_screen",
+        "global_action", "system_action"
+    )
     /** Fill the remaining places until real use says otherwise. */
-    private val DEFAULTS = listOf("web_search", "show_visual", "research_places", "chess_play", "task_plan")
+    private val DEFAULTS = listOf("web_search", "chess_play", "task_plan")
     private val HELPERS = setOf("find_tool", "use_tool")
 
     class Split(val tools: JsonArray, val note: String)
@@ -52,12 +60,20 @@ object ToolDiet {
         if (!ON) return Split(all, "")
         val names = all.map { it.name() }
         val used = prefs(c).all.mapNotNull { (k, v) -> (v as? Int)?.let { k to it } }.sortedByDescending { it.second }.map { it.first }
-        val base = if (com.tarx.app.data.SpeedMode.accurate(c)) listOf("task_plan") + ALWAYS else ALWAYS
-        val keep = (base + used + DEFAULTS).distinct().filter { it in names }.take(SIZE).toSet()
+        val accurate = com.tarx.app.data.SpeedMode.accurate(c)
+        val base = if (accurate) listOf("task_plan") + ALWAYS else INSTANT_CORE
+        val limit = if (accurate) ACCURATE_SIZE else INSTANT_SIZE
+        val keep = (base + used + DEFAULTS).distinct().filter { it in names }.take(limit).toSet()
         val rest = all.filter { it.name() !in keep }.mapNotNull { it as? JsonObject }
-        val tools = all.filter { it.name() in keep } +
-            helper("find_tool", "Gives the full description and inputs of a tool from the MORE TOOLS list.", "name" to "Tool name from the list") +
-            helper("use_tool", "Runs a tool from the MORE TOOLS list.", "name" to "Tool name from the list", "args" to "Its inputs as a JSON object in text, like {\"op\":\"list\"}. {} when it has none.")
+        val tools = all.filter { it.name() in keep }.map { el ->
+            val o = el as? JsonObject ?: return@map el
+            val n = o.name()
+            val d = (o["description"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+            if (n == "system_action" || d.length <= 110) o
+            else JsonObject(o + ("description" to JsonPrimitive(d.substringBefore(". ").take(110))))
+        } +
+            helper("find_tool", "Full schema of a MORE TOOLS entry.", "name" to "Tool name") +
+            helper("use_tool", "Runs a MORE TOOLS entry.", "name" to "Tool name", "args" to "JSON object string, or {}")
         val note = "\n\nMORE TOOLS (run with use_tool; * = required input). Every rule that names one of these still applies. " +
             "Run it directly when the inputs are clear from its line; call find_tool only when unsure, once per tool.\n" + rest.joinToString("\n") { line(it) }
         return Split(JsonArray(tools), note)

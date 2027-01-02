@@ -1,8 +1,11 @@
 package com.tarx.app.executor
 
+import android.graphics.Rect
+import android.os.Build
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 
-/** Asks the front app for one element by name: much quicker than reading the whole tree, and always its current place. */
+/** Asks the front app (and topmost popups/sheets) for one element by name: fast, live, and icon-aware. */
 object LiveTap {
     fun click(svc: TarxAccessibilityService, name: String): Boolean = runCatching {
         one(svc, name)?.let { RealNode(it, svc).click() } ?: false
@@ -25,18 +28,63 @@ object LiveTap {
 
     private fun one(svc: TarxAccessibilityService, name: String): AccessibilityNodeInfo? = matches(svc, name).singleOrNull()
 
+    private fun roots(svc: TarxAccessibilityService): List<AccessibilityNodeInfo> {
+        val h = svc.resources.displayMetrics.heightPixels
+        val out = ArrayList<AccessibilityNodeInfo>(3)
+        val wins = runCatching { svc.windows }.getOrDefault(emptyList())
+            .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION || it.type == AccessibilityWindowInfo.TYPE_SYSTEM }
+            .sortedByDescending { it.layer }
+        val r = Rect()
+        for (w in wins) {
+            if (w.type == AccessibilityWindowInfo.TYPE_SYSTEM) {
+                w.getBoundsInScreen(r)
+                if ((r.top <= 4 || r.bottom >= h - 4) && r.height() < h * 0.12f) continue
+            }
+            val root = runCatching {
+                if (Build.VERSION.SDK_INT >= 33) w.getRoot(AccessibilityNodeInfo.FLAG_PREFETCH_DESCENDANTS_HYBRID) else w.root
+            }.getOrNull() ?: continue
+            if (root.packageName?.toString() != svc.packageName) out.add(root)
+        }
+        if (out.isEmpty()) {
+            svc.rootInActiveWindow?.takeIf { it.packageName?.toString() != svc.packageName }?.let { out.add(it) }
+        }
+        return out
+    }
+
     private fun matches(svc: TarxAccessibilityService, name: String): List<AccessibilityNodeInfo> {
-        val root = svc.rootInActiveWindow ?: return emptyList()
-        if (root.packageName?.toString() == svc.packageName) return emptyList()
         val want = LabelMatch.key(name)
-        val hits = root.findAccessibilityNodeInfosByText(name).orEmpty().filter { n: AccessibilityNodeInfo ->
-            n.isVisibleToUser && n.isEnabled &&
-                (LabelMatch.key(n.text?.toString().orEmpty()) == want || LabelMatch.key(n.contentDescription?.toString().orEmpty()) == want)
+        if (want.isEmpty()) return emptyList()
+        val hits = ArrayList<AccessibilityNodeInfo>(4)
+        for (root in roots(svc)) {
+            val byText = root.findAccessibilityNodeInfosByText(name).orEmpty().filter { n: AccessibilityNodeInfo ->
+                n.isVisibleToUser && n.isEnabled &&
+                    (LabelMatch.key(n.text?.toString().orEmpty()) == want ||
+                        LabelMatch.key(n.contentDescription?.toString().orEmpty()) == want)
+            }
+            if (byText.isNotEmpty()) {
+                hits.addAll(byText)
+                break
+            }
+            // Fast bounded contentDescription scan for icon-only buttons missed by findAccessibilityNodeInfosByText.
+            collectByDesc(root, want, hits, 0)
+            if (hits.isNotEmpty()) break
         }
         // an icon and its caption inside one button are one target; two different buttons of the same name: do not guess
-        // a heading with the same words as a button is not a second button
         val pressable = hits.filter { clickable(it) != null }.ifEmpty { hits }
         return pressable.distinctBy { clickable(it) ?: it }
+    }
+
+    private fun collectByDesc(node: AccessibilityNodeInfo, want: String, out: MutableList<AccessibilityNodeInfo>, depth: Int) {
+        if (depth > 18 || out.size >= 4) return
+        if (node.isVisibleToUser && node.isEnabled) {
+            val d = node.contentDescription?.toString()
+            if (!d.isNullOrEmpty() && LabelMatch.key(d) == want) out.add(node)
+        }
+        val count = node.childCount
+        for (i in 0 until count) {
+            val c = node.getChild(i) ?: continue
+            collectByDesc(c, want, out, depth + 1)
+        }
     }
 
     private fun clickable(n: AccessibilityNodeInfo): AccessibilityNodeInfo? {

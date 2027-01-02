@@ -1,100 +1,100 @@
 [
   {
-      "name": "tap_node",
-      "description": "Taps (or double-taps) element #index from the numbered screen list or Set-of-Mark screenshot. Best choice when several elements share text.",
-      "parameters": {
-        "type": "OBJECT",
-        "properties": {
-          "index": {
-            "type": "INTEGER",
-            "description": "The # number from the screen list or screenshot badge"
-          },
-          "label": {
-            "type": "STRING",
-            "description": "The quoted text shown next to that number for the element you mean to tap, or \"\" if it has none. A mismatch is refused."
-          },
-          "doubleTap": {
-            "type": "BOOLEAN",
-            "description": "true to double-tap (optional)"
-          }
+    "name": "tap_node",
+    "description": "Taps (or double-taps) element #index from the numbered screen list or Set-of-Mark screenshot. Best choice when several elements share text.",
+    "parameters": {
+      "type": "OBJECT",
+      "properties": {
+        "index": {
+          "type": "INTEGER",
+          "description": "The # number from the screen list or screenshot badge"
         },
-        "required": [
-          "index",
-          "label"
-        ]
-      }
-    },
-    {
-      "name": "tap_element",
-      "description": "Taps (or double-taps) an element on the screen matching the visible text or description, with OCR fallback.",
-      "parameters": {
-        "type": "OBJECT",
-        "properties": {
-          "query": {
-            "type": "STRING",
-            "description": "Visible text or description of the UI element to tap."
-          },
-          "doubleTap": {
-            "type": "BOOLEAN",
-            "description": "true to double-tap (optional)"
-          }
+        "label": {
+          "type": "STRING",
+          "description": "The quoted text shown next to that number for the element you mean to tap, or \"\" if it has none. A mismatch is refused."
         },
-        "required": [
-          "query"
-        ]
-      }
-    },
-    {
-      "name": "tap_coordinates",
-      "description": "Taps (or double-taps) normalized screen coordinates (0.0 to 1.0). Works everywhere including canvas, games, maps and WebViews.",
-      "parameters": {
-        "type": "OBJECT",
-        "properties": {
-          "xNorm": {
-            "type": "NUMBER",
-            "description": "0.0 left to 1.0 right"
-          },
-          "yNorm": {
-            "type": "NUMBER",
-            "description": "0.0 top to 1.0 bottom"
-          },
-          "doubleTap": {
-            "type": "BOOLEAN",
-            "description": "true to double-tap (optional)"
-          }
+        "doubleTap": {
+          "type": "BOOLEAN",
+          "description": "true to double-tap (optional)"
+        }
+      },
+      "required": [
+        "index",
+        "label"
+      ]
+    }
+  },
+  {
+    "name": "tap_element",
+    "description": "Taps (or double-taps) an element on the screen matching the visible text or description, with OCR fallback.",
+    "parameters": {
+      "type": "OBJECT",
+      "properties": {
+        "query": {
+          "type": "STRING",
+          "description": "Visible text or description of the UI element to tap."
         },
-        "required": [
-          "xNorm",
-          "yNorm"
-        ]
-      }
-    },
-    {
-      "name": "double_tap",
-      "description": "Double-taps an element by #index, visible text query, or normalized coordinates xNorm/yNorm (like posts, zoom maps/photos, select words).",
-      "parameters": {
-        "type": "OBJECT",
-        "properties": {
-          "index": {
-            "type": "INTEGER",
-            "description": "Element # from the screen list (optional)"
-          },
-          "query": {
-            "type": "STRING",
-            "description": "Visible text or description (optional)"
-          },
-          "xNorm": {
-            "type": "NUMBER",
-            "description": "0.0 left to 1.0 right (optional)"
-          },
-          "yNorm": {
-            "type": "NUMBER",
-            "description": "0.0 top to 1.0 bottom (optional)"
-          }
+        "doubleTap": {
+          "type": "BOOLEAN",
+          "description": "true to double-tap (optional)"
+        }
+      },
+      "required": [
+        "query"
+      ]
+    }
+  },
+  {
+    "name": "tap_coordinates",
+    "description": "Taps (or double-taps) normalized screen coordinates (0.0 to 1.0). Works everywhere including canvas, games, maps and WebViews.",
+    "parameters": {
+      "type": "OBJECT",
+      "properties": {
+        "xNorm": {
+          "type": "NUMBER",
+          "description": "0.0 left to 1.0 right"
         },
-        "required": []
-      }
-    },
+        "yNorm": {
+          "type": "NUMBER",
+          "description": "0.0 top to 1.0 bottom"
+        },
+        "doubleTap": {
+          "type": "BOOLEAN",
+          "description": "true to double-tap (optional)"
+        }
+      },
+      "required": [
+        "xNorm",
+        "yNorm"
+      ]
+    }
+  },
+  {
+    "name": "double_tap",
+    "description": "Double-taps an element by #index, visible text query, or normalized coordinates xNorm/yNorm (like posts, zoom maps/photos, select words).",
+    "parameters": {
+      "type": "OBJECT",
+      "properties": {
+        "index": {
+          "type": "INTEGER",
+          "description": "Element # from the screen list (optional)"
+        },
+        "query": {
+          "type": "STRING",
+          "description": "Visible text or description (optional)"
+        },
+        "xNorm": {
+          "type": "NUMBER",
+          "description": "0.0 left to 1.0 right (optional)"
+        },
+        "yNorm": {
+          "type": "NUMBER",
+          "description": "0.0 top to 1.0 bottom (optional)"
+        }
+      },
+      "required": []
+    }
+  },
   {
     "name": "type_text",
     "description": "Types into an input field. Without index/field it uses the focused input, else the first visible one. Clipboard-paste fallback is automatic. In a calculator app, send the whole expression in ONE call (e.g. 125*48=) instead of tapping buttons one by one; it needs no input field.",
@@ -200,35 +200,35 @@
     }
   },
   {
-      "name": "hold_element",
-      "description": "Long-presses an element by #index, visible text query, or normalized coordinates xNorm/yNorm.",
-      "parameters": {
-        "type": "OBJECT",
-        "properties": {
-          "index": {
-            "type": "INTEGER",
-            "description": "Element # from the screen list (optional)"
-          },
-          "query": {
-            "type": "STRING",
-            "description": "Visible text or description (optional)"
-          },
-          "xNorm": {
-            "type": "NUMBER",
-            "description": "0.0 left to 1.0 right (optional)"
-          },
-          "yNorm": {
-            "type": "NUMBER",
-            "description": "0.0 top to 1.0 bottom (optional)"
-          },
-          "durationMs": {
-            "type": "INTEGER",
-            "description": "Hold time in ms (default 700)"
-          }
+    "name": "hold_element",
+    "description": "Long-presses an element by #index, visible text query, or normalized coordinates xNorm/yNorm.",
+    "parameters": {
+      "type": "OBJECT",
+      "properties": {
+        "index": {
+          "type": "INTEGER",
+          "description": "Element # from the screen list (optional)"
         },
-        "required": []
-      }
-    },
+        "query": {
+          "type": "STRING",
+          "description": "Visible text or description (optional)"
+        },
+        "xNorm": {
+          "type": "NUMBER",
+          "description": "0.0 left to 1.0 right (optional)"
+        },
+        "yNorm": {
+          "type": "NUMBER",
+          "description": "0.0 top to 1.0 bottom (optional)"
+        },
+        "durationMs": {
+          "type": "INTEGER",
+          "description": "Hold time in ms (default 700)"
+        }
+      },
+      "required": []
+    }
+  },
   {
     "name": "wait_until",
     "description": "Waits until text appears on screen or the UI settles.",
@@ -270,53 +270,54 @@
     }
   },
   {
-      "name": "scroll",
-      "description": "Scrolls any list, carousel, WebView or page (auto-falls back to finger swipe). Use index/query to scroll a specific nested container, untilText to scroll until text is visible, mode=top/bottom to jump to the ends (hard double fling), mode=fast for a strong long fling, mode=slow for a long gentle controlled drag, amount for a partial scroll.",
-      "parameters": {
-        "type": "OBJECT",
-        "properties": {
-          "direction": {
-            "type": "STRING",
-            "enum": [
-              "UP",
-              "DOWN",
-              "LEFT",
-              "RIGHT"
-            ],
-            "description": "DOWN = see content further down"
-          },
-          "amount": {
-            "type": "NUMBER",
-            "description": "Fraction of the list to travel, 0.1 to 0.95 (optional)"
-          },
-          "mode": {
-            "type": "STRING",
-            "enum": [
-              "slow",
-              "fast",
-              "top",
-              "bottom", "auto"
-            ],
-            "description": "Optional intensity: slow = gentle controlled drag, fast = strong fling, top/bottom = jump to the end, auto = keep scrolling until the user says stop"
-          },
-          "untilText": {
-            "type": "STRING",
-            "description": "Keep scrolling until this text is visible (optional)"
-          },
-          "index": {
-            "type": "INTEGER",
-            "description": "Optional element # inside the scrollable container to scroll"
-          },
-          "query": {
-            "type": "STRING",
-            "description": "Optional text inside the scrollable container to scroll"
-          }
+    "name": "scroll",
+    "description": "Scrolls any list, carousel, WebView or page (auto-falls back to finger swipe). Use index/query to scroll a specific nested container, untilText to scroll until text is visible, mode=top/bottom to jump to the ends (hard double fling), mode=fast for a strong long fling, mode=slow for a long gentle controlled drag, amount for a partial scroll.",
+    "parameters": {
+      "type": "OBJECT",
+      "properties": {
+        "direction": {
+          "type": "STRING",
+          "enum": [
+            "UP",
+            "DOWN",
+            "LEFT",
+            "RIGHT"
+          ],
+          "description": "DOWN = see content further down"
         },
-        "required": [
-          "direction"
-        ]
-      }
-    },
+        "amount": {
+          "type": "NUMBER",
+          "description": "Fraction of the list to travel, 0.1 to 0.95 (optional)"
+        },
+        "mode": {
+          "type": "STRING",
+          "enum": [
+            "slow",
+            "fast",
+            "top",
+            "bottom",
+            "auto"
+          ],
+          "description": "Optional intensity: slow = gentle controlled drag, fast = strong fling, top/bottom = jump to the end, auto = keep scrolling until the user says stop"
+        },
+        "untilText": {
+          "type": "STRING",
+          "description": "Keep scrolling until this text is visible (optional)"
+        },
+        "index": {
+          "type": "INTEGER",
+          "description": "Optional element # inside the scrollable container to scroll"
+        },
+        "query": {
+          "type": "STRING",
+          "description": "Optional text inside the scrollable container to scroll"
+        }
+      },
+      "required": [
+        "direction"
+      ]
+    }
+  },
   {
     "name": "pinch",
     "description": "Two-finger zoom around an element or the screen centre (maps, photos, web pages).",
@@ -337,7 +338,10 @@
         },
         "speed": {
           "type": "STRING",
-          "enum": ["slow", "fast"],
+          "enum": [
+            "slow",
+            "fast"
+          ],
           "description": "Only when the user asks for a slower or faster zoom"
         },
         "scale": {
@@ -459,7 +463,7 @@
             "lock_screen",
             "screenshot",
             "split_screen",
-"clear_recents",
+            "clear_recents",
             "all_apps",
             "dismiss_shade"
           ],
@@ -473,7 +477,7 @@
   },
   {
     "name": "system_action",
-    "description": "Device controls without tapping. brightness (0-100|up|down|max|min|auto), volume (7 | 50% | up | down | max | min, optional stream prefix music:|ring:|alarm:|notification:|call:), mute (on|off), media (play_pause|next|previous|stop|status|quality; status answers PLAYING or NOT PLAYING from the player itself and changes nothing; quality answers which audio quality is playing: use it for any question about song quality, bitrate or kbps), app_update (value=latest: download and install the latest Tarx release from GitHub; only when the user asks to update Tarx), flashlight (on|off|toggle), dnd (on|off), ringer (normal|vibrate|silent), rotation (auto|portrait|landscape|lock), screen_timeout (seconds), dpi (up|down|reset|number; smaller = more on screen), wake_screen, timer (seconds), alarm (HH:MM 24h), show_alarms, show_timers, battery (reads level), time, date, camera (still|selfie|video), font_scale (0.85-1.5), dark_mode (on|off), battery_saver (on|off|toggle), hotspot (on|off|toggle), wifi|bluetooth|airplane|nfc|location (on|off|toggle, done through the Settings switch), setting_put (system:key=value | secure:key=value | global:key=value), setting_get (namespace:key).",
+    "description": "Device controls without tapping. brightness (0-100|up|down|max|min|auto), volume (7 | 50% | up | down | max | min, optional stream prefix music:|ring:|alarm:|notification:|call:), mute (on|off), media (play_pause|next|previous|stop|status|quality; status answers PLAYING or NOT PLAYING from the player itself and changes nothing; quality answers which audio quality is playing: use it for any question about song quality, bitrate or kbps), app_update (value=latest: download and install the latest Tarx release from GitHub; only when the user asks to update Tarx), flashlight (on|off|toggle), dnd (on|off), ringer (normal|vibrate|silent), rotation (auto|portrait|landscape|lock), screen_timeout (seconds), dpi (up|down|reset|number; smaller = more on screen), wake_screen, alarm (HH:MM 24h), show_alarms, battery (reads level), time, date, camera (still|selfie|video), font_scale (0.85-1.5), dark_mode (on|off), battery_saver (on|off|toggle), hotspot (on|off|toggle), wifi|bluetooth|airplane|nfc|location (on|off|toggle, done through the Settings switch), setting_put (system:key=value | secure:key=value | global:key=value), setting_get (namespace:key).",
     "parameters": {
       "type": "OBJECT",
       "properties": {
@@ -628,7 +632,9 @@
           "description": "'cloud' for Gemini Live / intelligence mode, or 'local' for fastest local mode."
         }
       },
-      "required": ["mode"]
+      "required": [
+        "mode"
+      ]
     }
   },
   {
@@ -643,14 +649,16 @@
         },
         "key": {
           "type": "STRING",
-          "description": "Setting key: homeTodo and homeStats (true/false: show the to-do card / device status bar on Home; both hidden unless the user asks to see them), liveEngine, localOffline, localSpeak, voiceOutput, silenceSec, tarxFirst, autoReadScreen, askBeforeSend, autoSaveTasks, autoPinPay, confirmRisky, turboSteps, floatingButton, volumeDoubleDown, volumeUpDown, searchBrowser, humour (off, mild, funny, very funny, extreme, or 0-4, more, less), accent, theme, appTheme, blackoutTheme, overlayTheme, overlayBg, overlayOpacity, overlayText, overlayRadius, overlayOrb, overlayOutline, model, liveModel"
+          "description": "Setting key: liveEngine, localOffline, localSpeak, voiceOutput, silenceSec, tarxFirst, autoReadScreen, askBeforeSend, autoSaveTasks, autoPinPay, confirmRisky, turboSteps, floatingButton, volumeDoubleDown, volumeUpDown, searchBrowser, humour, accent, theme, appTheme, overlayTheme, overlayBg, overlayOpacity, overlayText, overlayRadius, overlayOrb, overlayOutline, model, liveModel"
         },
         "value": {
           "type": "STRING",
           "description": "New value when action='set'"
         }
       },
-      "required": ["action"]
+      "required": [
+        "action"
+      ]
     }
   },
   {
@@ -680,85 +688,53 @@
           "description": "Saved split pair name (e.g. 'study mode')"
         }
       },
-      "required": ["action"]
+      "required": [
+        "action"
+      ]
     }
   },
   {
-    "name": "tarx_timer",
-    "description": "Controls Tarx's floating timer, stopwatch, blackout mode, solo timer mode, and hiding/showing/keeping any blackout modules or sub-elements individually or together (orb, timer, clock/hud, captions, tasks/notes, task_title, task_date, task_header, device_info/stats, battery, storage, ram, screentime, music). Removed items stay hidden until blackout mode is reopened.",
-    "parameters": {
-      "type": "OBJECT",
-      "properties": {
-        "op": {
-          "type": "STRING",
-          "description": "timer, add_time, subtract_time, stopwatch, pause, resume, restart, label, cancel, blackout, blackout_off, blackout_white, blackout_black, solo_timer, hide_all, show_all, keep_only, hide_items, show_items, show_orb, hide_orb, show_timer, hide_timer, show_notes, hide_notes, show_task_title, hide_task_title, show_task_date, hide_task_date, show_task_header, hide_task_header, show_stats, hide_stats, show_battery, hide_battery, show_storage, hide_storage, show_ram, hide_ram, show_screentime, hide_screentime, show_music, hide_music, show_hud, hide_hud, show_caption, or hide_caption"
-        },
-        "seconds": {
-          "type": "STRING",
-          "description": "Duration in seconds when op='timer', 'add_time', or 'subtract_time'"
-        },
-        "label": {
-          "type": "STRING",
-          "description": "Optional timer/stopwatch label, or comma-separated blackout module keys for keep_only/hide_items/show_items (hud, orb, caption, notes, task_title, task_date, task_header, stats, battery, storage, ram, screentime, music, timer)"
-        },
-        "items": {
-          "type": "STRING",
-          "description": "Optional comma-separated blackout module keys when op is keep_only, hide_items, or show_items (e.g. 'task_title,task_date', 'notes,music', 'battery,ram')"
-        }
-      },
-      "required": ["op"]
-    }
-  },
-  {
-    "name": "tarx_todo",
-    "description": "Full control of Tarx's Home and Blackout To-Do lists (My Everyday, Weekend Plans, Long Term, and any custom list).",
-    "parameters": {
-      "type": "OBJECT",
-      "properties": {
-        "op": {
-          "type": "STRING",
-          "description": "add, done, undone, toggle, delete, move, list, clear_done, add_list, delete_list, edit (change an existing task in place: title = which task, target = its new title, time/day = its new time/day), top (bring the task named in title to the top of its list), or dedupe (remove duplicate tasks). To change a task use edit; never delete and re-add it. Call list before adding several tasks so nothing is duplicated."
-        },
-        "title": {
-          "type": "STRING",
-          "description": "Task title (or task text to match for done/delete/move)"
-        },
-        "list": {
-          "type": "STRING",
-          "description": "List name: everyday (default), weekend, longterm, all, or any custom list name"
-        },
-        "time": {
-          "type": "STRING",
-          "description": "Optional time, e.g. '8:00 PM', '7:30 AM', 'in 30 minutes', 'morning', 'next hour' (the next full hour), 'next hour +1' (the hour after that), 'next hour +2'. Never work out a clock time yourself: the phone resolves these words from its own clock and the result shows the time it chose."
-        },
-        "day": {
-          "type": "STRING",
-          "description": "Optional day or date, e.g. 'today', 'tomorrow', 'weekend', 'everyday', 'Monday', or 'YYYY-MM-DD'"
-        },
-        "target": {
-          "type": "STRING",
-          "description": "Destination list name when op='move'"
-        }
-      },
-      "required": ["op"]
-    }
-  }
-  ,{
     "name": "tarx_alfred",
     "description": "Alfred's notebook about the user's life: goals, week/month/year plans, routine, schedule, budget, money spent, promises. Save things the user tells you, mark them done, or list them. Never store passwords or PINs.",
     "parameters": {
       "type": "OBJECT",
       "properties": {
-        "op": { "type": "STRING", "description": "add, update, done, delete, list; recall (search all past conversations, query in text; for 'what did we talk about last' or 'pichli baar kya hua' call recall with text=last to get the most recent conversation in order); checkin (when=HH:mm, text=topic, kind=daily to repeat); cancel_checkins; ask_notes (file=PDF name, text=question)" },
-        "kind": { "type": "STRING", "description": "goal, week, month, year, routine, schedule, budget, spent, promise, lesson or note" },
-        "text": { "type": "STRING", "description": "What to remember" },
-        "why": { "type": "STRING", "description": "Why it matters, in the user's words" },
-        "when": { "type": "STRING", "description": "Optional time, day or deadline" },
-        "amount": { "type": "STRING", "description": "Plain number for budget or spent" },
-        "id": { "type": "STRING", "description": "Entry number for update, done, delete" },
-        "file": { "type": "STRING", "description": "Name of the PDF for ask_notes" }
+        "op": {
+          "type": "STRING",
+          "description": "add, update, done, delete, list; recall (search all past conversations, query in text; for 'what did we talk about last' or 'pichli baar kya hua' call recall with text=last to get the most recent conversation in order); checkin (when=HH:mm, text=topic, kind=daily to repeat); cancel_checkins; ask_notes (file=PDF name, text=question)"
+        },
+        "kind": {
+          "type": "STRING",
+          "description": "goal, week, month, year, routine, schedule, budget, spent, promise, lesson or note"
+        },
+        "text": {
+          "type": "STRING",
+          "description": "What to remember"
+        },
+        "why": {
+          "type": "STRING",
+          "description": "Why it matters, in the user's words"
+        },
+        "when": {
+          "type": "STRING",
+          "description": "Optional time, day or deadline"
+        },
+        "amount": {
+          "type": "STRING",
+          "description": "Plain number for budget or spent"
+        },
+        "id": {
+          "type": "STRING",
+          "description": "Entry number for update, done, delete"
+        },
+        "file": {
+          "type": "STRING",
+          "description": "Name of the PDF for ask_notes"
+        }
       },
-      "required": ["op"]
+      "required": [
+        "op"
+      ]
     }
   }
 ]

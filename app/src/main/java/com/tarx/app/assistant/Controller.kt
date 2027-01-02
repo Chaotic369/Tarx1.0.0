@@ -66,7 +66,6 @@ class Controller(private val ctx: Context, private val repo: Repo, private val s
             set { it.copy(heard = command, error = null, status = "Understanding…", log = emptyList()) }
             if (com.tarx.app.update.ReleaseUpdate.handle(ctx, command) { r -> set { it.copy(status = r, error = null) } }) return@launch
             (if (GITHUB_ON) com.tarx.app.git.GitProfiles.handle(ctx, command) else null)?.let { r -> set { it.copy(status = r, error = null) }; return@launch }
-            if (com.tarx.app.browser.BrowserVoice.handle(command) { r -> set { it.copy(status = r, error = null) } }) return@launch
             AppVoice.handle(ctx, command)?.let { v -> set { it.copy(status = v.say, error = null) }; return@launch }
                         val (apps, actions, aliases) = repo.snapshot()
             val matched: LocalIntent = when (val ins = InstantControls.find(ctx, command, apps, actions = actions)) {
@@ -85,7 +84,6 @@ class Controller(private val ctx: Context, private val repo: Repo, private val s
                                 is LocalIntent.SendMedia -> askFirst("send_media", "${m.kind} ${m.rest}") { sendMedia(m.kind, m.rest, aliases) }
                                 is LocalIntent.Email -> sendEmail(m.rest)
                 is LocalIntent.Control -> when (m.tool) {
-                    "tarx_timer" -> set { it.copy(status = runCatching { BlackoutOverlay.command(m.args["op"].orEmpty(), m.args["seconds"].orEmpty(), m.args["label"].orEmpty()) }.getOrElse { e -> e.message ?: "Timer failed" }) }
                                         "global_action" -> stage(m.say.trimEnd('.'), listOf(Step(StepType.GLOBAL, value = m.args["action"], retries = 0)), emptyMap(), null, false)
                     "system_action" -> stage(m.args["key"].orEmpty().replace('_', ' ').replaceFirstChar { it.uppercase() }, listOf(Step(StepType.SYSTEM, value = m.args["key"].orEmpty() + "=" + m.args["value"].orEmpty(), retries = 0)), emptyMap(), null, false)
                     "open_settings" -> stage("Open settings", listOf(Step(StepType.SYSTEM, value = "open_settings=" + m.args["page"].orEmpty(), retries = 0)), emptyMap(), null, false)
@@ -131,10 +129,6 @@ class Controller(private val ctx: Context, private val repo: Repo, private val s
                     "forget_link" -> {
                         val gone = HotLinks.forget(ctx, m.args["name"].orEmpty())
                         set { it.copy(status = if (gone) "Link forgotten" else "No link by that name", error = null) }
-                    }
-                    "files" -> {   // "open file manager": Tarx's own sheet, never another app
-                        val said = withContext(Dispatchers.IO) { runCatching { com.tarx.app.executor.FileTools.run(ctx, m.args["op"].orEmpty()) { k -> m.args[k].orEmpty() } }.getOrElse { e -> e.message ?: "The file manager failed." } }
-                        set { it.copy(status = said.removePrefix("VERIFIED: ").removePrefix("FAILED: ").take(160), error = null) }
                     }
                     else -> {
                         val allApps = withContext(Dispatchers.IO) { repo.installedApps().map { AppDef(it.packageName, it.label) } }.ifEmpty { apps }

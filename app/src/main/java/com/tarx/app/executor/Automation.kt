@@ -82,7 +82,6 @@ object IntentBypass {
         else if (media != null && (pkg == null || pkg == CHROME)) {
             pkg = com.tarx.app.assistant.SongPlay.packages(media).firstOrNull { ctx.packageManager.getLaunchIntentForPackage(it) != null } ?: pkg
         }
-        if (com.tarx.app.browser.BrowserVoice.web(ctx, target, pkg)) return true
         // A web link goes to the browser the user named, else the one in front, else the system default.
         if (target.startsWith("http", true) && pkg == null)
             pkg = com.tarx.app.assistant.OwnApps.named(ctx)?.takeIf { it.isNotEmpty() && ctx.packageManager.getLaunchIntentForPackage(it) != null } ?: AppActions.frontBrowser()

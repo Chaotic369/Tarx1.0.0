@@ -46,7 +46,6 @@ class TarxApp : Application() {
             previous?.uncaughtException(t, e)
         }
         runCatching { com.tarx.app.assistant.Perf.init(this); com.tarx.app.assistant.Perf.log("app.start") }
-        android.os.Handler(mainLooper).postDelayed({ runCatching { com.tarx.app.executor.FileTools.warm(this) } }, 3_000L)   // after the first screen is up; background file index: every file search after this is instant
         com.tarx.app.assistant.AlfredMemory.warm(filesDir)
         runCatching { com.tarx.app.assistant.MicFx.init(this) }   // saved noise / echo cleaning level
         runCatching { com.tarx.app.data.SpeedLog.attachFile(java.io.File(filesDir, "speed_log.jsonl")) }   // F18
@@ -82,11 +81,9 @@ class TarxApp : Application() {
                 .collect { (rules, actions) -> runCatching { com.tarx.app.data.MemoryFile.write(this@TarxApp, rules, actions) } }
         }
         com.tarx.app.data.CloudSync.start(this)
-        com.tarx.app.browser.BrowserVoice.app = this
         runCatching { reportLastExit() }
         com.tarx.app.data.ExitLog.add("app started")
         runCatching { com.tarx.app.executor.ClipWatcher.start(this) }                 // clipboard history (item 7)
-        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch { runCatching { com.tarx.app.executor.OrganizerWatcher.refresh(this@TarxApp) } }   // auto-organizer rules (item 10)
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             runCatching { repo.installedApps() }                                       // app list
             runCatching { repo.warm() }                                                // saved actions, shortcuts, phone contacts

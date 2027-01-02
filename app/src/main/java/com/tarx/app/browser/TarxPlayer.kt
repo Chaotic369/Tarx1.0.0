@@ -43,7 +43,6 @@ object TarxPlayer {
                     return true
                 }
             }
-            AdBlock.install(w)
             // The view is 1 px: without this Android may drop its process while nothing is playing.
             if (android.os.Build.VERSION.SDK_INT >= 26) w.setRendererPriorityPolicy(android.webkit.WebView.RENDERER_PRIORITY_IMPORTANT, false)
             val lp = android.view.WindowManager.LayoutParams(1, 1,
@@ -233,7 +232,6 @@ return d&&d.video_id===id&&P.getPlayerState()===1&&P.getCurrentTime()>0.05?'play
         appContext = ctx.applicationContext
         val mine = ++turn
         dropGhost()
-        BrowserVoice.space?.player?.js("var v=document.querySelector('video');if(v)v.pause()") {}
         if (id == null) return false
         active = true
         current = id
@@ -265,7 +263,6 @@ return d&&d.video_id===id&&P.getPlayerState()===1&&P.getCurrentTime()>0.05?'play
         appContext = ctx.applicationContext
         val mine = ++turn
         val noEmbed = ctx.getSharedPreferences("song_noembed", Context.MODE_PRIVATE)
-        BrowserVoice.space?.player?.js("var v=document.querySelector('video');if(v)v.pause()") {}
         active = true
         PlayerService.send(ctx, PlayerService.PLAYING, query, id)
         suspend fun run(code: String) = withTimeoutOrNull(2_000L) {
@@ -318,68 +315,23 @@ return d&&d.video_id===id&&P.getPlayerState()===1&&P.getCurrentTime()>0.05?'play
         var a=Array.from(document.querySelectorAll('a[href*="/watch?v="]')).find(function(x){return x.href.indexOf(cur)<0});
         if(a)a.click()})()"""
 
-    private suspend fun space(ctx: Context): BrowserWorkspace? {
-        // The activity may be in the background: the hidden pane still loads and plays, so Tarx is not brought forward.
-        BrowserVoice.space?.let { return it }
-        runCatching {
-            ctx.startActivity(Intent(ctx, com.tarx.app.ui.MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
-        }
-        repeat(24) { delay(250); BrowserVoice.space?.let { return it } }
-        return null
-    }
-
-    private suspend fun js(pane: AiPane, code: String): String = withTimeoutOrNull(2_000L) {
-        suspendCancellableCoroutine<String> { c -> pane.js(code) { if (c.isActive) c.resume(it) } }
-    }.orEmpty()
-
-    /** Loads YouTube in the hidden pane ahead of time, so the first song reuses its cached scripts. */
+    /** Warms the native Exo player or 1 px background music view ahead of time. */
     fun warm(ctx: Context? = null) {
         main.post {
             if (ctx != null && exo(ctx)) { FastPlayer.warm(ctx); return@post }
             if (ctx != null && com.tarx.app.assistant.SongPlay.direct(ctx)) { ghost(ctx); return@post }
-            val pane = BrowserVoice.space?.player ?: return@post
-            if (active || (pane.url.isNotEmpty() && pane.url != "about:blank")) return@post
-            pane.show("Web")
-            pane.go("https://m.youtube.com")
         }
     }
 
     /** Plays the video [id], or the first result for [query]. True once sound is really running. */
     suspend fun play(ctx: Context, id: String?, query: String): Boolean = withContext(Dispatchers.Main) {
         if (id != null && resumed(ctx, id)) return@withContext true
-        val direct = com.tarx.app.assistant.SongPlay.direct(ctx)
         if (exo(ctx)) return@withContext playExo(ctx, id, query)
         FastPlayer.stop()
-        // Otherwise everything plays in Tarx's own browser.
-        if (direct) ghost(ctx)?.let {
-            val ok = playGhost(ctx, it, id, query)
-            if (!ok) PlayerService.send(ctx, PlayerService.PAUSED, null)
-            return@withContext ok
-        }
-        // Leaving direct mode: drop the background view so two songs never overlap.
-        ghost?.let { g -> runCatching { g.context.getSystemService(android.view.WindowManager::class.java).removeView(g); g.destroy() }; ghost = null }
-        val s = space(ctx) ?: return@withContext false
-        appContext = ctx.applicationContext
-        val pane = s.player
-        val before = pane.url
-        active = true
-        PlayerService.send(ctx, PlayerService.PLAYING, query, id)
-        pane.show("Web")
-        pane.go(if (id != null) "https://m.youtube.com/watch?v=$id" else "https://m.youtube.com/results?search_query=" + Uri.encode(query))
-        var waited = 0
-        // With a new video id the check below already rejects the old song, so only searches and replays wait.
-        if (id == null || before.toString().contains(id)) {
-            while (pane.url == before && waited < 2_000) { delay(100); waited += 100 }
-            delay(400)   // the previous song must not be taken for the new one
-        }
-        repeat(150) {
-            // with a known id, only that video counts, so the old song is never taken for the new one
-            val here = id == null || js(pane, "location.href").contains(id)
-            if (here && js(pane, START).contains("playing")) return@withContext true
-            delay(100)
-        }
-        PlayerService.send(ctx, PlayerService.PAUSED, null)
-        false
+        val w = ghost(ctx) ?: return@withContext false
+        val ok = playGhost(ctx, w, id, query)
+        if (!ok) PlayerService.send(ctx, PlayerService.PAUSED, null)
+        ok
     }
 
     /** A slow network can start a song after [play] gave up: brief check before falling back to the next result. */
@@ -401,7 +353,7 @@ return d&&d.video_id===id&&P.getPlayerState()===1&&P.getCurrentTime()>0.05?'play
 
     private fun onPage(code: String, done: (String) -> Unit) {
         val g = ghost
-        if (g != null) g.evaluateJavascript(code) { done(it.orEmpty()) } else BrowserVoice.space?.player?.js(code) { done(it) }
+        if (g != null) g.evaluateJavascript(code) { done(it.orEmpty()) } else done("")
     }
 
     /** Video id, position and length in ms, and whether it is paused. Main thread. */
@@ -460,9 +412,7 @@ return d&&d.video_id===id&&P.getPlayerState()===1&&P.getCurrentTime()>0.05?'play
                 appContext?.let { PlayerService.send(it, PlayerService.PLAYING, null) }
                 return@post
             }
-            val g = ghost
-            val pane = BrowserVoice.space?.player
-            if (g == null && pane == null) return@post
+            val g = ghost ?: return@post
             val code = when (act) {
                 "play", "resume" -> "var v=document.querySelector('video');if(v)v.play()"
                 "pause" -> "var v=document.querySelector('video');if(v)v.pause()"
@@ -481,7 +431,7 @@ return d&&d.video_id===id&&P.getPlayerState()===1&&P.getCurrentTime()>0.05?'play
                         if (act == "next") main.postDelayed({ g.evaluateJavascript(NEXT, null) }, 1_500L)
                     }
                 }
-            } else if (g != null) g.evaluateJavascript(code, null) else pane?.js(code) {}
+            } else g.evaluateJavascript(code, null)
             appContext?.let { PlayerService.send(it, if (act == "pause") PlayerService.PAUSED else PlayerService.PLAYING, null) }
         }
         return said
@@ -499,7 +449,6 @@ return d&&d.video_id===id&&P.getPlayerState()===1&&P.getCurrentTime()>0.05?'play
         FastPlayer.stop()
         main.post {
             ghost?.let { if (embedded) it.evaluateJavascript("window.tarxStop&&tarxStop()", null) else loadShell(it) }
-            BrowserVoice.space?.let { it.closeShownPlayer(); it.player.js("location.replace('about:blank')") {} }
             appContext?.let { it.stopService(Intent(it, PlayerService::class.java)) }
         }
     }
