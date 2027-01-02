@@ -184,6 +184,25 @@ interface Lexicon {
 }
 
 
+/** Things said inside an app that the phone does itself, without the AI. Nothing here sends, pays or deletes. */
+object InApp {
+    val ACTIONS: Map<String, String> = buildMap {
+        fun add(act: String, vararg said: String) = said.forEach { put(it, act) }
+        add("down", "next reel", "next short", "next post", "agla reel", "agli reel")
+        add("up", "previous reel", "previous short", "previous post", "last reel", "pichla reel", "pichli reel")
+        add("auto", "keep scrolling", "auto scroll", "start scrolling", "scroll karte raho")
+        add("tap like", "like this", "like it", "like karo", "like this reel", "like this post", "like this video")
+        add("tap comments", "open comments", "open the comments", "show comments", "comments kholo")
+        add("tap follow", "follow him", "follow her", "follow them", "follow this account", "follow karo")
+        add("tap save", "save reel", "save this reel", "save this post", "save this video")
+        add("tap share", "share reel", "share this reel", "share this post", "share this video")
+    }
+    fun longer(phrase: String) = ACTIONS.keys.any { it.startsWith("$phrase ") }
+    fun endsComment(phrase: String) = phrase in ACTIONS && (phrase.substringAfterLast(' ') in setOf("reel", "post", "short", "video", "scrolling", "comments"))
+    fun scroll(act: String) = LocalIntent.Control("scroll", if (act == "auto") mapOf("direction" to "down", "mode" to "auto") else mapOf("direction" to act), "")
+}
+
+
 class InstantGrammar(private val lexicon: () -> Lexicon) : Grammar<InstantStep> {
     companion object {
         /** Words that never start a command and are dropped from what is handed to the AI. */
@@ -284,6 +303,17 @@ class InstantGrammar(private val lexicon: () -> Lexicon) : Grammar<InstantStep> 
                 val step = lex.runOf(run) ?: continue
                 val end = i + p.size
                 return Look.Found(step, i, end, open = end == n && lex.longer(p.joinToString("")))
+            }
+
+            // short in-app commands: "next reel", "like this", "open comments", "keep scrolling"
+            if (weakOk) for (len in 4 downTo 2) {
+                if (i + len > n) continue
+                val phrase = words.subList(i, i + len).joinToString(" ")
+                val act = InApp.ACTIONS[phrase] ?: continue
+                val end = i + len
+                val step = if (act.startsWith("tap ")) lex.screenTarget(act.removePrefix("tap ")) ?: return Look.Halt
+                    else InstantStep.Ctl(InApp.scroll(act))
+                return Look.Found(step, i, end, open = end == n && InApp.longer(phrase))
             }
 
             // Keep the spoken order: what this cannot do safely goes to the AI, with everything said after it.
@@ -481,6 +511,8 @@ class InstantGrammar(private val lexicon: () -> Lexicon) : Grammar<InstantStep> 
     private fun nextAction(lex: Lexicon, words: List<String>, j: Int): Boolean {
         val w = words[j]
         val next = words.getOrNull(j + 1)
+        // "comment nice next reel": the command is not part of the comment ("on the next reel" still is the reel to comment on)
+        if (words[j - 1] !in setOf("on", "in", "the") && (2..4).any { len -> j + len <= words.size && InApp.endsComment(words.subList(j, j + len).joinToString(" ")) }) return true
         return when (w) {
             "like", "share", "save" -> next in POSTS
             "unlike" -> true
