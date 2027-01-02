@@ -173,7 +173,7 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
         live.scope.launch {
             val prefs = app.settings.prefsNow()
             speakOn = prefs.localSpeak
-            offlineOnly = prefs.localOffline
+            offlineOnly = true   // Godspeed Offline mode: 100% local bare-metal execution, zero cloud round trips
             model = prefs.model
             history.clear()
             localHistory.clear()
@@ -1026,8 +1026,8 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
                     val fail = withContext(Dispatchers.Default) {
                         com.tarx.app.executor.StepExecutor(
                             svc.driver(),
-                            pollMs = 60L,
-                            settleStableMs = 150L,
+                            pollMs = 25L,
+                            settleStableMs = 90L,
                             aiStepRunner = null,
                             secretProvider = { app.settings.savedPassword() },
                             softExpect = true,
@@ -1046,8 +1046,7 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
                         return
                     }
                     // Instant mid-task AI takeover from the exact failed step!
-                    val prefsTakeover = app.settings.prefsNow()
-                    val canGemini = !prefsTakeover.localOffline && !app.settings.geminiKey().isNullOrBlank()
+                    val canGemini = false   // Godspeed Offline: never call cloud API
                     val takeover = report.toTakeoverPrompt(null)
                     if (canGemini) {
                         logBrain("gemini-takeover", "OfflineBrain stopped at ${report.failedStep ?: "step"}", text)
@@ -1070,8 +1069,7 @@ Tools: switch_mode(mode), tarx_settings(action,key,value), window_manage(action,
         scheduleListen(150L)
 
         // 5. Brain routing: Hard Offline Mode (local only) vs Hybrid Mode (local-first + Gemini fallback)
-        val prefsNow = app.settings.prefsNow()
-        offlineOnly = prefsNow.localOffline
+        offlineOnly = true
         val hasGeminiKey = !app.settings.geminiKey().isNullOrBlank()
         val intent = matchLocalIntent(norm)
 

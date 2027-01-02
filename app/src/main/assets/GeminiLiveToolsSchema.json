@@ -623,13 +623,13 @@
   },
   {
     "name": "switch_mode",
-    "description": "Switches the active Live voice mode between Gemini Live (intelligence/cloud) and Local (fastest offline mode), restarting the session immediately.",
+    "description": "Switches between Tarx's two modes: 'instant' (Instant Live: fastest & most accurate hybrid with Gemini Live) or 'offline' (Godspeed Offline: 100% pure local offline speed).",
     "parameters": {
       "type": "OBJECT",
       "properties": {
         "mode": {
           "type": "STRING",
-          "description": "'cloud' for Gemini Live / intelligence mode, or 'local' for fastest local mode."
+          "description": "'instant' for Instant Live mode, or 'offline' for Godspeed Offline mode."
         }
       },
       "required": [

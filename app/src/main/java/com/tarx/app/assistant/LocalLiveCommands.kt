@@ -126,31 +126,31 @@ internal suspend fun LocalLive.tryTarxModeOrSetting(norm: String): Boolean {
         return true
     }
 
-    // English and Hinglish: "online mode", "gemini pe jao", "online gemini mode on karo".
-    val toCloud = Regex("^(?:(?:tarx|ab) )*(?:(?:local|offline)(?: mode)? se )?(?:(?:switch|change|go|shift|use|enable|turn on|start|set)(?: to)? )?" +
-        "(?:online|gemini|cloud|intelligence)(?: (?:online|gemini|live|mode))*(?: (?:pe|par|me|mein|main))?" +
+    // English and Hinglish mode switching between the two modes: Instant Live vs Godspeed Offline
+    val toInstant = Regex("^(?:(?:tarx|ab) )*(?:(?:local|offline|godspeed)(?: mode)? se )?(?:(?:switch|change|go|shift|use|enable|turn on|start|set)(?: to)? )?" +
+        "(?:instant|online|gemini|cloud|live)(?: (?:instant|online|gemini|live|mode))*(?: (?:pe|par|me|mein|main))?" +
         "(?: (?:switch|on|chalu|start))?(?: (?:karo|karlo|kar lo|kar do|kardo|jao|ja|chalo|lagao))?$").matches(norm.trim())
-    if (toCloud) {
-        say("Switching to Gemini intelligence mode.")
-        delay(120L)
-        live.switchEngine("cloud")
+    if (toInstant) {
+        say("Switching to Instant Live mode.")
+        delay(100L)
+        live.switchEngine("instant")
         return true
     }
 
     val wantsSwitch = Regex("\\b(switch|change|go|use|enable|turn on|start|set)\\b").containsMatchIn(norm) ||
-        norm in setOf("gemini", "gemini mode", "gemini live", "intelligence mode", "intelligence", "fastest mode", "fastest local", "fast mode", "local mode", "fast local")
+        norm in setOf("instant live", "instant mode", "gemini", "gemini mode", "gemini live", "online mode", "godspeed", "godspeed mode", "godspeed offline", "godspeed local", "local offline", "offline mode", "local mode")
 
     if (wantsSwitch) {
-        if (Regex("\\b(intelligence|gemini(?:\\s+live|\\s+mode)?|cloud\\s+mode)\\b").containsMatchIn(norm)) {
-            Log.i(LocalLive.TAG, "Fast-path mode switch -> Gemini Live (cloud): $norm")
-            say("Switching to Gemini intelligence mode.")
-            delay(120L)
-            live.switchEngine("cloud")
+        if (Regex("\\b(instant(?:\\s+live|\\s+mode)?|gemini(?:\\s+live|\\s+mode)?|online\\s+mode|cloud\\s+mode)\\b").containsMatchIn(norm)) {
+            Log.i(LocalLive.TAG, "Fast-path mode switch -> Instant Live: $norm")
+            say("Switching to Instant Live mode.")
+            delay(100L)
+            live.switchEngine("instant")
             return true
         }
-        if (Regex("\\b(fastest(?:\\s+local|\\s+mode)?|fast\\s+local|fast\\s+mode|local\\s+mode)\\b").containsMatchIn(norm)) {
-            Log.i(LocalLive.TAG, "Fast-path mode switch -> Fastest (local): $norm")
-            confirmQuietly("Already in fastest local mode.")
+        if (Regex("\\b(godspeed(?:\\s+local|\\s+offline|\\s+mode)?|offline\\s+mode|local\\s+offline|local\\s+mode)\\b").containsMatchIn(norm)) {
+            Log.i(LocalLive.TAG, "Fast-path mode switch -> Godspeed Offline: $norm")
+            confirmQuietly("Already in Godspeed Offline mode.")
             return true
         }
     }

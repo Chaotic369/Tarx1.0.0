@@ -19,13 +19,18 @@ import kotlinx.serialization.json.put
 
 /** The longest song name the user says: once that many words are heard there is nothing left to wait for. */
 private const val SONG_WORDS = 4
-/** A button's name said alone runs once the words stop: sooner when it is a whole name that nothing on screen continues. */
-private const val BARE_SETTLE_MS = 0L
-private const val BARE_WHOLE_MS = 0L
-/** Shorter names must stop changing this long first: partial words arrive up to about half a second apart. */
-private const val SONG_SETTLE_MS = 0L
-/** First words of a longer command: never taken as a button's name before the sentence ends. */
-private val NOT_BARE = setOf("open", "launch", "start", "search", "play", "watch", "send", "type", "write", "tell", "read")
+/** A button's name said alone waits briefly so multi-word sentences never trigger accidental taps mid-speech. */
+private const val BARE_SETTLE_MS = 260L
+private const val BARE_WHOLE_MS = 180L
+/** Shorter song names wait briefly so partial words finish arriving before launching playback. */
+private const val SONG_SETTLE_MS = 240L
+/** First words of a longer command, question, or negation: never taken as a bare button tap mid-sentence. */
+private val NOT_BARE = setOf(
+    "open", "launch", "start", "search", "play", "watch", "send", "type", "write", "tell", "read",
+    "no", "not", "don't", "dont", "stop", "wait", "ruko", "mat", "nahi", "nahin", "actually", "cancel",
+    "how", "what", "why", "when", "where", "who", "can", "could", "please", "if", "agar", "jab", "i", "my", "the"
+)
+private val PARTIAL_NEGATION = Regex("\b(?:don't|dont|do not|never|cancel|avoid|mat|nahi|nahin|na kar|band kar)\b")
 internal fun songWait(q: String): Long = if (SongPlay.clean(q).split(' ').size >= SONG_WORDS) 0L else SONG_SETTLE_MS
 
 /**
@@ -151,12 +156,13 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
     private fun settle(words: String, target: StreamEngine<InstantStep>) {
         moveSettle?.cancel()
         val said = StreamText.words(words).dropWhile { it in InstantGrammar.SKIP }.joinToString(" ")
+        if (PARTIAL_NEGATION.containsMatchIn(said)) return   // negated phrase: never fire early on partial speech
         val moves = !(com.tarx.app.executor.ScreenItems.parse(said) == null && GestureWords.parse(said) == null && !said.startsWith("scroll ") &&
             PhraseBook.canon(said).let { it == null || it.startsWith("search ") || it.startsWith("play ") })
         // looked up once for both checks
         val hit = runCatching { InstantControls.find(app, said, app.repo.appsNow(), actions = app.repo.actionsNow()) }.getOrNull()
         if (actionNow(hit, words, target)) return
-        val wait = commandWait(said, hit) ?: if (moves) 0L else return
+        val wait = commandWait(said, hit) ?: if (moves) (if (InstantControls.noWait(app)) 90L else 180L) else return
         moveSettle = live.scope.launch(Dispatchers.Default) { kotlinx.coroutines.delay(wait); target.flush() }
     }
 
@@ -198,6 +204,7 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
         bareSettle?.cancel()
         val said = StreamText.words(words).dropWhile { it in InstantGrammar.SKIP }
         if (said.size !in 1..4 || target.firedSoFar() > 0 || said[0] in NOT_BARE) return
+        if (PARTIAL_NEGATION.containsMatchIn(said.joinToString(" "))) return
         bareSettle = live.scope.launch(Dispatchers.Default) {
             val name = said.joinToString(" ")
             kotlinx.coroutines.delay(if (wholeName(name)) BARE_WHOLE_MS else BARE_SETTLE_MS)

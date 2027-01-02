@@ -62,7 +62,23 @@ class RealNode(private val n: AccessibilityNodeInfo, private val ctx: Context? =
         var c: AccessibilityNodeInfo? = n
         var depth = 0
         while (c != null && !c.isClickable && c.actionList.none { it.id == AccessibilityNodeInfo.ACTION_CLICK } && depth++ < 4) c = c.parent
-        return c?.takeIf { (it.isClickable || it.actionList.any { a -> a.id == AccessibilityNodeInfo.ACTION_CLICK }) && (it == n || !it.isScrollable) }
+        val anc = c?.takeIf { (it.isClickable || it.actionList.any { a -> a.id == AccessibilityNodeInfo.ACTION_CLICK }) && (it == n || !it.isScrollable) }
+            ?: return null
+        if (anc == n) return anc
+        // Guard against clicking a large parent card/row (e.g. YouTube card or Settings row with separate toggle/3-dot controls):
+        // only promote to ancestor ACTION_CLICK if its area is tightly bound to the matched child and has no sibling click targets.
+        val nr = Rect(); n.getBoundsInScreen(nr)
+        val ar = Rect(); anc.getBoundsInScreen(ar)
+        val nArea = (nr.width().coerceAtLeast(1).toLong() * nr.height().coerceAtLeast(1).toLong())
+        val aArea = (ar.width().coerceAtLeast(1).toLong() * ar.height().coerceAtLeast(1).toLong())
+        if (aArea > maxOf(nArea * 5L / 2L, 140_000L)) return null
+        var clickableChildren = 0
+        for (i in 0 until anc.childCount) {
+            val ch = anc.getChild(i) ?: continue
+            if (ch.isVisibleToUser && (ch.isClickable || ch.isCheckable)) clickableChildren++
+            if (clickableChildren > 1) return null
+        }
+        return anc
     }
     override val hasClickableAncestor: Boolean get() = clickableAncestor() != null
     private fun longClickableAncestor(): AccessibilityNodeInfo? {
@@ -245,7 +261,8 @@ class TarxAccessibilityService : AccessibilityService() {
                     // Walk the tree only when it changed or is old; a picture is taken every round, for games
                     // and video that change without telling Android.
                     if (ScreenIndex.dirty || System.currentTimeMillis() - ScreenIndex.snapshot.updatedAt > 1_000L) scheduleHotRefresh(learn = false)
-                    look()
+                    // Only run continuous background OCR when Accuracy mode is on or ScreenStream provides 0 ms RAM frames (never burn ShotGate slots in Instant mode).
+                    if (AccuracyFlag.on || com.tarx.app.assistant.ScreenStream.active) look()
                 }
                 delay(if (reading) ShotGate.GAP_MS else 1_000L)
             }

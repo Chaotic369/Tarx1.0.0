@@ -1414,7 +1414,7 @@ function renderSug(){const box=$('sugs');if(!box)return;
 renderSug();setInterval(renderSug,3000);
 
 /* ---------- SETTINGS ---------- */
-var SEC={},ADV=['Instant mode model','Learning','Speed report','Service health','Control blocks','About &amp; UI'];
+var SEC={},ADV=['Learning','Speed report','Service health','Control blocks','About &amp; UI'];
 var NICE={'Gemini':'AI key and model','Live mode':'How Tarx listens','Voice':'Conversation','Voice output':'Speaker','Sending and speed':'Messages and search','Wake word':'Say “Tarx” to start','Triggers':'Buttons and shortcuts','Instant mode model':'Instant mode engine','Control blocks':'Action logic guide','About &amp; UI':'About','Service health':'App health','Tarx check-ins':'Check-ins'};
 function sec(title,icon,inner,val){
   const nm=NICE[title]||title;
@@ -1642,8 +1642,9 @@ function renderSettings(){
   const GID={'Basics':'basics','Talking with Tarx':'talk','Starting Tarx':'start','Look':'look','Privacy and data':'privacy','Advanced':'advanced'};
   const grp=(t,body)=>body?'<div class="sgrp" data-g="'+GID[t]+'"><div class="sgrph">'+t+'</div><div class="slist">'+body+'</div></div>':'';
   const mdlVal=p.hasGeminiKey?'Key saved':'Add key';
-  const engVal=p.liveEngine==='local'||p.liveEngine==='system'?'Android':'Cloud';
-  const silVal=p.silenceSec<0.05?'Instant':Number(p.silenceSec).toFixed(1)+'s';
+  const isOff=p.speedMode==='offline'||p.liveEngine==='local'||!!p.localOffline;
+  const engVal=isOff?'Godspeed Offline':'Instant Live';
+  const silVal=p.screenStream?'Stream on':'Instant';
   const trigVal=[p.volumeDoubleDown&&'Vol− ×2',p.volumeUpDown&&'Vol ±',p.floatingButton&&'Float'].filter(Boolean).join(', ')||'Default';
   const permVal=S.perms.filter(x=>x.granted).length+'/'+S.perms.length;
   let g1='',g2='',g3='',g4='';
@@ -1653,26 +1654,21 @@ function renderSettings(){
     +'<div class="mut">Live model changes apply on your next session. Rate limits vary by model and tier.</div>',mdlVal);
   if(S.cloud===undefined){S.cloud='';native('cloudStatus').then(s=>{S.cloud=s;renderSettings()}).catch(()=>{})}
   g1+=sec('Cloud backup','cloud','<input class="f" type="email" data-in="cemail" placeholder="Backup email" value="'+esc(S.cemail||'')+'"><input class="f" type="password" data-in="cpass" placeholder="Backup password" value="'+esc(S.cpass||'')+'"><div class="row"><span class="mut sp">'+esc(S.cloud||'')+'</span><button class="chip" data-a="cloudSignOut">Sign out</button><button class="chip p" data-a="cloudSignIn">Sign in &amp; restore</button></div>');
-  g1+=sec('Instant mode','clock','<div class="mut">Gemini mode: 3.5 Transcribe fires instant controls while Gemini 4 Live handles conversation and longer tasks.</div>');
-  g1+=sec('Live mode','cpu','<span class="albl">Voice engine</span><div class="chips"><button class="chip'+(p.liveEngine==='local'||p.liveEngine==='system'?'':' p')+'" data-a="liveEng" data-id="cloud">Gemini Live</button><button class="chip'+(p.liveEngine==='system'||p.liveEngine==='local'?' p':'')+'" data-a="liveEng" data-id="system">Android</button></div>'
-    +'<div class="mut">'+(p.liveEngine==='system'?'Uses your phone’s built-in speech recognizer with no extra downloads.':(p.liveEngine==='local'?'Uses your phone’s speech recognizer and voice. Commands may still go to Gemini.':'Gemini Live is a cloud service: your voice is sent to Google.'))+' Applies to every trigger.</div>'
-    +'<button class="btn" data-a="liveBtn">'+ic('mic')+' '+(S.live?'Stop ':'Start ')+(p.liveEngine==='local'?'on-device':p.liveEngine==='system'?'system':'Gemini')+' Live</button>'
-    +(S.live?'<div class="mut ok">Live mode is active.</div>':'')
-    +trow('AI first','The AI understands a command the first time, then the phone repeats it by itself. Takes effect the next time you start Live.','aiFirst',p.aiFirst!==false)
-    +trow('Instant mode','Always listening, no gaps. Every command runs the moment you finish saying it (open youtube, search lofi, go home...) and Tarx keeps listening. Uses intents and accessibility nodes only: no screen reading.','noWait',!!p.noWait)
-    +trow('Vosk command mode','Local voice only, Android 13+. Your controls, saved actions and app names fire from an offline word list; other speech still uses the Android recogniser. Needs Instant mode. Downloads a speech model once.','voskFire',!!p.voskFire)
-    +trow('Song words (offline)','While a song plays in local voice mode, listen only for play, stop and pause. Downloads a speech model once.','songWords',!!p.songWords)
-    +trow('Speak replies aloud','Read responses using your phone’s text-to-speech.','localSpeak',p.localSpeak!==false)
-    +'<div style="display:'+(p.liveEngine==='system'?'none':'contents')+'">'
-    +'</div>'
-    +trow('Hard offline mode','Run everything locally with zero AI round trips. Turn off for hybrid mode (local-first + AI fallback for unknown tasks).','localOffline',!!p.localOffline)
+  g1+=sec('Live mode','cpu','<span class="albl">Mode</span><div class="chips"><button class="chip'+(isOff?'':' p')+'" data-a="speedMode" data-id="instant">Instant Live</button><button class="chip'+(isOff?' p':'')+'" data-a="speedMode" data-id="offline">Godspeed Offline</button></div>'
+    +'<div class="mut">'+(isOff?'100% on-device offline speed. Zero cloud calls — Vosk, HotCache, OfflineBrain and saved skills run locally.':'Fastest &amp; most accurate instantaneously. Local HotCache runs instant commands in &lt;50 ms; Gemini Live + 540px vision takes over complex or failed steps seamlessly.')+'</div>'
+    +'<button class="btn" data-a="liveBtn">'+ic('mic')+' '+(S.live?'Stop ':'Start ')+(isOff?'Godspeed Offline':'Instant Live')+'</button>'
+    +(S.live?'<div class="mut ok">'+(isOff?'Godspeed Offline':'Instant Live')+' is active.</div>':'')
+    +(isOff?trow('Vosk command mode','Offline partial-speech triggers for controls, apps and “tap &lt;button&gt;”. Downloads a small speech model once.','voskFire',!!p.voskFire)
+      +trow('Song words (offline)','While music plays offline, listen for play, stop and pause.','songWords',!!p.songWords)
+      +trow('Speak replies aloud','Read offline replies using your phone’s text-to-speech.','localSpeak',p.localSpeak!==false):'')
     +'<div class="mut">Say “stop” anytime to cancel a running task.</div>',engVal);
-  g1+=sec('Listening','mic','<div class="row"><div class="sp"><div>Continuous listening</div><div class="mut">Gemini Live only. Executes commands back-to-back and replies after a short pause.</div></div><button class="sw'+(INS.chain?' on':'')+'" role="switch" aria-checked="'+!!INS.chain+'" data-a="insChain"></button></div>'+trow('Allow fast lane','Proven actions run with shorter waits (also speeds up Live steps). Off: every saved action runs Slow.','turboSteps',p.turboSteps)+'<button class="chip" data-a="resetLanes">Reset all lanes to Slow</button>'+trow('Require “Tarx” prefix','Only act when a spoken command starts with “Tarx”.','tarxFirst',p.tarxFirst)+trow('Timing logs in chat','Small grey lines in the chat showing how long every action, toggle and background step takes.','perfLog',p.perfLog)+trow('Live screen stream','Sends your screen to Gemini up to 3 times a second while it changes. Android asks permission each time and shows a sharing notice.','screenStream',p.screenStream)+'<div class="row"><span class="sp">Silence timeout</span><span class="mut" id="silv">'+(p.silenceSec<0.05?'Instant':Number(p.silenceSec).toFixed(1)+' s')+'</span></div><input type="range" min="0" max="10" step="0.1" value="'+p.silenceSec+'" data-in="sil" aria-label="Silence before action in seconds" style="width:100%"><div class="mut">Wait time after you finish speaking before acting. Slide all the way left for Instant.</div>',silVal);
+  g1+=sec('Listening','mic',trow('Live screen stream','Streams 540px changed frames to Gemini Live for instant visual awareness and 0 ms takeover frames.','screenStream',p.screenStream)
+    +trow('Require “Tarx” prefix','Only act when a spoken command starts with “Tarx”.','tarxFirst',p.tarxFirst)
+    +trow('Timing logs in chat','Show step timing lines in chat for debugging speed.','perfLog',p.perfLog),silVal);
   g1+=sec('Voice','user','<div class="chips">'+(p.voices||[]).map(v=>'<button class="chip'+(p.liveVoice===v?' p':'')+'" data-a="gvoice" data-id="'+v+'">'+v+'</button>').join('')+'</div><div class="mut">Or just say “change your voice” during a live session. On Gemini 4 Live you can also ask by accent or gender.</div>',esc(p.liveVoice||''));
   g1+=sec('Humour','smile','<div class="row"><span class="sp">Humour setting</span><span class="mut" id="humv">'+HP(p)+'%</span></div><input type="range" min="0" max="100" step="5" value="'+HP(p)+'" data-in="hum" aria-label="Humour setting" style="width:100%"><div class="chips">'+[['0','Off'],['25','Mild'],['50','Funny'],['75','Very funny'],['100','Extreme']].map(h=>'<button class="chip'+(String(HP(p))===h[0]?' p':'')+'" data-a="humour" data-id="'+h[0]+'">'+h[1]+'</button>').join('')+'</div><div class="mut">Like TARS in Interstellar: set it from 0 to 100%. Say “humour 75 percent”, “humour extreme”, “more humour” or “be serious” any time. Messages Tarx sends for you stay in your own tone.</div>',HP(p)+'%');
   g1+=sec('Voice output','vol','<span class="albl">Audio route</span><div class="chips"><button class="chip'+(p.voiceOutput==='earpiece'?'':' p')+'" data-a="vout" data-id="speaker">Speaker</button><button class="chip'+(p.voiceOutput==='earpiece'?' p':'')+'" data-a="vout" data-id="earpiece">Earpiece</button></div><div class="mut">Switch to Earpiece if Tarx hears its own replies. Connected headphones or Bluetooth are used automatically.</div>',p.voiceOutput==='earpiece'?'Earpiece':'Speaker');
   g1+=sec('Sending and speed','zap',trow('Confirm before sending','Ask for confirmation before sending messages or files. Applies next session.','askBeforeSend',!!p.askBeforeSend)
-    +trow('Read screen automatically','Capture screen context before replying in local mode. Turn off for faster replies.','autoReadScreen',p.autoReadScreen!==false)
     +'<span class="albl">Web search browser</span><div class="chips"><button class="chip'+(p.searchBrowser==='default'?'':' p')+'" data-a="searchBrowser" data-id="chrome">Chrome</button><button class="chip'+(p.searchBrowser==='default'?' p':'')+'" data-a="searchBrowser" data-id="default">System default</button></div>'
     +'<div class="mut">Opens Google Search directly in your browser.</div>',p.askBeforeSend?'Confirm':'Direct');
   g1+=sec('Learning','book',trow('Auto-save completed tasks','Automatically save successful Live tasks as reusable actions.','autoSaveTasks',p.autoSaveTasks!==false)+'<div class="mut">Saved skills appear under Learned skills in Actions. You can also say “save this as …” anytime.</div>',p.autoSaveTasks!==false?'Auto':'Manual');
@@ -1740,9 +1736,9 @@ function renderSettings(){
   sec('Sound triggers','wave',soundCard(),SND&&SND.on?'On':'');
   sec('Human touch','zap',touchCard(),TG.length?String(TG.length):'');
   const adv=pick(...ADV.filter(k=>!(sick&&k==='Service health'))),showAdv=S.adv||ADV.some(k=>S.sec.has(k)&&!(sick&&k==='Service health'));
-  const sm=p.speedMode||'custom';
-  const modes='<div class="card" style="gap:8px"><h3>Mode</h3><div class="chips">'+[['fastest','Fastest'],['balanced','Balanced'],['accuracy','Accuracy'],['custom','Custom']].map(x=>'<button class="chip'+(sm===x[0]?' p':'')+'" data-a="speedMode" data-id="'+x[0]+'">'+x[1]+'</button>').join('')+'</div><div class="mut">'+({fastest:'No pause after you speak and shortest waits. More mistakes are possible.',balanced:'Good speed with screen checks.',accuracy:'Waits longer and checks carefully. Slower.',custom:'Your own settings. Change any of them below.'})[sm]+'</div></div>';
-  const body=(q?'':(window.fxQuick?fxQuick():''))+grp('Basics',pick(sick?'Service health':'','Gemini','Permissions'))
+  const sm=isOff?'offline':'instant';
+  const modes='<div class="card" style="gap:8px"><h3>Mode</h3><div class="chips"><button class="chip'+(sm==='instant'?' p':'')+'" data-a="speedMode" data-id="instant">Instant Live</button><button class="chip'+(sm==='offline'?' p':'')+'" data-a="speedMode" data-id="offline">Godspeed Offline</button></div><div class="mut">'+(sm==='offline'?'100% pure local offline speed — zero cloud calls.':'Fastest &amp; most accurate instantaneously — local HotCache + Gemini Live zero-stall takeover.')+'</div></div>';
+  const body=(q?'':modes+(window.fxQuick?fxQuick():''))+grp('Basics',pick(sick?'Service health':'','Gemini','Permissions'))
     +grp('Talking with Tarx',pick('Live mode','Listening','Voice','Voice output','Personality','Humour','Tarx check-ins')+(!q||'play songs in youtube brave music exo instant jiosaavn spotify source quality voice commands'.includes(q)?songs:''))
     +grp('Starting Tarx',pick('Wake word','Triggers','Sound triggers','Human touch','Gestures'))
     +grp('Look',g3)+grp('Privacy and data',pick('Safety','Sending and speed','Cloud backup','Data'));
@@ -1968,7 +1964,7 @@ const ACT={
   async saveKey(){const k=S.keyDraft.trim();if(!k)return toast('Paste a key first');S.keyStatus='Testing…';renderSettings();try{const r=await native('saveKey',{key:k});S.keyStatus=r.status;S.models=r.models;S.keyDraft='';S.prefs=await native('prefs')}catch(e){S.keyStatus=e.message}renderSettings()},
   dd(){S.dd=!S.dd;renderSettings();if(S.dd&&!S.models.length&&S.prefs.hasGeminiKey)native('models').then(m=>{S.models=m;renderSettings()}).catch(e=>{S.keyStatus=e.message;renderSettings()})},
     dd2(){S.dd2=!S.dd2;renderSettings()},
-    async speedMode(d){if(d.id==='custom')return toast('Change any setting and the mode becomes Custom');if(document.activeElement)document.activeElement.blur();   /* a focused box or slider would stop the redraw */S.prefs=await native('setPref',{key:'speedMode',value:d.id}).catch(e=>{fail(e);return S.prefs});renderSettings()},
+    async speedMode(d){if(document.activeElement)document.activeElement.blur();S.prefs=await native('setPref',{key:'speedMode',value:d.id}).catch(e=>{fail(e);return S.prefs});renderSettings();toast(d.id==='offline'?'Godspeed Offline active':'Instant Live active')},
     async searchBrowser(d){S.prefs=await native('setPref',{key:'searchBrowser',value:d.id}).catch(e=>{fail(e);return S.prefs});renderSettings()},
     async humour(d){S.prefs=await native('setPref',{key:'humour',value:d.id}).catch(e=>{fail(e);return S.prefs});renderSettings()},
     async gvoice(d){S.prefs=await native('setPref',{key:'liveVoice',value:d.id}).catch(e=>{fail(e);return S.prefs});renderSettings()},

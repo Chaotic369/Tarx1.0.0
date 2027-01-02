@@ -11,11 +11,12 @@ import kotlinx.serialization.json.*
 object ToolDiet {
     /** false = send every tool in full, as before. */
     const val ON = true
-    private const val INSTANT_SIZE = 9
+    private const val INSTANT_SIZE = 12
     private const val ACCURATE_SIZE = 15
     private val INSTANT_CORE = listOf(
         "run_steps", "tap_node", "tap_element", "tap_coordinates", "type_text",
-        "scroll", "launch_app", "global_action", "system_action"
+        "scroll", "launch_app", "open_url", "play_song", "read_screen",
+        "global_action", "system_action"
     )
     private val ALWAYS = listOf(
         "run_steps", "run_skill", "launch_app", "open_url",

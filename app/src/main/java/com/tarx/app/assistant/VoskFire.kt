@@ -52,11 +52,9 @@ object VoskFire {
                 val key = NameKey.of(raw)
                 if (key.length < 2 || !WORD_OK.matches(key) || key.count { it == ' ' } > 2) continue
                 if (snap.names.find(raw, sameNameOnly = true) < 0) continue
+                // Always require explicit "tap"/"click" prefix for live screen labels so casual words never trigger accidental taps.
                 out.putIfAbsent("tap $key", raw)
                 out.putIfAbsent("click $key", raw)
-                if (key.length >= 4 && key !in basePhrases && !snap.names.longer(key)) {
-                    out.putIfAbsent(key, raw)
-                }
                 if (out.size >= 48) break
             }
             return out
@@ -104,8 +102,9 @@ object VoskFire {
                     val text = JSONObject(if (done) rec.result else rec.partialResult).optString(if (done) "text" else "partial").trim()
                     streak = if (text == last) streak + 1 else 1
                     last = text
-                    // a phrase that could still grow ("volume" before "volume up") is given 120 ms; others 2 frames (~40 ms)
-                    val need = if (text in prefixes) 6 else 2
+                    // Growing phrases wait 120 ms; explicit screen taps require 3 steady frames (~60 ms) to avoid false hits; fixed controls 2 frames.
+                    val isScreenTap = text !in basePhrases && text in screenMap
+                    val need = if (text in prefixes) 6 else if (isScreenTap) 3 else 2
                     if (text in phrases && (done || streak == need)) {
                         val tapLabel = if (text in basePhrases) null else screenMap[text]
                         local.mainHandler.post { fire(text, tapLabel) }

@@ -718,8 +718,13 @@ class WebBridge(private val a: MainActivity) {
             "tarxFirst" -> s.setTarxFirst(v.boolean)
             "turboSteps" -> s.setTurbo(v.boolean)
             "speedMode" -> {
-                s.setSpeedMode(v.content)
-                if (v.content == "accuracy" && !com.tarx.app.assistant.ScreenStream.active) a.runOnUiThread { a.requestProjection() }
+                val offline = v.content.lowercase() in setOf("offline", "local", "godspeed")
+                s.setSpeedMode(if (offline) com.tarx.app.data.SpeedMode.OFFLINE else com.tarx.app.data.SpeedMode.INSTANT)
+                if (app.live.active.value) app.live.switchEngine(if (offline) "offline" else "instant")
+                if (!offline && !com.tarx.app.assistant.ScreenStream.active &&
+                    app.getSharedPreferences("tarx_stream", android.content.Context.MODE_PRIVATE).getBoolean("wanted", true)) {
+                    a.runOnUiThread { a.requestProjection() }
+                }
             }
             "externalTriggers" -> s.setExternal(v.boolean)
             "model" -> s.setModel(v.content)
@@ -754,7 +759,11 @@ class WebBridge(private val a: MainActivity) {
             "aiFirst" -> com.tarx.app.assistant.Shortcuts.setAiFirst(app, v.boolean)
             "autoSaveTasks" -> s.setAutoSaveTasks(v.boolean)
             "accent" -> { s.setAccent(v.content); app.overlay.applyPrefs(s.prefs.first()) }
-            "liveEngine" -> s.setLiveEngine(v.content)
+            "liveEngine" -> {
+                val offline = v.content.lowercase() in setOf("local", "system", "offline", "godspeed")
+                s.setSpeedMode(if (offline) com.tarx.app.data.SpeedMode.OFFLINE else com.tarx.app.data.SpeedMode.INSTANT)
+                if (app.live.active.value) app.live.switchEngine(if (offline) "offline" else "instant")
+            }
             "voskFire" -> com.tarx.app.assistant.VoskFire.set(app, v.boolean)
             "songWords" -> com.tarx.app.assistant.SongWords.set(app, v.boolean)
             "noWait" -> com.tarx.app.assistant.InstantControls.setNoWait(app, v.boolean)

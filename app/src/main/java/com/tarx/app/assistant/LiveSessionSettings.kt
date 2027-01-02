@@ -124,12 +124,15 @@ internal suspend fun LiveSession.handleTarxSettingImpl(action: String, rawKey: S
     val vl = rawValue.trim().lowercase()
     val boolVal = vl in setOf("true", "on", "yes", "1", "enable", "enabled", "show")
     when (k) {
-        "liveengine", "engine", "mode" -> {
-            val eng = if (vl.contains("local") || vl.contains("fast") || vl.contains("offline")) "local" else "cloud"
-            switchEngine(eng)
-            return if (eng == "local") "Switched to fastest local mode." else "Switched to Gemini intelligence mode."
+        "liveengine", "engine", "mode", "speedmode" -> {
+            val offline = vl.contains("offline") || vl.contains("local") || vl.contains("godspeed")
+            switchEngine(if (offline) "offline" else "instant")
+            return if (offline) "Switched to Godspeed Offline mode." else "Switched to Instant Live mode."
         }
-        "localoffline", "offline", "offlineonly", "hardoffline", "hardofflinemode" -> { s.setLocalOffline(boolVal); return "Hard offline mode set to $boolVal." }
+        "localoffline", "offline", "offlineonly", "hardoffline", "hardofflinemode", "godspeed", "godspeedoffline" -> {
+            switchEngine(if (boolVal) "offline" else "instant")
+            return if (boolVal) "Switched to Godspeed Offline mode." else "Switched to Instant Live mode."
+        }
         "localspeak", "speak", "tts" -> { s.setLocalSpeak(boolVal); return "Speak replies aloud set to $boolVal." }
         "geminivoice", "voicename", "voice" -> {
             val list = Voices.available(app.settings.geminiKey().orEmpty(), p.liveModel)

@@ -47,8 +47,8 @@ class DuplexSocket(
         private const val COMPLETED = 4000
         private const val BASE = "https://generativelanguage.googleapis.com/v1beta/interactions"
         private const val LIVE = "wss://generativelanguage.googleapis.com/v1beta/interactions/live"
-        private const val AFTER_REPLY_MS = 600L
-        private const val NO_REPLY_MS = 3_000L
+        private const val AFTER_REPLY_MS = 380L
+        private const val NO_REPLY_MS = 2_000L
         const val ACTION_FIRST = "ACTION FIRST: when the user asks to tap, click, scroll, type, open, play or change anything, " +
             "call the tool immediately, before saying anything (tools in the MORE TOOLS list run through use_tool). " +
             "Words alone do nothing on the phone. Never say you are doing or have done something without a tool call. " +
