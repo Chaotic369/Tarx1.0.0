@@ -66,7 +66,8 @@ object LiveTap {
                 break
             }
             // Fast bounded contentDescription scan for icon-only buttons missed by findAccessibilityNodeInfosByText.
-            collectByDesc(root, want, hits, 0)
+            collectByDesc(root, want, hits, 0, false)
+            if (hits.isEmpty() && want.length >= 4) collectByDesc(root, want, hits, 0, true)
             if (hits.isNotEmpty()) break
         }
         // an icon and its caption inside one button are one target; two different buttons of the same name: do not guess
@@ -74,16 +75,19 @@ object LiveTap {
         return pressable.distinctBy { clickable(it) ?: it }
     }
 
-    private fun collectByDesc(node: AccessibilityNodeInfo, want: String, out: MutableList<AccessibilityNodeInfo>, depth: Int) {
+    private fun collectByDesc(node: AccessibilityNodeInfo, want: String, out: MutableList<AccessibilityNodeInfo>, depth: Int, prefixOk: Boolean = false) {
         if (depth > 18 || out.size >= 4) return
         if (node.isVisibleToUser && node.isEnabled) {
             val d = node.contentDescription?.toString()
-            if (!d.isNullOrEmpty() && LabelMatch.key(d) == want) out.add(node)
+            if (!d.isNullOrEmpty()) {
+                val k = LabelMatch.key(d)
+                if (k == want || (prefixOk && want.length >= 4 && k.startsWith("$want "))) out.add(node)
+            }
         }
         val count = node.childCount
         for (i in 0 until count) {
             val c = node.getChild(i) ?: continue
-            collectByDesc(c, want, out, depth + 1)
+            collectByDesc(c, want, out, depth + 1, prefixOk)
         }
     }
 

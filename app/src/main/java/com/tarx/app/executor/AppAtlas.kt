@@ -50,6 +50,16 @@ object AppAtlas {
 
     /** Per-app semantic overrides/additions (packageName -> concept -> ordered live label synonyms). */
     private val APPS: Map<String, Map<String, List<String>>> = mapOf(
+        "com.alphainventor.filemanager" to mapOf(
+            "downloads" to listOf("Downloads", "Download"),
+            "download" to listOf("Downloads", "Download"),
+            "new" to listOf("New", "More options", "Add", "Create"),
+            "new folder" to listOf("New folder", "Folder", "Create folder"),
+            "new file" to listOf("New file", "File", "Create file"),
+            "folder" to listOf("Folder", "New folder"),
+            "file" to listOf("File", "New file"),
+            "ok" to listOf("OK", "Create", "Save"),
+        ),
         "com.instagram.android" to mapOf(
             "profile" to listOf("Profile", "Account"),
             "reels" to listOf("Reels", "Reel", "Reels tab"),

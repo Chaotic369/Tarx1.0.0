@@ -30,7 +30,7 @@ private val NOT_BARE = setOf(
     "no", "not", "don't", "dont", "stop", "wait", "ruko", "mat", "nahi", "nahin", "actually", "cancel",
     "how", "what", "why", "when", "where", "who", "can", "could", "please", "if", "agar", "jab", "i", "my", "the"
 )
-private val PARTIAL_NEGATION = Regex("\b(?:don't|dont|do not|never|cancel|avoid|mat|nahi|nahin|na kar|band kar)\b")
+private val PARTIAL_NEGATION = Regex("\\b(?:don't|dont|do not|never|cancel|avoid|mat|nahi|nahin|na kar|band kar)\\b")
 internal fun songWait(q: String): Long = if (SongPlay.clean(q).split(' ').size >= SONG_WORDS) 0L else SONG_SETTLE_MS
 
 /**
@@ -42,7 +42,8 @@ internal fun songWait(q: String): Long = if (SongPlay.clean(q).split(' ').size >
  * or runs OCR. Opening an app is one startActivity; "search X" is one Intent URL for the app that is open.
  */
 class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
-    private val queue = Channel<InstantStep>(Channel.UNLIMITED)
+    private data class QueuedStep(val gen: Long, val step: InstantStep)
+    private val queue = Channel<QueuedStep>(Channel.UNLIMITED)
     private var worker: Job? = null
     @Volatile private var lastPkg: String? = null
     @Volatile private var lastPkgAt = 0L
@@ -58,11 +59,27 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
     private val genSeq = java.util.concurrent.atomic.AtomicLong(0L)
     @Volatile private var leftToAi = false
 
+    private fun enqueue(step: InstantStep) {
+        queue.trySend(QueuedStep(genSeq.get(), step))
+    }
+
+    /** Bumps generation, cancels pending settle timers, and drains any stale queued steps. */
+    fun flushQueue(): List<InstantStep> {
+        genSeq.incrementAndGet()
+        bareSettle?.cancel(); moveSettle?.cancel(); songSettle?.cancel()
+        val dropped = ArrayList<InstantStep>()
+        while (true) {
+            val next = queue.tryReceive().getOrNull() ?: break
+            dropped.add(next.step)
+        }
+        return dropped
+    }
+
     /** Injects AI recovery/override steps directly into the unified execution queue, superseding stale local steps. */
     fun injectOverride(steps: List<InstantStep>) {
-        genSeq.incrementAndGet()
-        while (queue.tryReceive().isSuccess) { }
-        for (s in steps) queue.trySend(s)
+        flushQueue()
+        val g = genSeq.get()
+        for (s in steps) queue.trySend(QueuedStep(g, s))
     }
 
     val engine: StreamEngine<InstantStep> = StreamEngine(InstantGrammar { lexicon() }, Roman::of) { step -> found(step) }
@@ -80,7 +97,7 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
         if (byVosk(step)) return
         if (direct(step) || step is InstantStep.Open) mainRan[key(step)] = System.currentTimeMillis()
         otherRan[key(step)] = System.currentTimeMillis()
-        WordTimer.action("matched", step.toString().take(60)); onFound?.invoke(step); queue.trySend(step)
+        WordTimer.action("matched", step.toString().take(60)); onFound?.invoke(step); enqueue(step)
     }
 
     // ---- Vosk command mode: whichever recogniser is first runs the command, the other one's copy is dropped ----
@@ -110,7 +127,7 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
         if (listOfNotNull(earlyTaps[key(step)], mainRan[key(step)]).any { now - it < 2_500L }) return
         voskRan[key(step)] = now
         voskSaid[InstantControls.core(said)] = now
-        WordTimer.action("vosk", step.toString().take(60)); onFound?.invoke(step); queue.trySend(step)
+        WordTimer.action("vosk", step.toString().take(60)); onFound?.invoke(step); enqueue(step)
     }
 
     /** Instant partial-ASR tap on a verified visible ElementIndex label, with full duplicate suppression. */
@@ -126,7 +143,7 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
         voskRan[k] = now
         voskSaid[InstantControls.core(said)] = now
         voskSaid[InstantControls.core(label)] = now
-        WordTimer.action("vosk.tap", label.take(60)); onFound?.invoke(step); queue.trySend(step)
+        WordTimer.action("vosk.tap", label.take(60)); onFound?.invoke(step); enqueue(step)
     }
 
     private val localTaps = java.util.concurrent.ConcurrentHashMap<String, Long>()
@@ -150,7 +167,7 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
         engine.swallow(words)
         if (t.text == typedNow) return true   // the same sentence, heard again
         typedNow = t.text
-        if (worker?.isActive == true) queue.trySend(InstantStep.Macro("type", t.text))   // in order: after an app that is still opening
+        if (worker?.isActive == true) enqueue(InstantStep.Macro("type", t.text))   // in order: after an app that is still opening
         else live.scope.launch { live.runLocalTool("type_text", buildJsonObject { put("text", t.text); put("submit", "true") }) }
         return true
     }
@@ -187,7 +204,7 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
             (if (fromCaptions) earlyTaps else mainRan)[key(step)] = System.currentTimeMillis()
         }
         if (live.localMode) otherRan[key(step)] = System.currentTimeMillis()
-        WordTimer.action("matched", step.toString().take(60)); onFound?.invoke(step); queue.trySend(step)
+        WordTimer.action("matched", step.toString().take(60)); onFound?.invoke(step); enqueue(step)
         return true
     }
 
@@ -284,7 +301,7 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
         }
     }
     /** The model is doing something itself: words still waiting must not also fire. */
-    fun modelActs() { captionMuted = true; bareSettle?.cancel(); moveSettle?.cancel() }
+    fun modelActs() { captionMuted = true; flushQueue() }
 
     private val mainRan = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private fun key(s: InstantStep): String = when (s) {
@@ -327,7 +344,7 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
         val before = captionRan.put(key(step), now)
         if (before != null && now - before < 1_500L) return
         earlyTaps[key(step)] = now
-        WordTimer.action("matched", step.toString().take(60)); onFound?.invoke(step); queue.trySend(step)
+        WordTimer.action("matched", step.toString().take(60)); onFound?.invoke(step); enqueue(step)
     }
     /** The main transcript reached a tap that the captions already did. */
     @Volatile var onRepeat: (() -> Unit)? = null
@@ -358,7 +375,9 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
         ScreenIndex.onCache = { cacheChanged() }
         if (worker?.isActive == true) return
         worker = live.scope.launch(Dispatchers.Default) {
-            for (s in queue) {
+            for (item in queue) {
+                if (item.gen != genSeq.get()) continue   // stale step from an older utterance or superseded chain
+                val s = item.step
                 why = ""
                 val ok = try { run(s) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
                     android.util.Log.w("InstantDriver", "step failed: $s", e)
@@ -366,8 +385,7 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
                     false
                 }
                 WordTimer.action(if (ok) "done" else "failed", s.toString().take(60))
-                val notRun = emptyList<InstantStep>()
-                // Lock-free fallback: report only the failed step to AI so it can inject an override without stalling subsequent live tokens.
+                val notRun = if (ok) emptyList() else flushQueue()
                 runCatching { onDone?.invoke(s, ok, why, notRun) }.onFailure { android.util.Log.w("InstantDriver", "onDone failed", it) }
                 if (ok) { stepDoneAt = System.currentTimeMillis(); runCatching { Beep.ack(live.scope) } }
             }
@@ -406,12 +424,13 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
         val cands = com.tarx.app.executor.AppAtlas.synonyms(ctxKey, name)
         val until = android.os.SystemClock.uptimeMillis() + maxWaitMs
         var refreshedAt = 0L
-        while (android.os.SystemClock.uptimeMillis() < until) {
+        val startGen = genSeq.get()
+        while (android.os.SystemClock.uptimeMillis() < until && genSeq.get() == startGen) {
             for (c in cands) {
                 if (com.tarx.app.executor.HotCache.tap(svc, c)) return true
             }
             val now = android.os.SystemClock.uptimeMillis()
-            if (ScreenIndex.dirty && now - refreshedAt >= 150L) {
+            if (ScreenIndex.dirty && now - refreshedAt >= 70L) {
                 refreshedAt = now
                 svc.refreshNow()
                 for (c in cands) {
@@ -421,7 +440,7 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
             val left = until - android.os.SystemClock.uptimeMillis()
             if (left <= 0L) break
             val ver = ScreenIndex.version.value
-            withTimeoutOrNull(minOf(left, 120L)) { ScreenIndex.version.first { it != ver } }
+            withTimeoutOrNull(minOf(left, 60L)) { ScreenIndex.version.first { it != ver } }
         }
         return false
     }
@@ -547,7 +566,7 @@ class InstantDriver(private val app: TarxApp, private val live: LiveSession) {
                             // 3. Screen moved or element missed: refresh ONCE immediately (never tap stale coordinates)
                             if (!ok) {
                                 svc.refreshNow()
-                                ok = com.tarx.app.executor.HotCache.tap(svc, s.query)
+                                ok = synonyms.any { com.tarx.app.executor.HotCache.tap(svc, it) }
                                 if (!ok) {
                                     hit = ScreenIndex.findLocal(s.query) ?: if (exact) null else ScreenMapper.find(s.query)
                                     hit?.let { ok = svc.tapHotPoint(it.cx, it.cy) }

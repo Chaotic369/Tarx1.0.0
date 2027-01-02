@@ -398,7 +398,7 @@ class LiveSession(internal val app: TarxApp) {
     internal fun enterStandby() {
         standby = true; askedAt = 0L
         lastUserText = ""; recentUserText = ""; typedRequest = ""; buf.setLength(0); lastKind = ""   // "Tars, go to sleep" must not wake it again
-        instant.engine.reset()
+        instant.engine.reset(); instant.flushQueue()
         if (!localMode) { muteTurn = true; clearPlayback() }
     }
     internal fun wake() {
@@ -3871,7 +3871,7 @@ class LiveSession(internal val app: TarxApp) {
         if (kind == "you" && standby && System.currentTimeMillis() - armedChunkAt < 1_500L) { armedChunkAt = System.currentTimeMillis(); return }
         if (kind == "you") { userSinceTarx = true; typedRequest = ""; TaskGuard.userSpoke(); ReplyGuard.reset(); tappedLabels.clear(); screenDelta.reset() }
         if (kind != lastKind) {
-            if (kind == "you") newTurn()
+            if (kind == "you") { newTurn(); instant.flushQueue() }
             if (kind == "you" && !localMode) sendShot(null)   // the page being asked about, as it is right now
             if (kind == "you" && suppressing() && System.currentTimeMillis() - suppressSetAt > 900L) suppressUntil = 0L
             flushSpeech()
@@ -4118,7 +4118,7 @@ class LiveSession(internal val app: TarxApp) {
             val longer = key.startsWith(playedKey) && key != playedKey
             if (repeat || (!fromCaption && !longer)) return true
         }
-        songJob?.cancel(); fastJob?.cancel(); instant.engine.reset()
+        songJob?.cancel(); fastJob?.cancel(); instant.engine.reset(); instant.flushQueue()
         armSuppress(); clearPlayback()
         songUntil = System.currentTimeMillis() + SUPPRESS_MS
         SongPlay.prefetch(app, said)

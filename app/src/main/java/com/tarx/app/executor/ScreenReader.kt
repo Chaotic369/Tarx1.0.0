@@ -396,7 +396,14 @@ object ScreenReader {
             if (omitted > 0) append("(+$omitted more elements not listed; scroll or ask for a narrower look)\n")
             if (out.size < 5) append("(few elements readable: this screen may be a canvas, video, game or image. Call look_screen.)\n")
         }
+        val topHeader = out.filter { it.label.isNotBlank() && it.cy < (h * 0.18f).toInt() }
+            .map { it.label }
+            .distinct()
+            .take(5)
+            .joinToString(" > ")
+            .take(90)
         val extraHead = buildString {
+            if (topHeader.isNotEmpty()) append(" top_header=\"$topHeader\"")
             if (focusLabel.isNotEmpty()) append(" focus=\"$focusLabel\"")
             if (webFound) append(" webview=true")
             if (loaderFound) append(" loading=true")
