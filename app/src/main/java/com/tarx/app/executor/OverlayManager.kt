@@ -60,7 +60,7 @@ import org.json.JSONObject
 /** Look of the Live-mode card; set in Settings > Overlay. */
 data class OverlayStyle(
     val opacity: Int = 96, val bg: String = "#000000", val text: Float = 14.5f,
-    val radius: Int = 20, val orb: Int = 60, val outline: Boolean = false,
+    val radius: Int = 20, val orb: Int = 48, val outline: Boolean = false,
 ) {
     companion object {
         fun from(p: Prefs) = OverlayStyle(p.overlayOpacity, p.overlayBg, p.overlayText, p.overlayRadius, p.overlayOrb, p.overlayOutline)
@@ -94,7 +94,7 @@ private var fontMedium: Typeface? = null
 internal fun uiFont(c: Context, medium: Boolean): Typeface {
     (if (medium) fontMedium else fontRegular)?.let { return it }
     val name = if (medium) "inter_medium" else "inter_regular"
-    val face = runCatching { Typeface.createFromAsset(c.assets, "fonts/josefin_light.ttf") }.getOrDefault(Typeface.DEFAULT)
+    val face = runCatching { Typeface.createFromAsset(c.assets, "fonts/$name.ttf") }.getOrDefault(Typeface.DEFAULT)
     if (medium) fontMedium = face else fontRegular = face
     return face
 }
@@ -102,12 +102,12 @@ internal fun uiFont(c: Context, medium: Boolean): Typeface {
 private var boldFace: Typeface? = null
 /** Manrope bold for the caption's title line. */
 internal fun captionBold(c: Context): Typeface = boldFace
-    ?: runCatching { Typeface.createFromAsset(c.assets, "fonts/josefin_regular.ttf") }.getOrDefault(uiFont(c, true)).also { boldFace = it }
+    ?: runCatching { Typeface.createFromAsset(c.assets, "fonts/inter_medium.ttf") }.getOrDefault(uiFont(c, true)).also { boldFace = it }
 
 private var captionFace: Typeface? = null
 /** Manrope for the You / Tarx captions. */
 internal fun captionFont(c: Context): Typeface = captionFace
-    ?: runCatching { Typeface.createFromAsset(c.assets, "fonts/josefin_light.ttf") }.getOrDefault(uiFont(c, true)).also { captionFace = it }
+    ?: runCatching { Typeface.createFromAsset(c.assets, "fonts/inter_regular.ttf") }.getOrDefault(uiFont(c, true)).also { captionFace = it }
 
 /** 24x24 vector icon (solid or stroke); caches scaled Path outside onDraw. */
 internal class SvgIconView(c: Context, d: String, private val filled: Boolean = false) : View(c) {
@@ -239,7 +239,7 @@ class OverlayManager(internal val ctx: Context) {
     fun floatingHost(): Pair<Context, Int>? = if (canDraw()) (svc ?: ctx) to overlayType() else null
 
     fun attach(s: TarxAccessibilityService) { svc = s }
-    fun detach() { BlackoutOverlay.close(); main.post { hideAll(); svc = null } }
+    fun detach() { Reminders.keepTimer = true; try { BlackoutOverlay.close() } finally { Reminders.keepTimer = false }; main.post { hideAll(); svc = null } }
 
     internal fun wm(): WindowManager? = (svc ?: ctx).getSystemService(Context.WINDOW_SERVICE) as? WindowManager
     internal fun canDraw() = svc != null || Settings.canDrawOverlays(ctx)
@@ -275,7 +275,7 @@ class OverlayManager(internal val ctx: Context) {
         }
     internal fun chip(text: String, bg: Int = Color.parseColor("#111827"), fg: Int = Color.WHITE) = TextView(svc ?: ctx).apply {
         this.text = text; setTextColor(fg); textSize = 12.5f
-        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        typeface = uiFont(context, true)
         setPadding(dp(14), dp(7), dp(14), dp(7))
         background = GradientDrawable().apply { cornerRadius = dp(999).toFloat(); setColor(bg) }
     }
@@ -320,8 +320,10 @@ class OverlayManager(internal val ctx: Context) {
         internal val onEnd: () -> Unit,
         val timerOnly: Boolean,
     ) : FrameLayout(c) {
-        private val pad = dp(12)   // same as the music card's, so the icon sits on the same spot in both
-        private val shH = dp(12)
+        private var padH = dp(8)
+        private var padV = dp(7)
+        private var uiScale = 1f
+        private val shH = dp(10)
         private val shTop = dp(10)
         private val shBot = dp(14)
         private val surface = LinearLayout(c)
@@ -355,7 +357,7 @@ class OverlayManager(internal val ctx: Context) {
         private var captionsOn = true
         private var orbOnly = false
         private var expanded: Boolean? = null
-        private var smallOrbPx = dp(32)
+        private var smallOrbPx = dp(30)
         private var lift = 0f
         
 
@@ -410,7 +412,7 @@ class OverlayManager(internal val ctx: Context) {
             if (cover != null && (blurred?.art !== cover)) blurred = com.tarx.app.browser.BlurArt(cover, surfRadius.toFloat(), (lastStyle?.opacity ?: 100).coerceIn(0, 100) * 255 / 100)
             surface.background = if (!open) null else if (cover != null) blurred else bg
             surface.elevation = 0f
-            surface.setPadding(pad, pad, pad, pad)
+            surface.setPadding(padH, padV, padH, padV)
             setPadding(shH, shTop, shH, shBot)
             // The bar keeps one width whatever it shows; only "icon only" is smaller.
             cap.minimumWidth = capW
@@ -420,11 +422,16 @@ class OverlayManager(internal val ctx: Context) {
             songRow.visibility = if (slotted) VISIBLE else GONE
             // Timer and song are one line, sized to their own text (the clock uses equal-width digits, so it holds still).
             val wrap = LinearLayout.LayoutParams.WRAP_CONTENT
-            songRow.layoutParams = songRow.layoutParams.apply { width = capW; height = maxOf(smallOrbPx, dp(28)) }
+            val iconPx = dp((11f * uiScale.coerceIn(0.85f, 1.35f)).toInt())
+            (songIcon.layoutParams as? LinearLayout.LayoutParams)?.let {
+                if (it.width != iconPx || it.height != iconPx) { it.width = iconPx; it.height = iconPx; songIcon.layoutParams = it }
+            }
+            songRow.layoutParams = songRow.layoutParams.apply { width = capW; height = maxOf(smallOrbPx, dp(24)) }
             songName.layoutParams = (songName.layoutParams as LinearLayout.LayoutParams).also { it.width = wrap; it.weight = 0f }
-            songName.minWidth = dp(64)
-            songName.maxWidth = (capW - dp(30)).coerceAtLeast(dp(96))
-            tv.layoutParams = tv.layoutParams.apply { width = capW; height = maxOf(smallOrbPx, dp(28)) }
+            songName.minWidth = dp((52f * uiScale).toInt().coerceIn(44, 120))
+            songName.maxWidth = (capW - iconPx - dp(16)).coerceAtLeast(dp(64))
+            tv.layoutParams = tv.layoutParams.apply { width = capW; height = maxOf(smallOrbPx, dp(24)) }
+            thumb.invalidateOutline()
             tv.visibility = if (slotted) GONE else VISIBLE
             cap.visibility = if (want[cap] == true) VISIBLE else GONE
             if (!mini) tBtns.visibility = GONE
@@ -483,7 +490,13 @@ class OverlayManager(internal val ctx: Context) {
         private var songArt: android.graphics.Bitmap? = null
         private val thumb = ImageView(c).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP; visibility = GONE
-            outlineProvider = object : ViewOutlineProvider() { override fun getOutline(v: View, o: android.graphics.Outline) { o.setRoundRect(0, 0, v.width, v.height, dp(cornerFor(ctx, 10)).toFloat()) } }
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(v: View, o: android.graphics.Outline) {
+                    val sharp = OverlayStyle.from(TarxApp.get(ctx).latestPrefs).radius == 0
+                    val r = if (sharp) 0f else v.width / 2f
+                    o.setRoundRect(0, 0, v.width, v.height, r)
+                }
+            }
             clipToOutline = true
         }
         /** The card takes the colour of the playing song's cover; null = the normal Settings colour. */
@@ -513,8 +526,8 @@ class OverlayManager(internal val ctx: Context) {
         private val songIcon = SvgIconView(c, com.tarx.app.browser.Icons.NOTE)
         private val songRow = LinearLayout(c).apply {
             gravity = Gravity.CENTER_VERTICAL; visibility = GONE
-            setPadding(dp(6), dp(2), dp(6), dp(2))
-            addView(songIcon, LinearLayout.LayoutParams(dp(12), dp(12)).apply { marginEnd = dp(6) })
+            setPadding(dp(5), dp(1), dp(4), dp(1))
+            addView(songIcon, LinearLayout.LayoutParams(dp(11), dp(11)).apply { marginEnd = dp(5) })
             addView(songName, LinearLayout.LayoutParams(0, -2, 1f))
         }
         private var mini = false            // a timer or stopwatch is running
@@ -528,7 +541,8 @@ class OverlayManager(internal val ctx: Context) {
                 setSpan(android.text.style.RelativeSizeSpan(0.62f), cut, text.length, 0)
             } else text
             songName.fontFeatureSettings = if (mini) "tnum" else null
-            songName.textSize = if (mini) 18f else 12f
+            val ts = uiScale.coerceIn(0.85f, 1.35f)
+            songName.textSize = if (mini) 15f * ts else 11f * ts
             songName.maxLines = 1
         }
         private var wornAt = 0L
@@ -566,7 +580,7 @@ class OverlayManager(internal val ctx: Context) {
                 }
             }
             surface.orientation = LinearLayout.HORIZONTAL; surface.gravity = Gravity.CENTER_VERTICAL
-            surface.setPadding(pad, pad, pad, pad)
+            surface.setPadding(padH, padV, padH, padV)
             surface.background = bg
             applyShadow(surface, 10)
 
@@ -586,8 +600,8 @@ class OverlayManager(internal val ctx: Context) {
             talkRow.orientation = LinearLayout.HORIZONTAL; talkRow.gravity = Gravity.CENTER_VERTICAL
             talkRow.clipChildren = false; talkRow.clipToPadding = false   // lets the orb's glow spread past its box
             surface.clipChildren = false; surface.clipToPadding = false
-            talkRow.addView(orb, LinearLayout.LayoutParams(dp(40), dp(40)))
-            talkRow.addView(thumb, LinearLayout.LayoutParams(dp(40), dp(40)))
+            talkRow.addView(orb, LinearLayout.LayoutParams(dp(30), dp(30)))
+            talkRow.addView(thumb, LinearLayout.LayoutParams(dp(30), dp(30)))
             talkRow.addView(cap, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(2) })
 
             tPauseIcon = SvgIconView(c, SVG_PAUSE, filled = true)
@@ -678,24 +692,29 @@ class OverlayManager(internal val ctx: Context) {
             orb.deepBlack = false
             val a = style.opacity.coerceIn(0, 100) * 255 / 100
             bg.shape = GradientDrawable.RECTANGLE
+            // Scale smoothly from the compact default (overlayOrb=48 -> ~146x44dp) up to 100dp if wanted larger.
+            val scale = style.orb.coerceIn(40, 100) / 48f
+            uiScale = scale
+            val orbPx = dp((30f * scale).toInt().coerceIn(24, 64))
+            smallOrbPx = orbPx
+            padH = dp((8f * scale).toInt().coerceIn(6, 16))
+            padV = dp((7f * scale).toInt().coerceIn(5, 14))
+            val pillH = orbPx + padV * 2
             // A true capsule unless the corner radius was changed in Settings.
-            val corner = when (style.radius) { 0 -> 0; 20 -> dp(20); else -> dp(style.radius) }
+            val corner = when (style.radius) { 0 -> 0; 20 -> pillH / 2; else -> minOf(dp(style.radius), pillH / 2) }
             bg.cornerRadius = corner.toFloat()
             val fill = Color.argb(a, Color.red(base), Color.green(base), Color.blue(base))
             bg.setColor(fill)
             surfRadius = corner; surfColor = Color.argb(a, Color.red(base), Color.green(base), Color.blue(base))
             // a hairline edge; the accent outline only when it is switched on in Settings
-            bg.setStroke(0, liveAccent)
+            bg.setStroke(if (style.outline) maxOf(1, dp(1)) else 0, liveAccent)
             lift = if (a > 24 && isLight) dp(10).toFloat() else 0f
-            val orbPx = dp(40)   // the music card's cover size
-            smallOrbPx = orbPx
             val dm = ctx.resources.displayMetrics
-            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, (style.text * 0.76f).coerceIn(10f, 12f))
-            // The timer and long song names keep the wide box.
-            wideW = minOf(dp(158), dm.widthPixels - pad * 2 - shH * 2 - orbPx - dp(2))
-            // Talk box: one line, as wide as the minimised song row.
-            capW = minOf(dp(158), wideW)   // 12 + 40 + 2 + 158 + 12 = the card's 224dp
-            capH = maxOf(smallOrbPx, dp(28))
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, (style.text * 0.72f * scale.coerceIn(0.85f, 1.35f)).coerceIn(9.5f, 16f))
+            val wantedCap = dp((98f * scale).toInt().coerceIn(80, 210))
+            wideW = minOf(wantedCap, (dm.widthPixels - padH * 2 - shH * 2 - orbPx - dp(2)).coerceAtLeast(dp(72)))
+            capW = wideW
+            capH = maxOf(smallOrbPx, dp(24))
             tv.layoutParams = tv.layoutParams.apply { width = capW; height = capH }
             val capLum = ColorUtils.calculateLuminance(look.cap)
             val capColor = if (songTint != null) { if (isLight) Color.parseColor("#111827") else Color.parseColor("#F2F4F8") } else when {
@@ -832,8 +851,8 @@ class OverlayManager(internal val ctx: Context) {
                 tapCount >= TAPS_FOR_BLACKOUT -> { tapCount = 0; BlackoutOverlay.enterBlackoutFromMain() }
                 else -> {
                     tappedOrb = onOrb()
-                    // With a song, a tap away from the cover opens the music card at once, with no double-tap wait.
-                    if (tapCount == 1 && !tappedOrb && !timerFaceShowing() && com.tarx.app.browser.NowPlaying.read(ctx) != null) singleTap(false)
+                    // With a song, tapping anywhere outside the thumbnail opens the music card right at the overlay immediately.
+                    if (tapCount == 1 && !tappedOrb && !timerFaceShowing() && (songTitle != null || com.tarx.app.browser.NowPlaying.read(ctx) != null)) singleTap(false)
                     else postDelayed(tapAction, DOUBLE_TAP_MS)
                 }
             }
@@ -842,13 +861,12 @@ class OverlayManager(internal val ctx: Context) {
         private fun onOrb(): Boolean {
             val v: View = if (thumb.visibility == VISIBLE) thumb else orb   // a playing song's cover stands in for the orb
             val l = IntArray(2); v.getLocationOnScreen(l)   // same coordinates as the raw touch
-            val slack = (v.layoutParams as? android.view.ViewGroup.MarginLayoutParams)?.leftMargin ?: 0   // the whole slot counts, not just the smaller orb
-            return downX >= l[0] - slack && downX <= l[0] + v.width + slack && downY >= l[1] - slack && downY <= l[1] + v.height + slack
+            return downX >= l[0] && downX <= l[0] + v.width && downY >= l[1] && downY <= l[1] + v.height
         }
 
         private fun singleTap(onOrb: Boolean) {
-            // the cover or orb switches to orb-only and back; with a song, a tap elsewhere opens the music card
-            if (!onOrb && !timerFaceShowing() && com.tarx.app.browser.NowPlaying.read(ctx) != null) {
+            // Tapping the thumbnail/orb toggles icon-only collapse; tapping anywhere else opens the music card right here.
+            if (!onOrb && !timerFaceShowing() && (songTitle != null || com.tarx.app.browser.NowPlaying.read(ctx) != null)) {
                 com.tarx.app.browser.FloatingBrowser.music(ctx)
                 return
             }

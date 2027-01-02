@@ -81,7 +81,7 @@ internal suspend fun LiveSession.handleTarxSettingImpl(action: String, rawKey: S
     if (action == "get") {
         val v = when (k) {
             "liveengine", "engine", "mode" -> p.liveEngine
-            "localoffline", "offline", "offlineonly" -> p.localOffline.toString()
+            "localoffline", "offline", "offlineonly", "hardoffline", "hardofflinemode" -> p.localOffline.toString()
             "localspeak", "speak", "tts" -> p.localSpeak.toString()
             "geminivoice", "voicename", "voice" -> p.liveVoice
             "humour", "humor", "humourlevel", "humorlevel", "jokelevel", "funnylevel", "comedylevel", "humoursetting", "humorsetting", "humourpercent", "humorpercent", "mazak" -> "${p.humour} percent, ${Humour.name(p.humour)}"
@@ -106,7 +106,7 @@ internal suspend fun LiveSession.handleTarxSettingImpl(action: String, rawKey: S
             "apptheme", "theme" -> com.tarx.app.data.ThemeMode.get(app)
             "overlaytext", "overlaytextsize", "captiontextsize", "transcriptiontextsize", "textsize" -> p.overlayText.toString()
             "overlayradius", "corners", "corner", "overlaycorners", "radius" -> p.overlayRadius.toString()
-            "overlayorb", "orbsize", "ordsize", "orbside", "ordside" -> p.overlayOrb.toString()
+            "overlayorb", "overlaysize", "orbsize", "ordsize", "orbside", "ordside" -> p.overlayOrb.toString()
             "overlayoutline", "outline", "border" -> p.overlayOutline.toString()
             "timercolor", "timecolor", "timertextcolor", "clockcolor" -> wObj.optString("time", "#FF453A")
             "timerlabelcolor", "labelcolor" -> wObj.optString("label", "#FFFFFF")
@@ -131,7 +131,7 @@ internal suspend fun LiveSession.handleTarxSettingImpl(action: String, rawKey: S
             switchEngine(eng)
             return if (eng == "local") "Switched to fastest local mode." else "Switched to Gemini intelligence mode."
         }
-        "localoffline", "offline", "offlineonly" -> { s.setLocalOffline(boolVal); return "Offline only set to $boolVal." }
+        "localoffline", "offline", "offlineonly", "hardoffline", "hardofflinemode" -> { s.setLocalOffline(boolVal); return "Hard offline mode set to $boolVal." }
         "localspeak", "speak", "tts" -> { s.setLocalSpeak(boolVal); return "Speak replies aloud set to $boolVal." }
         "geminivoice", "voicename", "voice" -> {
             val list = Voices.available(app.settings.geminiKey().orEmpty(), p.liveModel)
@@ -232,8 +232,8 @@ internal suspend fun LiveSession.handleTarxSettingImpl(action: String, rawKey: S
             s.setOverlayRadius(n); app.overlay.applyPrefs(s.prefsNow())
             return if (n == 0) "Overlay corners set to pixel." else "Overlay corners set to $n."
         }
-        "overlayorb", "orbsize", "ordsize", "orbside", "ordside" -> {
-            val n = adjustInt(p.overlayOrb, rawValue, 12, 44, 100, 48, 66, 92) ?: return "Invalid orb size."
+        "overlayorb", "overlaysize", "orbsize", "ordsize", "orbside", "ordside" -> {
+            val n = adjustInt(p.overlayOrb, rawValue, 10, 40, 100, 44, 58, 84) ?: return "Invalid overlay size."
             s.setOverlayOrb(n); app.overlay.applyPrefs(s.prefsNow())
             return "Orb size set to $n."
         }

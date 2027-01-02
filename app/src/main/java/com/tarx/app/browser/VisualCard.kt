@@ -91,7 +91,7 @@ internal object VisualCard {
             links.forEach { val a = at[it[0]]; val b = at[it[1]]; if (a != null && b != null) canvas.drawLine(a.first, a.second, b.first, b.second, paint) }
             at.forEach { (n, p) ->
                 paint.color = k.accent; canvas.drawCircle(p.first, p.second, k.dp(6).toFloat(), paint)
-                paint.color = k.ink; canvas.drawText(n.take(18), p.first, p.second + k.dp(20), paint)
+                paint.color = k.ink; paint.typeface = com.tarx.app.executor.uiFont(k.c, false); canvas.drawText(n.take(18), p.first, p.second + k.dp(20), paint)
             }
         }
     }

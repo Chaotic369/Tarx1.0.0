@@ -21,6 +21,10 @@ object BrowserVoice {
         if (url == openedLink && now - openedAt < 5_000L) return
         openedLink = url; openedAt = now
         val main = android.os.Handler(android.os.Looper.getMainLooper())
+        if (!com.tarx.app.assistant.OwnApps.browser(ctx)) {
+            main.post { FloatingBrowser.hide(); com.tarx.app.executor.IntentBypass.openUrl(ctx, url) }
+            return
+        }
         main.post {
             FloatingBrowser.hide()
             if (space?.isOnScreen() != true) runCatching {
@@ -116,7 +120,7 @@ object BrowserVoice {
             "clear" -> dom("clear", JSONObject().put("target", target))
             "read_reply" -> dom("lastReply")
             "copy_code" -> dom("code", JSONObject().put("index", (text.toIntOrNull() ?: 1) - 1))
-            "scroll_up", "scroll_down", "scroll_left", "scroll_right" -> dom("scroll", JSONObject().put("dir", action.removePrefix("scroll_")).put("amount", text.toDoubleOrNull() ?: 0.8))
+            "scroll_up", "scroll_down" -> dom("scroll", JSONObject().put("up", action == "scroll_up"))
             "find" -> { p.find(text); ok() }
             "find_next" -> { p.findNext(); ok() }
             "new_tab" -> { p.newTab(); if (target.isNotBlank()) p.go(target); ok() }
@@ -131,33 +135,26 @@ object BrowserVoice {
         }
     }
 
-    private val USES_PAGE = setOf("click", "type", "type_send", "send", "scroll_up", "scroll_down", "scroll_left", "scroll_right", "top", "bottom", "scroll_to", "find", "find_next", "fix_login", "show_numbers", "hide_numbers", "media", "select", "clear", "act")
+    private val USES_PAGE = setOf("click", "type", "type_send", "send", "scroll_up", "scroll_down", "top", "bottom", "scroll_to", "find", "find_next", "fix_login", "show_numbers", "hide_numbers", "media", "select", "clear", "act")
     private val APP_HOSTS = Regex("(?i)(^|\\.)(music\\.youtube\\.com|spotify\\.com|wa\\.me|t\\.me|play\\.google\\.com)$")
     private val BROWSERS = listOf("chrome", "browser", "firefox", "brave", "emmx", "opera")
 
-    /** The outside browser the user is looking at, or null. Searches and pages said there stay there. */
-    fun outsideFront(): String? {
-        if (space?.isOnScreen() == true) return null
-        return com.tarx.app.assistant.SearchRoute.frontPackage()?.takeIf { com.tarx.app.executor.BrowserGuard.isBrowser(it) }
-    }
-
-    /** Tarx's own browser is what the user is looking at: the phone's screen tools cannot see into it. */
-    fun pageFront(): Boolean = space?.let { it.isOnScreen() && it.isOpen } == true
-
-    /** Web pages and searches open inside Tarx (unless an outside browser is in front), never in an outside browser. False = not a web page, open it as before. */
+    /** Web pages and searches open inside Tarx, never in an outside browser. False = not a web page, open it as before. */
     fun web(ctx: android.content.Context, url: String, pkg: String?): Boolean {
         val uri = Uri.parse(url)
         if (uri.scheme?.lowercase() !in setOf("http", "https")) return false
         if (pkg != null && BROWSERS.none { pkg.contains(it, true) }) return false
-        if (pkg == null && APP_HOSTS.containsMatchIn(uri.host.orEmpty())) return false
-        val front = outsideFront()
-        val youtube = uri.host.orEmpty().let { it.endsWith("youtube.com") || it == "youtu.be" }
-        val songSearch = uri.getQueryParameter("q")?.let { com.tarx.app.assistant.DefaultsTalk.wantsSong(it) } == true
-        if (front != null && !youtube && !songSearch) {
-            // a browser was already named as the target: let the caller open it as usual
-            if (pkg != null) return false
-            return runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, uri).setPackage(front).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
+        // Tarx's browser only when asked for, or made the default.
+        if (!com.tarx.app.assistant.OwnApps.browser(ctx)) {
+            val plain = pkg == null && uri.host.orEmpty().contains("google.") && uri.path == "/search" &&
+                uri.getQueryParameter("tbm") == null && uri.getQueryParameter("udm") == null
+            val words = if (plain) uri.getQueryParameter("q").orEmpty() else ""
+            if (words.isBlank() || com.tarx.app.assistant.OwnApps.wantsOutside(ctx)) return false
+            // A plain search shows its fetch card, without opening any app.
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch { WebData.fetch(ctx.applicationContext, words) }
+            return true
         }
+        if (pkg == null && APP_HOSTS.containsMatchIn(uri.host.orEmpty())) return false
         val main = android.os.Handler(android.os.Looper.getMainLooper())
         if (space?.isOnScreen() != true) runCatching {
             ctx.startActivity(Intent(ctx, com.tarx.app.ui.MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP))
@@ -196,6 +193,7 @@ object BrowserVoice {
         val hit = BrowserPhrases.parse(phrase) ?: return false
         if (hit.action == "show_player" && !TarxPlayer.active) return false
         if (!s.isOpen && !hit.worksClosed) return false
+        if (!s.isOpen && hit.action == "open" && !com.tarx.app.assistant.OwnApps.browser(s.activity)) return false
         command(hit.action, hit.target, hit.text, hit.pane) { r -> say(reply(hit.action, r)) }
         return true
     }

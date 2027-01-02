@@ -85,28 +85,30 @@ object FloatingBrowser {
         return true
     }
 
-    /** The music card for the song that is playing. A second tap on the song name closes it. */
+    /** The music card for the song that is playing. Opens right where the overlay sits; tapping outside or empty space closes it back to the pill. */
     fun music(ctx: Context) {
         if (music && root != null) { hide(); return }
         // the tap on the song name already closed it, as a tap outside
         if (SystemClock.uptimeMillis() - musicClosedAt < 600L) return
         if (NowPlaying.read(ctx) == null) return
-        // the music card takes the pill's place, so it gets its own window there
+        // capture the overlay's exact on-screen rectangle before opening the music card right on top of it
+        val anchor = TarxApp.get(ctx).overlay.surfaceBounds()
         hide()
-        if (!ensure(ctx, atPill = true)) return
+        if (!ensure(ctx, atPill = true, anchor = anchor)) return
         music = true; ready = true; keepUntil = 0L
         val k = kit ?: return
-        put(MusicCard.view(k) { hide() })
-        // the pill leaves only after the card has drawn over it, so there is no blink
-        root?.postDelayed({ if (music && root != null) TarxApp.get(ctx).overlay.standAside(true) }, 48L)
+        val view = MusicCard.view(k) { hide() }
+        put(view)
+        // the pill hides right after the card draws over the exact same spot, so there is no jump or blink
+        root?.postDelayed({ if (music && root != null) TarxApp.get(ctx).overlay.standAside(true) }, 32L)
         arm()
     }
 
-    private fun ensure(ctx: Context, atPill: Boolean = false): Boolean {
+    private fun ensure(ctx: Context, atPill: Boolean = false, anchor: Rect? = null): Boolean {
         if (root != null) return true
         val (c, type) = TarxApp.get(ctx).overlay.floatingHost() ?: return false
         com.tarx.app.executor.FileManagerOverlay.close()
-        return build(c, type, atPill)
+        return build(c, type, atPill, anchor)
     }
 
     private fun ui() = CardUi(kit!!, { link -> browse(link) }, { hide() }, { seconds -> hold(seconds) }, { link -> open(link) })
@@ -199,15 +201,16 @@ object FloatingBrowser {
         s.addView(card, FrameLayout.LayoutParams(-1, -2))
     }
 
-    private fun build(c: Context, type: Int, atPill: Boolean): Boolean = runCatching {
+    private fun build(c: Context, type: Int, atPill: Boolean, anchor: Rect? = null): Boolean = runCatching {
         val k = Kit(c)
         val manager = c.getSystemService(Context.WINDOW_SERVICE) as WindowManager
         val dm = c.resources.displayMetrics
         val pad = k.dp(8)
-        val width = minOf(k.dp(if (atPill) 224 else 340), dm.widthPixels - k.dp(24))
+        val scale = (TarxApp.get(c).latestPrefs.overlayOrb.coerceIn(40, 100) / 48f).coerceIn(0.88f, 1.45f)
+        val width = minOf(k.dp(if (atPill) (176f * scale).toInt() else 340), dm.widthPixels - k.dp(16))
         val screen = if (android.os.Build.VERSION.SDK_INT >= 30) manager.maximumWindowMetrics.bounds.height() else dm.heightPixels
-        // below the main overlay, or above it when the overlay sits low, so the two never cover each other
-        val overlay: Rect? = TarxApp.get(c).overlay.surfaceBounds()
+        // below the main overlay for search cards; right on top of the overlay for the music card
+        val overlay: Rect? = anchor ?: TarxApp.get(c).overlay.surfaceBounds()
         val id = c.resources.getIdentifier("status_bar_height", "dimen", "android")
         val bar = if (id != 0) c.resources.getDimensionPixelSize(id) else k.dp(32)
         val top = maxOf(bar, overlay?.let { it.bottom + k.dp(6) - pad } ?: k.dp(72))
@@ -249,17 +252,21 @@ object FloatingBrowser {
                     dragging = false; fromHead = e.y <= pad + k.dp(if (mini != null) 30 else 52)
                     downX = e.rawX; downY = e.rawY; startX = p.x; startY = p.y
                 }
-                if (e.actionMasked == MotionEvent.ACTION_MOVE && fromHead && Math.hypot((e.rawX - downX).toDouble(), (e.rawY - downY).toDouble()) > slop) dragging = true
+                val dragSlop = if (music) slop * 2.2 else slop.toDouble()
+                if (e.actionMasked == MotionEvent.ACTION_MOVE && fromHead && Math.hypot((e.rawX - downX).toDouble(), (e.rawY - downY).toDouble()) > dragSlop) dragging = true
                 return dragging
             }
             override fun onTouchEvent(e: MotionEvent): Boolean {
                 val p = lp ?: return super.onTouchEvent(e)
                 if (e.actionMasked == MotionEvent.ACTION_MOVE && (dragging || (fromHead && Math.hypot((e.rawX - downX).toDouble(), (e.rawY - downY).toDouble()) > slop))) {
                     dragging = true
+                    val hGrav = p.gravity and Gravity.HORIZONTAL_GRAVITY_MASK
+                    val isStart = hGrav == Gravity.START || hGrav == Gravity.LEFT
                     val side = maxOf(0, (dm.widthPixels - p.width) / 2)
                     val up = if (p.gravity and Gravity.VERTICAL_GRAVITY_MASK == Gravity.BOTTOM) -1 else 1
-                    p.x = (startX + e.rawX - downX).toInt().coerceIn(-side, side)
-                    p.y = (startY + up * (e.rawY - downY)).toInt().coerceIn(if (up > 0) c.resources.getIdentifier("status_bar_height", "dimen", "android").let { if (it != 0) c.resources.getDimensionPixelSize(it) else k.dp(32) } else 0, screen - k.dp(96))
+                    p.x = if (isStart) (startX + e.rawX - downX).toInt().coerceIn(-pad, maxOf(0, dm.widthPixels - p.width + pad))
+                        else (startX + e.rawX - downX).toInt().coerceIn(-side, side)
+                    p.y = (startY + up * (e.rawY - downY)).toInt().coerceIn(if (up > 0) bar - pad else 0, maxOf(0, screen - k.dp(84)))
                     runCatching { manager.updateViewLayout(this, p) }
                 }
                 return true
@@ -288,14 +295,32 @@ object FloatingBrowser {
         val p = WindowManager.LayoutParams(width + pad * 2, -2, type,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                 WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED,
             PixelFormat.TRANSLUCENT).apply {
-            gravity = (if (above) Gravity.BOTTOM else Gravity.TOP) or Gravity.CENTER_HORIZONTAL
-            y = if (atPill && overlay != null) minOf(overlay.top - pad, screen - k.dp(140))
-                else if (above) screen - overlay!!.top else top
-            if (overlay != null) {
-                val free = maxOf(0, (dm.widthPixels - width - pad * 2) / 2)
-                x = (overlay.centerX() - dm.widthPixels / 2).coerceIn(-free, free)
+            if (android.os.Build.VERSION.SDK_INT >= 28) {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+            if (atPill && overlay != null) {
+                val margin = k.dp(6)
+                val estCardH = k.dp((92f * scale).toInt())
+                val desiredLeft = if (overlay.left + width <= dm.widthPixels - margin) overlay.left else overlay.right - width
+                val clampedLeft = desiredLeft.coerceIn(margin, maxOf(margin, dm.widthPixels - width - margin))
+                val fitsDown = overlay.top + estCardH <= screen - k.dp(12)
+                if (fitsDown) {
+                    gravity = Gravity.TOP or Gravity.START
+                    y = (overlay.top - pad).coerceIn(bar - pad, maxOf(bar - pad, screen - estCardH - pad))
+                } else {
+                    gravity = Gravity.BOTTOM or Gravity.START
+                    y = (screen - overlay.bottom - pad).coerceIn(k.dp(6) - pad, maxOf(k.dp(6), screen - estCardH - pad))
+                }
+                x = clampedLeft - pad
+            } else {
+                gravity = (if (above) Gravity.BOTTOM else Gravity.TOP) or Gravity.CENTER_HORIZONTAL
+                y = if (above) screen - overlay!!.top else top
+                if (overlay != null) {
+                    val free = maxOf(0, (dm.widthPixels - width - pad * 2) / 2)
+                    x = (overlay.centerX() - dm.widthPixels / 2).coerceIn(-free, free)
+                }
             }
         }
         if (android.os.Build.VERSION.SDK_INT >= 34) runCatching {

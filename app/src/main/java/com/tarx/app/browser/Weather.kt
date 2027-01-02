@@ -19,7 +19,7 @@ import org.json.JSONObject
 /** Live weather from Open-Meteo (free for non-commercial use, needs the credit shown on the card). */
 object Weather {
     private val ASK = Regex("(?i)\\b(weather|temperature|mausam|taapman|tapman|will it rain|going to rain|rain forecast|baa?rish hogi)\\b|\u092e\u094c\u0938\u092e|\u0924\u093e\u092a\u092e\u093e\u0928")
-    private val FILLER = Regex("(?i)\\b(weather|temperature|mausam|taapman|tapman|forecast|report|today|todays|tonight|now|current|currently|aaj|abhi|kal|tomorrow|what|whats|is|the|in|at|of|for|ka|ki|ke|kya|hai|kaisa|kaisi|batao|bata|dikhao|show|tell|me|how|like|my|mera|meri|mere|yahan|yaha|idhar|here|location|near|area|rain|raining|rainfall|baarish|barish|hogi|will|it|going|to|umbrella|week|weekly|this|next|days?|7|hourly|hours|graph|chart|sunrise|sunset|uv|humidity|wind)\\b|'s\\b|[?.!,]")
+    private val FILLER = Regex("(?i)\\b(weather|temperature|mausam|taapman|tapman|forecast|report|today|todays|tonight|now|current|currently|aaj|abhi|kal|tomorrow|what|whats|is|the|in|at|of|for|ka|ki|ke|kya|hai|kaisa|kaisi|batao|bata|dikhao|show|tell|me|how|like|my|mera|meri|mere|yahan|yaha|idhar|here|location|near|area|rain|raining|rainfall|baarish|barish|hogi|will|it|going|to|umbrella|week|weekly|this|next|days?|7|hourly|hours|graph|chart|sunrise|sunset|uv|humidity|wind|rahega|rahegi|rahe|raha|rahi|rha|rhi|hoga|hogi|ho|please|pls|bhai|yaar|tarx|current|me|mein|mai|pe|par|wala|wali|se|sa|si|can|you|give|check|outside|bahar|degree|degrees|jagah|city|shehar|apna|apne|hamare|humare|jara|zara|do|dena|batado|btao|bta|dikha|how's)\\b|'s\\b|[?.!,]")
 
     private fun read(url: String): JSONObject {
         val c = URL(url).openConnection() as HttpURLConnection
@@ -49,11 +49,15 @@ object Weather {
             val lm = c.getSystemService(LocationManager::class.java)
             val last = lm.getProviders(true).mapNotNull { lm.getLastKnownLocation(it) }.maxByOrNull { it.time }
             if (last != null && System.currentTimeMillis() - last.time < 3_600_000L) last
-            else if (Build.VERSION.SDK_INT >= 30 && lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) withTimeoutOrNull(4_000L) {
-                suspendCancellableCoroutine<Location?> { cont ->
-                    lm.getCurrentLocation(LocationManager.NETWORK_PROVIDER, null, c.mainExecutor) { if (cont.isActive) cont.resume(it) }
-                }
-            } else last
+            else if (Build.VERSION.SDK_INT >= 30) listOf("fused", LocationManager.NETWORK_PROVIDER, LocationManager.GPS_PROVIDER)
+                .filter { it in lm.getProviders(true) }.firstNotNullOfOrNull { provider ->
+                    runCatching { withTimeoutOrNull(4_000L) {
+                        suspendCancellableCoroutine<Location?> { cont ->
+                            lm.getCurrentLocation(provider, null, c.mainExecutor) { if (cont.isActive) cont.resume(it) }
+                        }
+                    } }.getOrNull()
+                } ?: last
+            else last
         }.getOrNull()
     }
 

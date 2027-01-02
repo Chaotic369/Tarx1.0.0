@@ -11,7 +11,7 @@ import kotlinx.coroutines.*
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** User-taught gestures: record on an overlay, save offline, replay exactly. */
+/** User-taught gestures: record on a sleek overlay completely by voice or touch, save offline, replay exactly. */
 object GestureTeach {
     /** points are x, y, ms-from-gesture-start */
     class Stroke(val pts: MutableList<FloatArray> = mutableListOf())
@@ -21,12 +21,20 @@ object GestureTeach {
     private var overlay: View? = null
     private val oneAtATime = kotlinx.coroutines.sync.Mutex()   // two gestures must never overlap
 
+    /** Live UI hooks so voice commands can control the open recording/naming popup hands-free. */
+    private var closePanel: (() -> Unit)? = null
+    private var finishCapture: (() -> Unit)? = null
+    private var toggleMultiUi: ((Boolean) -> Unit)? = null
+    private var clearStrokesUi: (() -> Unit)? = null
+    private var updateStatusUi: ((String) -> Unit)? = null
+    private var testDraftUi: (() -> Unit)? = null
+
     /** All gestures taught before this version are removed once; teaching starts clean. */
     private fun prefs(c: Context) = c.getSharedPreferences("taught_gestures", Context.MODE_PRIVATE).also { p ->
         val flags = c.getSharedPreferences("gesture_flags", Context.MODE_PRIVATE)
         if (!flags.getBoolean("wiped_v2", false)) { p.edit().clear().apply(); flags.edit().putBoolean("wiped_v2", true).apply() }
     }
-    private const val ONCE_MS = 4_000L
+    private const val ONCE_MS = 3_000L
     private val heard = HashMap<String, Long>()
     private val voiceRan = java.util.concurrent.ConcurrentHashMap<String, Long>()
     @Volatile private var playing: String? = null
@@ -34,7 +42,6 @@ object GestureTeach {
     /** True only the first time [name] is heard; partial and final copies of the same words keep it shut. */
     @Synchronized private fun first(name: String): Boolean = heard.put(name, now()).let { it == null || now() - it >= ONCE_MS }
 
-    /** A name is only a label: the gesture plays exactly as drawn, and no name is turned into another. */
     private fun key(name: String) = norm(name)
 
     /** What happened recently, kept on disk so the AI knows it in later turns and sessions. */
@@ -49,8 +56,9 @@ object GestureTeach {
     /** Every taught gesture, app-specific ones marked with their app. */
     fun list(c: Context): List<String> = prefs(c).all.keys.map { k ->
         val app = k.substringBefore('|'); val about = info(c).getString(k, "").orEmpty()
-        k.substringAfter('|') + (if (about.isEmpty()) "" else " = $about") + if (app.isEmpty()) "" else " (sirf $app)"
+        k.substringAfter('|') + (if (about.isEmpty()) "" else " = $about") + if (app.isEmpty()) "" else " (only in $app)"
     }.sorted()
+
     private fun strokesOf(o: JSONObject): List<List<FloatArray>> = o.getJSONArray("s").let { s ->
         (0 until s.length()).map { i -> s.getJSONArray(i).let { a -> (0 until a.length()).map { j ->
             a.getJSONArray(j).let { floatArrayOf(it.getDouble(0).toFloat(), it.getDouble(1).toFloat(), it.getDouble(2).toFloat()) } } } }
@@ -109,13 +117,21 @@ object GestureTeach {
         p.apply(); q.apply()
     }
 
-    fun forgetAll(c: Context) { prefs(c).edit().clear().apply() }
+    fun forgetAll(c: Context) {
+        prefs(c).edit().clear().apply()
+        info(c).edit().clear().apply()
+        com.tarx.app.assistant.LocalActivity.recordQuick("Gesture", "Deleted all gestures", true)
+    }
+
     fun forgetNamed(c: Context, name: String): Boolean {
-        val p = prefs(c); val n = key(name)
+        val p = prefs(c); val q = info(c); val n = key(name)
         val keys = p.all.keys.filter { it.substringAfter('|') == n }
         p.edit().apply { keys.forEach { remove(it) } }.apply()
+        q.edit().apply { keys.forEach { remove(it) } }.apply()
+        if (keys.isNotEmpty()) com.tarx.app.assistant.LocalActivity.recordQuick("Gesture", "Deleted gesture $n", true)
         return keys.isNotEmpty()
     }
+
     /** For the AI's instructions. */
     fun note(c: Context): String = "\n\nTAUGHT GESTURES (the user's own recorded touches; use tarx_gesture to play, teach, list or delete them):\n" +
         catalog(c).ifEmpty { "none yet" } + "\nRECENT GESTURE HISTORY (facts; before saying something was not done, call op=list and check):\n" + history(c).ifEmpty { "nothing yet" } +
@@ -129,7 +145,7 @@ object GestureTeach {
         val repo = com.tarx.app.TarxApp.get(c).repo
         return when {
             com.tarx.app.assistant.LocalControls.match(name) != null -> "built-in command"
-            repo.appsNow().any { norm(it.label) == name || "open " + norm(it.label) == name } -> "app ka naam"
+            repo.appsNow().any { norm(it.label) == name || "open " + norm(it.label) == name } -> "app name"
             repo.actionsNow().any { a -> (a.phrases + a.name).any { norm(it) == name } } -> "saved action"
             else -> null
         }
@@ -153,6 +169,7 @@ object GestureTeach {
             }.getOrDefault(false)
         }?.key?.substringAfter('|')
     }
+
     fun norm(s: String) = s.lowercase().replace(Regex("[^\\p{L}\\p{M}\\p{N} ]"), " ").trim().replace(Regex("\\s+"), " ")
     private fun pkg() = TarxAccessibilityService.instance?.rootInActiveWindow?.packageName?.toString().orEmpty()
 
@@ -162,23 +179,25 @@ object GestureTeach {
         val n = key(name)
         return prefs(s).getString("${pkg()}|$n", null) ?: prefs(s).getString("|$n", null)
     }
+
     fun forget(c: Context, name: String) {
-        val p = prefs(c); val n = key(name)
+        val p = prefs(c); val q = info(c); val n = key(name)
         val special = "${pkg()}|$n"
-        p.edit().remove(if (p.contains(special)) special else "|$n").apply()
+        val target = if (p.contains(special)) special else "|$n"
+        p.edit().remove(target).apply()
+        q.edit().remove(target).apply()
+        com.tarx.app.assistant.LocalActivity.recordQuick("Gesture", "Deleted gesture $n", true)
     }
 
     fun findScroll(dir: String): String? {
         val s = TarxAccessibilityService.instance ?: return null
         val home = s.packageManager.resolveActivity(android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_HOME), 0)?.activityInfo?.packageName
         val app = pkg()
-        // App drawer, recents and notifications keep their own swipes unless taught for that screen.
         if (app == home || app == "com.android.systemui") return prefs(s).getString("$app|swipe $dir", null)
         return find("swipe $dir")
     }
 
     suspend fun play(json: String): Boolean {
-        // The voice command already ran it (the AI's tool call for the same words comes a moment later).
         if (voiceRan[json]?.let { now() - it < ONCE_MS } == true || playing == json) return true
         return playNow(json)
     }
@@ -201,7 +220,6 @@ object GestureTeach {
 
     /** Timeline replay: cut at every speed change, pause, finger down and finger up, then chain the pieces. */
     private suspend fun replay(s: TarxAccessibilityService, raw: List<Stroke>): Boolean {
-        // No move events arrive while a finger rests, so put the rest back in.
         val strokes = raw.map { st ->
             val out = mutableListOf(st.pts[0])
             st.pts.zipWithNext { a, b -> if (b[2] - a[2] > 40) out.add(floatArrayOf(a[0], a[1], b[2] - 12)); out.add(b) }
@@ -224,7 +242,6 @@ object GestureTeach {
         }
         var i = 0; var prevEnd = strokes.first()[0][2]
         while (i < strokes.size) {
-            // One group = fingers that are on the screen together.
             val group = mutableListOf(strokes[i++]); var end = group[0].last()[2]
             while (i < strokes.size && strokes[i][0][2] <= end) { end = maxOf(end, strokes[i].last()[2]); group.add(strokes[i++]) }
             val begin = group[0][0][2]
@@ -237,7 +254,6 @@ object GestureTeach {
             val clock = android.os.SystemClock.uptimeMillis()
             for (k in 0 until times.lastIndex) {
                 val a = times[k]; val b = times[k + 1]
-                // Shorten a late piece so dispatch delay does not pile up.
                 val late = android.os.SystemClock.uptimeMillis() - clock - (a - begin)
                 val ms = (b - a - late).toLong().coerceAtLeast(((b - a) * 0.6f).toLong()).coerceAtLeast(1)
                 val batch = mutableListOf<StrokeDescription>()
@@ -268,78 +284,206 @@ object GestureTeach {
         scope.launch {
             val ok = playNow(json)
             val s = TarxAccessibilityService.instance ?: return@launch
-            if (!ok) { voiceRan.remove(json); log(s, "voice gesture FAILED"); Toast.makeText(s, "Gesture nahi chala", Toast.LENGTH_SHORT).show() }
+            if (!ok) { voiceRan.remove(json); log(s, "voice gesture FAILED"); Toast.makeText(s, "Gesture did not play", Toast.LENGTH_SHORT).show() }
         }
     }
 
-    /** Voice / text entry. Works fully offline. Returns (spoken reply, action). */
-    fun voice(text: String): Pair<String, () -> Unit>? {
-        val s = TarxAccessibilityService.instance ?: return null
-        val t = norm(text)
-        fun run(name: String, json: String): Pair<String, () -> Unit> = name to { if (first(name)) { log(s, "voice played '$name'"); fire(json) } }
-        find(t)?.let { return run(t, it) }
-        if (Regex("(hide|remove|band|chhupa\\w*|hata\\w*).*touch|touch.*(off|hide|band|hata|chhupa)").containsMatchIn(t))
-            return "Touches chhupa diye." to { TouchViz.set(s, false) }
-        if (Regex("(show|dikha\\w*).*touch|touch.*(on|show|dikha)\\b").containsMatchIn(t))
-            return "Touches dikhenge." to { TouchViz.set(s, true) }
-        if (Regex("^(?:(?:delete|remove|forget|clear|hata\\w*) (?:all|saare|sare|sab) (?:the |past )?gestures?|(?:saare|sare|sab) gestures? (?:delete|hata|mita|remove)\\w*(?: karo| do| kar do)?)$").matches(t))
-            return "Saare gestures hata diye." to { forgetAll(s) }
-        if (Regex("^(?:(?:list|show) (?:my )?gestures|gestures? (?:list|dikhao|batao))$").matches(t))
-            return (list(s).joinToString(", ").ifEmpty { "Abhi koi gesture nahi hai." }) to { }
-        if (Regex("^(?:(?:close|band karo) gesture(?: mode| panel)?|gesture(?: mode| panel)? (?:off|band|close)(?: karo| kar do| kardo)?)$").matches(t))
-            return "Panel band." to { closePanel?.let { f -> main.post { f() } } }
-        // The draw panel opens only when the whole sentence asks for a new gesture: loose matches kept reopening it.
-        if (Regex("^(?:naya|new) gesture(?: (?:banao|record karo))?$").matches(t))
-            return "Theek hai, naya gesture karke dikhaiye." to { if (first("#new")) { draft = null; closePanel?.let { f -> main.post { f() } }; open() } }
-        Regex("^(?:forget|delete gesture) (.+)$").find(t)?.let { m ->
-            val n = m.groupValues[1]
-            if (find(n) != null) return "$n bhool gaya." to { forget(s, n) }
-        }
-        val r = GestureMatch.resolve(t, usable(s), strict = true)
-        r.name?.let { n -> find(n)?.let { return run(n, it) } }
-        if (r.choices.isNotEmpty()) return "Kaunsa gesture: ${r.choices.joinToString(" ya ")}?" to { }
-        // A gesture saved for one app, asked for somewhere else: say so instead of guessing. Scroll and swipe keep their built-in move.
-        val n = GestureMatch.resolve(t, names(s), strict = true).name ?: return null
-        if (Regex("^(scroll|swipe|zoom) .+").matches(n)) return null
-        val app = prefs(s).all.keys.first { it.substringAfter('|') == n }.substringBefore('|')
-        return "'$n' gesture sirf $app mein chalta hai." to { }
-    }
-
-    /** A drawn but unsaved gesture. Closing the panel keeps it, so it can be brought back. */
-    private class Draft(val data: String, val app: String)
+    /** A drawn but unsaved gesture. Holds optional pre-spoken name, description, and app-only scope for pure voice saving. */
+    private class Draft(
+        val data: String,
+        val app: String,
+        val shape: String = "",
+        var pendingName: String = "",
+        var pendingAbout: String = "",
+        var onlyApp: Boolean = false,
+    )
     @Volatile private var draft: Draft? = null
+    @Volatile private var preSpokenName: String = ""
+    @Volatile private var preSpokenOnlyApp: Boolean = false
     private fun info(c: Context) = c.getSharedPreferences("gesture_info", Context.MODE_PRIVATE)
     fun pending() = draft != null || overlay != null
+    fun hasDraft() = draft != null
+
     fun describe(c: Context, name: String, about: String): Boolean {
         val keys = prefs(c).all.keys.filter { it.substringAfter('|') == key(name) }
         info(c).edit().apply { keys.forEach { putString(it, about.trim()) } }.apply()
         return keys.isNotEmpty()
     }
 
-    /** Saves the drawn gesture (from the panel or by voice). Returns why it was refused, or null. */
+    /** Saves the drawn gesture (from the panel or completely by voice). Returns why it was refused, or null. */
     fun saveDraft(c: Context, name: String, about: String, onlyApp: Boolean = false, replace: Boolean = false): String? =
-        trySave(c, name, about, onlyApp, replace).also { log(c, if (it == null) "saved '${key(name)}'" else "NOT saved '${key(name)}': $it") }
+        trySave(c, name, about, onlyApp, replace).also { err ->
+            val cleanName = key(name)
+            log(c, if (err == null) "saved '$cleanName'" else "NOT saved '$cleanName': $err")
+            if (err == null) {
+                val scopeTag = if (onlyApp) " (this app only)" else ""
+                com.tarx.app.assistant.LocalActivity.recordQuick("Gesture", "Saved \"$cleanName\"$scopeTag", true, about.take(80))
+            }
+        }
 
     private fun trySave(c: Context, name: String, about: String, onlyApp: Boolean, replace: Boolean): String? {
-        val d = draft ?: return "Pehle gesture draw kijiye."
+        val d = draft ?: return "Draw the gesture first."
         val n = key(name)
-        if (n.isEmpty()) return "Pehle naam dijiye."
-        clash(c, n)?.let { return "'$n' $it se takrata hai. Doosra naam dijiye." }
+        if (n.isEmpty()) return "Say a name first (e.g. \"save as next reel\")."
+        clash(c, n)?.let { return "'$n' clashes with $it. Say a different name." }
         val k = (if (onlyApp) d.app else "") + "|" + n
-        if (prefs(c).contains(k) && !replace) return "'$n' pehle se hai. Replace ke liye dobara Save."
-        twin(c, d.data, k)?.let { return "Yahi gesture '$it' naam se saved hai." }
+        if (prefs(c).contains(k) && !replace) return "'$n' already exists. Say \"replace\" to overwrite."
+        twin(c, d.data, k)?.let { return "Same gesture is already saved as '$it'." }
+        val finalAbout = about.trim().ifEmpty { d.pendingAbout.trim() }.ifEmpty { d.shape }
         prefs(c).edit().putString(k, d.data).apply()
-        info(c).edit().putString(k, about.trim()).apply()
-        draft = null
+        info(c).edit().putString(k, finalAbout).apply()
+        draft = null; preSpokenName = ""; preSpokenOnlyApp = false
         main.post { closePanel?.invoke() }
         return null
     }
-    private var closePanel: (() -> Unit)? = null
 
-    fun open(): Boolean = main.post {
+    /** Voice / text entry. Works fully offline in both Local Mode and Live Online (zero typing required!). */
+    fun voice(text: String): Pair<String, () -> Unit>? {
+        val s = TarxAccessibilityService.instance ?: return null
+        val t = norm(text)
+        if (t.isEmpty()) return null
+
+        // ---- 1. Active recording / naming popup voice controls (hands-free!) ----
+        if (overlay != null || draft != null) {
+            if (Regex("^(?:cancel|close|band karo|baad mein|later|dismiss)(?: gesture| panel)?$").matches(t)) {
+                return "Gesture panel closed." to { main.post { closePanel?.invoke() } }
+            }
+            if (Regex("^(?:redo|dobara|try again|draw again|clear|reset)$").matches(t)) {
+                return "Draw the gesture again." to {
+                    val keepName = draft?.pendingName.orEmpty().ifBlank { preSpokenName }
+                    draft = null
+                    main.post { closePanel?.invoke(); open(keepName) }
+                }
+            }
+            // While drawing on canvas (before draft is finalized)
+            if (overlay != null && draft == null) {
+                if (Regex("^(?:done|finish|finished|ho gaya|complete|stop recording)$").matches(t)) {
+                    return "Gesture captured. Say 'save as' and a name, or say 'test'." to { main.post { finishCapture?.invoke() } }
+                }
+                if (Regex("^(?:multi|multi stroke|multiple)(?: mode)? (?:on|enable|chalu)$").matches(t)) {
+                    return "Multi-stroke on." to { main.post { toggleMultiUi?.invoke(true) } }
+                }
+                if (Regex("^(?:multi|multi stroke|multiple)(?: mode)? (?:off|disable|band)$").matches(t)) {
+                    return "Multi-stroke off." to { main.post { toggleMultiUi?.invoke(false) } }
+                }
+            }
+            // With a recorded draft ready to test / configure / save by voice
+            val d = draft
+            if (d != null) {
+                if (Regex("^(?:test|test it|try|try it|play|preview|chalao)$").matches(t)) {
+                    return "Testing gesture." to { main.post { testDraftUi?.invoke() ?: scope.launch { playNow(d.data) } } }
+                }
+                if (Regex("^(?:only (?:in )?this app|this app only|sirf is app mein|sirf is app)$").matches(t)) {
+                    d.onlyApp = true
+                    return "Set to this app only. Say 'save as' and a name." to { main.post { updateStatusUi?.invoke("Scope: this app only · Say \"save as <name>\"") } }
+                }
+                if (Regex("^(?:everywhere|all apps|har jagah|global)$").matches(t)) {
+                    d.onlyApp = false
+                    return "Set to all apps." to { main.post { updateStatusUi?.invoke("Scope: all apps · Say \"save as <name>\"") } }
+                }
+                Regex("^(?:describe|description|about|it does|yeh karta hai)\\s+(.+)$").find(t)?.let { m ->
+                    val desc = m.groupValues[1].trim()
+                    d.pendingAbout = desc
+                    return "Noted: $desc. Say 'save as' and a name." to { main.post { updateStatusUi?.invoke("About: $desc · Say \"save as <name>\"") } }
+                }
+                // "replace" / "overwrite" confirms replacing an existing name
+                if (Regex("^(?:replace|overwrite|replace it|dobara save|yes replace)$").matches(t) && d.pendingName.isNotBlank()) {
+                    val nm = d.pendingName
+                    return "Replacing $nm." to {
+                        val err = saveDraft(s, nm, d.pendingAbout, d.onlyApp, replace = true)
+                        main.post {
+                            if (err == null) Toast.makeText(s, "Saved '$nm'", Toast.LENGTH_SHORT).show()
+                            else updateStatusUi?.invoke(err)
+                        }
+                    }
+                }
+                // Plain "save" when name was pre-spoken ("record gesture next reel" -> draw -> "save")
+                if (Regex("^(?:save|save it|save karo|save kar do)$").matches(t) && d.pendingName.isNotBlank()) {
+                    val nm = d.pendingName
+                    val err = saveDraft(s, nm, d.pendingAbout, d.onlyApp, replace = false)
+                    return if (err == null) ("Saved gesture $nm." to { }) else (err to { main.post { updateStatusUi?.invoke(err) } })
+                }
+                // "save as <name> [for <desc>] [only in this app]" / "name it <name>" / "call it <name>" / "<name> naam se save karo"
+                val saveRx1 = Regex("^(?:save(?: (?:it |this )?(?:as|with name))?|name(?: it| this)?|call(?: it| this)?|naam(?: rakho| do)?)\\s+(.+)$")
+                val saveRx2 = Regex("^(.+?)\\s+(?:naam se |ke naam se )?save(?: karo| kar do)?$")
+                val rawPayload = (saveRx1.find(t)?.groupValues?.get(1) ?: saveRx2.find(t)?.groupValues?.get(1))?.trim()
+                if (!rawPayload.isNullOrBlank()) {
+                    var payload = rawPayload
+                    var onlyHere = d.onlyApp
+                    val onlyRx = Regex("\\b(?:only (?:in |for )?this app|this app only|sirf is app(?: mein)?)\\b")
+                    if (onlyRx.containsMatchIn(payload)) {
+                        onlyHere = true
+                        payload = onlyRx.replace(payload, "").trim()
+                    }
+                    var about = d.pendingAbout
+                    val descSplit = Regex("\\s+(?:for|to|about|jo)\\s+").split(payload, 2)
+                    val chosenName = descSplit[0].trim()
+                    if (descSplit.size > 1 && descSplit[1].isNotBlank()) about = descSplit[1].trim()
+                    if (chosenName.isNotBlank()) {
+                        d.pendingName = chosenName
+                        d.pendingAbout = about
+                        d.onlyApp = onlyHere
+                        val err = saveDraft(s, chosenName, about, onlyHere, replace = false)
+                        return if (err == null) {
+                            ("Saved gesture $chosenName." to { main.post { Toast.makeText(s, "Saved '$chosenName'", Toast.LENGTH_SHORT).show() } })
+                        } else {
+                            (err to { main.post { updateStatusUi?.invoke(err) } })
+                        }
+                    }
+                }
+            }
+        }
+
+        // ---- 2. Global gesture management & playback commands ----
+        fun run(name: String, json: String): Pair<String, () -> Unit> = name to { if (first(name)) { log(s, "voice played '$name'"); fire(json) } }
+        find(t)?.let { return run(t, it) }
+        if (Regex("(hide|remove|band|chhupa\\w*|hata\\w*).*touch|touch.*(off|hide|band|hata|chhupa)").containsMatchIn(t))
+            return "Touches hidden." to { TouchViz.set(s, false) }
+        if (Regex("(show|dikha\\w*).*touch|touch.*(on|show|dikha)\\b").containsMatchIn(t))
+            return "Touches shown." to { TouchViz.set(s, true) }
+        if (Regex("^(?:(?:delete|remove|forget|clear|hata\\w*) (?:all|saare|sare|sab) (?:the |past )?gestures?|(?:saare|sare|sab) gestures? (?:delete|hata|mita|remove)\\w*(?: karo| do| kar do)?)$").matches(t))
+            return "All gestures deleted." to { forgetAll(s) }
+        if (Regex("^(?:(?:list|show) (?:my )?gestures|gestures? (?:list|dikhao|batao))$").matches(t))
+            return (list(s).joinToString(", ").ifEmpty { "No saved gestures yet." }) to { }
+        if (Regex("^(?:(?:close|band karo) gesture(?: mode| panel)?|gesture(?: mode| panel)? (?:off|band|close)(?: karo| kar do| kardo)?)$").matches(t))
+            return "Gesture panel closed." to { closePanel?.let { f -> main.post { f() } } }
+
+        // Open gesture recorder by voice — with optional pre-spoken name ("record gesture next reel", "teach new gesture", "naya gesture banao")
+        Regex("^(?:(?:record|teach|create|make|add|new|naya) (?:a )?(?:new |naya )?gesture(?: (?:named|called|as|for))?(?: (.+?))?(?: (?:banao|record karo))?|gesture (?:record karo|banao|sikhao))$").find(t)?.let { m ->
+            var pre = m.groupValues[1].trim()
+            var onlyApp = false
+            val onlyRx = Regex("\\b(?:only (?:in |for )?this app|this app only|sirf is app(?: mein)?)\\b")
+            if (onlyRx.containsMatchIn(pre)) { onlyApp = true; pre = onlyRx.replace(pre, "").trim() }
+            if (pre in setOf("banao", "record", "karo", "mode", "panel")) pre = ""
+            val reply = if (pre.isNotBlank()) "Draw the gesture for $pre now." else "Draw your gesture now, then say 'save as' and a name."
+            return reply to {
+                if (first("#new")) {
+                    draft = null; preSpokenName = pre; preSpokenOnlyApp = onlyApp
+                    closePanel?.let { f -> main.post { f() } }
+                    open(pre, onlyApp)
+                }
+            }
+        }
+
+        Regex("^(?:forget|delete gesture|remove gesture) (.+)$").find(t)?.let { m ->
+            val n = m.groupValues[1]
+            if (find(n) != null) return "Deleted gesture $n." to { forget(s, n) }
+        }
+        val r = GestureMatch.resolve(t, usable(s), strict = true)
+        r.name?.let { n -> find(n)?.let { return run(n, it) } }
+        if (r.choices.isNotEmpty()) return "Which gesture: ${r.choices.joinToString(" or ")}?" to { }
+        val n = GestureMatch.resolve(t, names(s), strict = true).name ?: return null
+        if (Regex("^(scroll|swipe|zoom) .+").matches(n)) return null
+        val app = prefs(s).all.keys.first { it.substringAfter('|') == n }.substringBefore('|')
+        return "'$n' only runs in $app." to { }
+    }
+
+    fun open(initialName: String = "", initialOnlyApp: Boolean = false): Boolean = main.post {
         val s = TarxAccessibilityService.instance ?: return@post
         if (overlay != null && overlay?.context === s) return@post
         overlay = null
+        if (initialName.isNotBlank()) preSpokenName = initialName
+        if (initialOnlyApp) preSpokenOnlyApp = true
         val wm = s.getSystemService(WindowManager::class.java)
         val k = com.tarx.app.browser.Kit(s)
         val app = pkg()
@@ -349,83 +493,150 @@ object GestureTeach {
         var multi = false
         var naming = false
         lateinit var root: FrameLayout
-        val bar = k.column().apply { background = k.panel(); setPadding(k.dp(14), k.dp(12), k.dp(14), k.dp(12)); isClickable = true }
-        val title = k.text("Gesture draw kijiye", 15f, bold = true).apply { gravity = Gravity.CENTER }
-        fun close() { main.removeCallbacksAndMessages(strokes); runCatching { wm.removeView(root) }; overlay = null; closePanel = null }
-        fun button(t: String, main: Boolean = false, f: (TextView) -> Unit) = k.text(t, 13.5f, if (main) Color.WHITE else k.ink, true, 1).apply {
-            gravity = Gravity.CENTER; background = k.round(if (main) k.accent else k.soft, 12); minHeight = k.dp(40)
+
+        val panelBg = android.graphics.drawable.GradientDrawable().apply {
+            setColor(Color.parseColor("#F0111111"))
+            cornerRadius = k.dp(18).toFloat()
+            setStroke(maxOf(1, k.dp(1)), Color.parseColor("#2AFFFFFF"))
+        }
+        val bar = k.column().apply {
+            background = panelBg
+            setPadding(k.dp(14), k.dp(12), k.dp(14), k.dp(12))
+            isClickable = true
+        }
+        val title = k.text("Draw gesture", 14.5f, Color.WHITE, bold = true).apply { gravity = Gravity.CENTER }
+        val sub = k.text("Draw on screen · Voice ready", 11.5f, Color.parseColor("#A1A1AA"), false, 2).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, k.dp(2), 0, k.dp(6))
+        }
+
+        fun close() {
+            main.removeCallbacksAndMessages(strokes)
+            runCatching { wm.removeView(root) }
+            overlay = null; closePanel = null; finishCapture = null
+            toggleMultiUi = null; clearStrokesUi = null; updateStatusUi = null; testDraftUi = null
+        }
+
+        fun button(t: String, accent: Boolean = false, f: (TextView) -> Unit) = k.text(t, 12.5f, if (accent) Color.BLACK else Color.WHITE, true, 1).apply {
+            gravity = Gravity.CENTER
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(if (accent) Color.WHITE else Color.parseColor("#242428"))
+                cornerRadius = k.dp(11).toFloat()
+            }
+            minHeight = k.dp(36)
             setOnClickListener { f(this) }
         }
+
         fun row(vararg items: View) = k.row().also { r ->
-            items.forEach { r.addView(it, LinearLayout.LayoutParams(0, k.dp(40), 1f).apply { setMargins(k.dp(3), k.dp(3), k.dp(3), k.dp(3)) }) }
+            items.forEach { r.addView(it, LinearLayout.LayoutParams(0, k.dp(36), 1f).apply { setMargins(k.dp(3), k.dp(3), k.dp(3), k.dp(3)) }) }
             bar.addView(r, LinearLayout.LayoutParams(-1, -2))
         }
+
         val lp = WindowManager.LayoutParams(-1, -1, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS, PixelFormat.TRANSLUCENT)
-        if (android.os.Build.VERSION.SDK_INT >= 30) {   // draw over the status and navigation bars too
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT)
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
             lp.fitInsetsTypes = 0
             lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
         }
+
+        fun setFocusable(on: Boolean) {
+            lp.flags = if (on) lp.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
+            else lp.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+            runCatching { wm.updateViewLayout(root, lp) }
+        }
+
         fun showNaming() {
             main.removeCallbacksAndMessages(strokes)
             val d = draft ?: return
             naming = true
-            // Only the panel stays on screen: a full-screen accessibility overlay would cover the keyboard.
             lp.height = WindowManager.LayoutParams.WRAP_CONTENT
-            lp.flags = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-            lp.gravity = Gravity.TOP
+            // Keep NOT_FOCUSABLE by default so voice naming works immediately without the keyboard popping up!
+            lp.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+            lp.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
             root.setBackgroundColor(Color.TRANSPARENT)
             bar.removeAllViews()
-            fun field(h: String) = EditText(s).apply {
-                hint = h; textSize = 14f; setTextColor(k.ink); setHintTextColor(k.mute); background = k.round(k.soft, 12)
-                setPadding(k.dp(12), k.dp(8), k.dp(12), k.dp(8))
-                bar.addView(this, LinearLayout.LayoutParams(-1, -2).apply { setMargins(k.dp(3), k.dp(4), k.dp(3), k.dp(2)) })
+
+            fun field(h: String, prefill: String = "") = EditText(s).apply {
+                hint = h; setText(prefill); textSize = 13f
+                setTextColor(Color.WHITE); setHintTextColor(Color.parseColor("#71717A"))
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(Color.parseColor("#1D1D21")); cornerRadius = k.dp(10).toFloat()
+                }
+                setPadding(k.dp(10), k.dp(7), k.dp(10), k.dp(7))
+                setOnTouchListener { _, _ -> setFocusable(true); false }
+                bar.addView(this, LinearLayout.LayoutParams(-1, -2).apply { setMargins(k.dp(3), k.dp(3), k.dp(3), k.dp(2)) })
             }
-            title.text = "Gesture save karein"
+
+            title.text = if (d.pendingName.isNotBlank()) "Ready to save \"${d.pendingName}\"" else "Save gesture by voice"
+            val shapeHint = d.shape.ifBlank { "Captured" }
+            sub.text = "$shapeHint · Say \"save as <name>\", \"test\", or \"redo\""
             bar.addView(title)
-            val name = field("Naam (e.g. next reel)")
-            val about = field("Yeh kya karta hai, kab chalana hai")
-            val only = CheckBox(s).apply { text = "Sirf is app mein"; setTextColor(k.ink) }
+            bar.addView(sub)
+
+            val name = field("Or tap to type name (optional)", d.pendingName)
+            val about = field("What it does (optional, auto-filled)", d.pendingAbout)
+            val only = CheckBox(s).apply {
+                text = "Only in this app"
+                isChecked = d.onlyApp
+                setTextColor(Color.parseColor("#D4D4D8"))
+                textSize = 12f
+                setOnCheckedChangeListener { _, chk -> d.onlyApp = chk }
+            }
             bar.addView(only)
+
             var confirmed = ""
             var testing = false
-            row(button("Test") {
-                if (testing) return@button
+            fun runTest() {
+                if (testing) return
                 testing = true
                 runCatching { wm.removeView(root) }
                 scope.launch {
-                    delay(600); playNow(d.data); delay(800)
+                    delay(450); playNow(d.data); delay(650)
                     testing = false
                     if (overlay === root) runCatching { wm.addView(root, lp) }.onFailure { overlay = null }
                 }
-            }, button("Dobara") { draft = null; close(); open() })
-            row(button("Baad mein") { close() }, button("Save", true) {
-                val n = name.text.toString()
+            }
+            testDraftUi = ::runTest
+            updateStatusUi = { msg -> sub.text = msg; only.isChecked = d.onlyApp }
+
+            row(button("Test") { runTest() }, button("Redo") { draft = null; close(); open(d.pendingName, d.onlyApp) })
+            row(button("Close") { close() }, button("Save", true) {
+                val n = name.text.toString().ifBlank { d.pendingName }
                 val why = saveDraft(s, n, about.text.toString(), only.isChecked, confirmed == key(n))
-                if (why == null) Toast.makeText(s, "Gesture save ho gaya", Toast.LENGTH_SHORT).show()
-                else { title.text = why; if ("Replace" in why) confirmed = key(n) }
+                if (why == null) Toast.makeText(s, "Gesture saved", Toast.LENGTH_SHORT).show()
+                else { sub.text = why; if ("Replace" in why || "replace" in why) confirmed = key(n) }
             })
             runCatching { wm.updateViewLayout(root, lp) }
         }
+
         fun finish() {
             if (strokes.isEmpty()) return
-            // Points are raw screen positions, so the size stored with them is the whole screen, not the panel.
             val screen = Point().also { wm.defaultDisplay.getRealSize(it) }
+            val shapeTxt = runCatching { GestureMatch.shape(strokes.map { it.pts }, screen.x.toFloat(), screen.y.toFloat()) }.getOrDefault("")
             val json = JSONObject().put("v", 2).put("w", screen.x).put("h", screen.y)
                 .put("s", JSONArray(strokes.map { st -> JSONArray(st.pts.map { JSONArray(listOf(it[0], it[1], it[2])) }) })).toString()
-            draft = Draft(json, app)
+            draft = Draft(
+                data = json,
+                app = app,
+                shape = shapeTxt,
+                pendingName = preSpokenName,
+                pendingAbout = "",
+                onlyApp = preSpokenOnlyApp,
+            )
             strokes.clear(); root.invalidate()
             showNaming()
         }
+
         root = object : FrameLayout(s) {
-            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = k.accent; strokeWidth = 12f; strokeCap = Paint.Cap.ROUND }
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; strokeWidth = 10f; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
             override fun dispatchDraw(c: Canvas) {
                 val o = IntArray(2); getLocationOnScreen(o)
                 strokes.forEach { st -> st.pts.forEachIndexed { i, p -> val q = st.pts[maxOf(0, i - 1)]; c.drawLine(q[0] - o[0], q[1] - o[1], p[0] - o[0], p[1] - o[1], paint) } }
                 super.dispatchDraw(c)
             }
             override fun onTouchEvent(e: MotionEvent): Boolean {
-                if (naming) return true
+                if (naming) return false
                 val dx = e.rawX - e.getX(0); val dy = e.rawY - e.getY(0)
                 fun add(i: Int) { live[e.getPointerId(i)]?.pts?.add(floatArrayOf(e.getX(i) + dx, e.getY(i) + dy, (e.eventTime - t0).toFloat())) }
                 val a = e.actionMasked; val idx = e.actionIndex
@@ -434,6 +645,7 @@ object GestureTeach {
                         main.removeCallbacksAndMessages(strokes)
                         if (strokes.isEmpty()) t0 = e.eventTime
                         Stroke().also { strokes.add(it); live[e.getPointerId(idx)] = it }; add(idx)
+                        sub.text = "Recording (${strokes.size} stroke${if (strokes.size == 1) "" else "s"})…"
                     }
                     MotionEvent.ACTION_MOVE -> for (i in 0 until e.pointerCount) {
                         for (h in 0 until e.historySize) live[e.getPointerId(i)]?.pts?.add(floatArrayOf(e.getHistoricalX(i, h) + dx, e.getHistoricalY(i, h) + dy, (e.getHistoricalEventTime(h) - t0).toFloat()))
@@ -441,7 +653,12 @@ object GestureTeach {
                     }
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
                         add(idx); live.remove(e.getPointerId(idx))
-                        if (a == MotionEvent.ACTION_UP && !multi) main.postAtTime({ finish() }, strokes, android.os.SystemClock.uptimeMillis() + 1500)
+                        if (a == MotionEvent.ACTION_UP && !multi) {
+                            sub.text = "Captured · Opening save…"
+                            main.postAtTime({ finish() }, strokes, android.os.SystemClock.uptimeMillis() + 900)
+                        } else if (a == MotionEvent.ACTION_UP && multi) {
+                            sub.text = "${strokes.size} strokes · Draw more or say \"done\""
+                        }
                     }
                     MotionEvent.ACTION_CANCEL -> { strokes.clear(); live.clear() }
                 }
@@ -449,13 +666,27 @@ object GestureTeach {
             }
         }
         root.isMotionEventSplittingEnabled = false
-        root.setBackgroundColor(0x44000000)
-        root.addView(bar, FrameLayout.LayoutParams(minOf(k.dp(320), s.resources.displayMetrics.widthPixels - k.dp(24)), -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = k.dp(40) })
+        root.setBackgroundColor(0x55000000)
+        root.addView(bar, FrameLayout.LayoutParams(minOf(k.dp(300), s.resources.displayMetrics.widthPixels - k.dp(24)), -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = k.dp(42) })
+
+        var multiBtnRef: TextView? = null
         if (draft == null) {
+            if (preSpokenName.isNotBlank()) {
+                title.text = "Draw: \"$preSpokenName\""
+                sub.text = "Draw on screen · Then say \"save\" or \"test\""
+            }
             bar.addView(title)
-            row(button("Multi: OFF") { multi = !multi; main.removeCallbacksAndMessages(strokes); it.text = "Multi: " + if (multi) "ON" else "OFF" },
-                button("Done", true) { finish() }, button("Close") { close() })
+            bar.addView(sub)
+            val mBtn = button("Multi: OFF") { multi = !multi; main.removeCallbacksAndMessages(strokes); it.text = "Multi: " + if (multi) "ON" else "OFF" }
+            multiBtnRef = mBtn
+            row(mBtn, button("Done", true) { finish() }, button("Close") { close() })
         }
+
+        finishCapture = ::finish
+        toggleMultiUi = { on -> multi = on; main.removeCallbacksAndMessages(strokes); multiBtnRef?.text = "Multi: " + if (on) "ON" else "OFF" }
+        clearStrokesUi = { strokes.clear(); live.clear(); root.invalidate(); sub.text = "Cleared · Draw again" }
+        updateStatusUi = { msg -> sub.text = msg }
+
         runCatching { wm.addView(root, lp); overlay = root; closePanel = ::close; if (draft != null) showNaming() }
             .onSuccess { log(s, "draw panel opened") }.onFailure { log(s, "draw panel FAILED to open: ${it.message}") }
     }

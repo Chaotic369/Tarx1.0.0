@@ -65,7 +65,7 @@ class Controller(private val ctx: Context, private val repo: Repo, private val s
         scope.launch {
             set { it.copy(heard = command, error = null, status = "Understanding…", log = emptyList()) }
             if (com.tarx.app.update.ReleaseUpdate.handle(ctx, command) { r -> set { it.copy(status = r, error = null) } }) return@launch
-            com.tarx.app.git.GitProfiles.handle(ctx, command)?.let { r -> set { it.copy(status = r, error = null) }; return@launch }
+            (if (GITHUB_ON) com.tarx.app.git.GitProfiles.handle(ctx, command) else null)?.let { r -> set { it.copy(status = r, error = null) }; return@launch }
             if (com.tarx.app.browser.BrowserVoice.handle(command) { r -> set { it.copy(status = r, error = null) } }) return@launch
             AppVoice.handle(ctx, command)?.let { v -> set { it.copy(status = v.say, error = null) }; return@launch }
                         val (apps, actions, aliases) = repo.snapshot()
@@ -75,14 +75,14 @@ class Controller(private val ctx: Context, private val repo: Repo, private val s
                 is InstantControls.Hit.Ctl -> ins.control
                 null -> repo.matcher().match(command)
             }
-            when (val m = matched) {   // the matcher TarxApp already warmed at start: no regex rebuild on the first command
+            if (!AskRules.confirmHeld(command)) when (val m = matched) {   // the matcher TarxApp already warmed at start: no regex rebuild on the first command
                 is LocalIntent.RunAction -> stage(m.action.name, m.action.steps, m.inputs, m.action, false)
                 is LocalIntent.NeedInputs -> stage(m.action.name, m.action.steps, m.known, m.action, false)
                 is LocalIntent.NeedsSetup -> set { it.copy(status = "Idle", error = "“${m.action.name}” has no steps yet. Open Actions and tap Set up.") }
                 is LocalIntent.OpenApp -> stage("Open ${m.app.label}", listOf(Step(StepType.LAUNCH, value = m.app.packageName, mode = "nosettle")), emptyMap(), null, false)   // plain "open X": do not wait for the cold app UI to go still
-                is LocalIntent.CallContact -> call(m.alias)
-                is LocalIntent.Message -> sendMessage(m.rest, m.packageName, aliases)
-                                is LocalIntent.SendMedia -> sendMedia(m.kind, m.rest, aliases)
+                is LocalIntent.CallContact -> askFirst("call", m.alias.contactName) { call(m.alias) }
+                is LocalIntent.Message -> askFirst("whatsapp_message", m.rest) { sendMessage(m.rest, m.packageName, aliases) }
+                                is LocalIntent.SendMedia -> askFirst("send_media", "${m.kind} ${m.rest}") { sendMedia(m.kind, m.rest, aliases) }
                                 is LocalIntent.Email -> sendEmail(m.rest)
                 is LocalIntent.Control -> when (m.tool) {
                     "tarx_timer" -> set { it.copy(status = runCatching { BlackoutOverlay.command(m.args["op"].orEmpty(), m.args["seconds"].orEmpty(), m.args["label"].orEmpty()) }.getOrElse { e -> e.message ?: "Timer failed" }) }
@@ -136,14 +136,24 @@ class Controller(private val ctx: Context, private val repo: Repo, private val s
                         val said = withContext(Dispatchers.IO) { runCatching { com.tarx.app.executor.FileTools.run(ctx, m.args["op"].orEmpty()) { k -> m.args[k].orEmpty() } }.getOrElse { e -> e.message ?: "The file manager failed." } }
                         set { it.copy(status = said.removePrefix("VERIFIED: ").removePrefix("FAILED: ").take(160), error = null) }
                     }
-                    else -> askGemini(command, withContext(Dispatchers.IO) { repo.installedApps().map { AppDef(it.packageName, it.label) } }.ifEmpty { apps })
+                    else -> {
+                        val allApps = withContext(Dispatchers.IO) { repo.installedApps().map { AppDef(it.packageName, it.label) } }.ifEmpty { apps }
+                        val offlinePlan = OfflineBrain.compile(ctx, command, allApps, actions, aliases)
+                        if (offlinePlan != null) stage(offlinePlan.title, offlinePlan.steps, emptyMap(), null, false, allowAiTakeover = true)
+                        else askGemini(command, allApps)
+                    }
                 }
-                LocalIntent.None -> askGemini(command, withContext(Dispatchers.IO) { repo.installedApps().map { AppDef(it.packageName, it.label) } }.ifEmpty { apps })
+                LocalIntent.None -> {
+                    val allApps = withContext(Dispatchers.IO) { repo.installedApps().map { AppDef(it.packageName, it.label) } }.ifEmpty { apps }
+                    val offlinePlan = OfflineBrain.compile(ctx, command, allApps, actions, aliases)
+                    if (offlinePlan != null) stage(offlinePlan.title, offlinePlan.steps, emptyMap(), null, false, allowAiTakeover = true)
+                    else askGemini(command, allApps)
+                }
             }
         }
     }
 
-    private suspend fun stage(title: String, steps: List<Step>, inputs0: Map<String, String>, a: ActionDef?, fromAi: Boolean, launch: Intent? = null, explicit: Boolean = false) {
+    private suspend fun stage(title: String, steps: List<Step>, inputs0: Map<String, String>, a: ActionDef?, fromAi: Boolean, launch: Intent? = null, explicit: Boolean = false, allowAiTakeover: Boolean = false) {
         // F14: a disabled skill does not run from a voice command or an external trigger. The Run button in Actions still does.
         if (a != null) SkillStore.get(ctx, a.id)?.takeIf { it.grade == SkillGrade.DISABLED }?.let { m ->
             val msg = "\u201C${a.name}\u201D is disabled (${SkillQuality.label(m)})."
@@ -157,8 +167,9 @@ class Controller(private val ctx: Context, private val repo: Repo, private val s
         val missing = InputTemplate.missing(steps, inputs)
         // Everything runs directly; only missing inputs wait for the user.
         // Saved actions and AI plans that could pay wait for a tap on Run, unless Auto PIN/Pay is on.
-        val pay = (a != null || fromAi) && !prefs.autoPinPay && com.tarx.app.data.Safety.needsPayApproval(title, steps)
-        if (missing.isEmpty() && !pay) { execute(title, steps, inputs, launch); return }
+        val ruled = AskRules.matching(settings.userRulesCache, "run_skill", "$title ${steps.joinToString(" ") { it.value.orEmpty() }}") != null
+        val pay = ruled || (a != null || fromAi) && !prefs.autoPinPay && com.tarx.app.data.Safety.needsPayApproval(title, steps)
+        if (missing.isEmpty() && !pay) { execute(title, steps, inputs, launch, allowAiTakeover = allowAiTakeover); return }
         set { it.copy(pending = Pending(title, steps, inputs, missing, fromAi, if (pay) risky + "payment" else risky, launch), status = "Waiting for your approval") }
     }
 
@@ -206,7 +217,7 @@ class Controller(private val ctx: Context, private val repo: Repo, private val s
         }
 
     /** Runs steps via the AccessibilityService. [stop] cancels the coroutine, which aborts at the next suspension point. */
-    fun execute(title: String, steps: List<Step>, inputs: Map<String, String>, openIntent: Intent? = null) {
+    fun execute(title: String, steps: List<Step>, inputs: Map<String, String>, openIntent: Intent? = null, allowAiTakeover: Boolean = false) {
         val svc = TarxAccessibilityService.instance
         if (svc == null) { set { it.copy(error = com.tarx.app.executor.TarxHealth.offMessage(ctx), status = "Idle") }; return }
         runJob?.cancel()
@@ -215,6 +226,7 @@ class Controller(private val ctx: Context, private val repo: Repo, private val s
             onStatus?.invoke("Running: $title")
             if (openIntent != null && runCatching { ctx.startActivity(openIntent) }.isFailure) {
                 val msg = "Could not open the app. Is it installed?"
+                LocalActivity.recordQuick("Controller", title, false, msg)
                 repo.log(title, false, msg)
                 set { it.copy(running = false, status = "Failed", error = msg) }; onStatus?.invoke(null); return@launch
             }
@@ -222,42 +234,57 @@ class Controller(private val ctx: Context, private val repo: Repo, private val s
             val t0 = System.currentTimeMillis()
             var skipped = 0
             var lane = ""
-                        try {
-                            val aiStepRunner: (suspend (String, String) -> Boolean) = { goal, screenSnap ->
-                                val plan = gemini.plan(
-                                                                    command = "Live sub-goal: $goal",
-                                                                    apps = withContext(Dispatchers.IO) { repo.installedApps().map { AppDef(it.packageName, it.label) } },
-                                                                    model = settings.prefs.first().model,
-                                                                    screenContext = screenSnap
-                                                                )
-                                val installedSet = withContext(Dispatchers.IO) { repo.installedApps().map { it.packageName }.toSet() }
-                                when (val res = PlanValidator.validate(plan, installedSet)) {
-                                    is PlanResult.Ok -> StepExecutor(svc.driver(), aiStepRunner = null, secretProvider = { settings.savedPassword() }).run(res.steps, inputs) == null
-                                    is PlanResult.Invalid -> false
-                                }
-                            }
-                            val bound = com.tarx.app.executor.IntentBypass.bind(ctx, steps, null)
-                            val saved = repo.snapshot().second.firstOrNull { it.name == title && it.steps == steps }
-                            val make = { drv: com.tarx.app.executor.ScreenDriver, poll: Long, stable: Long -> StepExecutor(drv, pollMs = poll, settleStableMs = stable, aiStepRunner = aiStepRunner, secretProvider = { settings.savedPassword() }, softExpect = true, strict = true) }
-                            val onEvent: (StepEvent) -> Unit = { ev ->
-                                when (ev) {
-                                    is StepEvent.Started -> mark(ev.index, '>')
-                                    is StepEvent.Done -> { if (ev.note.startsWith(com.tarx.app.executor.AlreadyDone.PREFIX)) skipped++; mark(ev.index, 'v') }
-                                    is StepEvent.Failed -> mark(ev.index, 'x')
-                                    StepEvent.Finished -> {}
-                                }
-                            }
-                            failure = if (saved != null) com.tarx.app.assistant.Lanes.run(com.tarx.app.TarxApp.get(ctx), saved, bound, inputs, svc.driver(), make, onEvent) { lane = it }
-                                else make(svc.driver(), 100L, 250L).run(bound, inputs, onEvent)
+            val bound = com.tarx.app.executor.IntentBypass.bind(ctx, steps, null)
+            val cmdText = _state.value.heard.ifBlank { title }
+            val tracker = LocalActivity.beginTask(if (allowAiTakeover) "OfflineBrain" else "Controller", title, cmdText, bound)
+            try {
+                val aiStepRunner: (suspend (String, String) -> Boolean) = { goal, screenSnap ->
+                    if (settings.prefs.first().localOffline) false else {
+                        val plan = gemini.plan(
+                            command = "Live sub-goal: $goal",
+                            apps = withContext(Dispatchers.IO) { repo.installedApps().map { AppDef(it.packageName, it.label) } },
+                            model = settings.prefs.first().model,
+                            screenContext = screenSnap
+                        )
+                        val installedSet = withContext(Dispatchers.IO) { repo.installedApps().map { it.packageName }.toSet() }
+                        when (val res = PlanValidator.validate(plan, installedSet)) {
+                            is PlanResult.Ok -> StepExecutor(svc.driver(), aiStepRunner = null, secretProvider = { settings.savedPassword() }).run(res.steps, inputs) == null
+                            is PlanResult.Invalid -> false
+                        }
+                    }
+                }
+                val saved = repo.snapshot().second.firstOrNull { it.name == title && it.steps == steps }
+                val make = { drv: com.tarx.app.executor.ScreenDriver, poll: Long, stable: Long -> StepExecutor(drv, pollMs = poll, settleStableMs = stable, aiStepRunner = aiStepRunner, secretProvider = { settings.savedPassword() }, softExpect = true, strict = true) }
+                val onEvent: (StepEvent) -> Unit = { ev ->
+                    tracker.onEvent(ev)
+                    when (ev) {
+                        is StepEvent.Started -> mark(ev.index, '>')
+                        is StepEvent.Done -> { if (ev.note.startsWith(com.tarx.app.executor.AlreadyDone.PREFIX)) skipped++; mark(ev.index, 'v') }
+                        is StepEvent.Failed -> mark(ev.index, 'x')
+                        StepEvent.Finished -> {}
+                    }
+                }
+                failure = if (saved != null) com.tarx.app.assistant.Lanes.run(com.tarx.app.TarxApp.get(ctx), saved, bound, inputs, svc.driver(), make, onEvent) { lane = it }
+                    else make(svc.driver(), 100L, 250L).run(bound, inputs, onEvent)
             } catch (e: CancellationException) {
                 failure = "Stopped by you"
+                tracker.finish(failure)
                 withContext(NonCancellable) { repo.log(title, false, failure!!) }
                 set { it.copy(running = false, status = "Stopped") }; onStatus?.invoke(null); throw e
             }
+            val report = tracker.finish(failure)
+            if (failure == null) OfflineBrain.observeSteps(bound)
             repo.log(title, failure == null, (failure ?: ("Completed ${steps.size} steps" + if (skipped > 0) " ($skipped already done, not repeated)" else "")) + if (lane.isEmpty()) "" else " · $lane")
             // F14: a saved action run by button, voice or trigger counts towards its score too.
             repo.snapshot().second.firstOrNull { it.name == title && it.steps == steps }
                 ?.let { SkillStore.ran(ctx, it.id, failure == null, System.currentTimeMillis() - t0, failure.orEmpty()) }
+            if (failure != null && allowAiTakeover && !settings.prefs.first().localOffline) {
+                set { it.copy(running = false, status = "Local step stopped — handing over to Gemini…", error = null) }
+                onStatus?.invoke("AI takeover…")
+                val allApps = withContext(Dispatchers.IO) { repo.installedApps().map { AppDef(it.packageName, it.label) } }
+                askGemini(report.toTakeoverPrompt(null), allApps, isTakeover = true)
+                return@launch
+            }
             set { it.copy(running = false, status = if (failure == null) "Done: $title" else "Failed", error = failure) }
             onStatus?.invoke(null)
         }
@@ -265,6 +292,13 @@ class Controller(private val ctx: Context, private val repo: Repo, private val s
     private fun mark(i: Int, c: Char) = set { s -> s.copy(log = s.log.mapIndexed { j, l -> if (j == i) l.copy(state = c) else l }) }
 
     fun stop() { com.tarx.app.StandbyService.start(ctx); RunQueue.clear(); runJob?.cancel(); speech.stop(); set { it.copy(listening = false, thinking = false) }; onStatus?.invoke(null) }
+
+    /** Runs [run] now, or after a spoken yes when one of the user's ask-first rules covers it. */
+    private suspend fun askFirst(tool: String, what: String, run: suspend () -> Unit) {
+        if (AskRules.matching(settings.userRulesCache, tool, what) == null) return run()
+        AskRules.hold(run)
+        set { it.copy(status = "Your rule: ask first. Say yes to go ahead ($what).") }
+    }
 
     private suspend fun call(a: ContactAlias) {
         val perm = ctx.checkSelfPermission(android.Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED
@@ -372,21 +406,45 @@ class Controller(private val ctx: Context, private val repo: Repo, private val s
                 return null
             }
 
-    private suspend fun askGemini(command: String, apps: List<AppDef>) {
-        set { it.copy(thinking = true, status = "Asking Gemini…") }
+    private suspend fun askGemini(command: String, apps: List<AppDef>, isTakeover: Boolean = false) {
+        val prefs = settings.prefs.first()
+        if (prefs.localOffline) {
+            set { it.copy(thinking = false, status = "Idle", error = "Hard Offline Mode is ON — command not matched locally. Turn off Hard Offline Mode in Settings for hybrid AI fallback.") }
+            return
+        }
+        set { it.copy(thinking = true, status = if (isTakeover) "AI taking over…" else "Asking Gemini…") }
         try {
-            val model = settings.prefs.first().model
+            val model = prefs.model
             val installed = apps.map { it.packageName }.toSet()
-            val first = gemini.plan(command, apps, model)
+            val recentLocal = LocalActivity.snapshotFor()
+            val liveScreen = runCatching {
+                val svc = TarxAccessibilityService.instance
+                val screenPart = if (svc != null && !svc.driver().ownAppInFront()) {
+                    val snap = ScreenIndex.snapshot
+                    val desc = if (isTakeover) ScreenReader.describe(svc.driver(), allowCache = false)
+                        else snap.description.ifBlank { ScreenReader.describe(svc.driver(), allowCache = true) }
+                    if (desc.isNotBlank()) "Current app: ${snap.pkg.ifBlank { svc.driver().currentPackage().orEmpty() }}\n" + LocalBrain.compactScreen(desc) else ""
+                } else ""
+                buildString {
+                    if (recentLocal.isNotBlank() && !isTakeover) append("Recent local activity: ").append(recentLocal).append("\n")
+                    if (screenPart.isNotBlank()) append(screenPart)
+                }.trim().ifBlank { null }
+            }.getOrNull()
+            val first = gemini.plan(command, apps, model, screenContext = liveScreen)
             val r1 = PlanValidator.validate(first, installed)
             // One automatic retry: tell Gemini exactly what was wrong with its first plan.
             val (plan, result) = if (r1 is PlanResult.Invalid) {
                 set { it.copy(status = "Fixing the plan…") }
-                val second = gemini.plan(command + "\nYour previous plan was rejected: " + r1.errors.joinToString(" ") + " Return a corrected plan.", apps, model)
+                val second = gemini.plan(command + "\nYour previous plan was rejected: " + r1.errors.joinToString(" ") + " Return a corrected plan.", apps, model, screenContext = liveScreen)
                 second to PlanValidator.validate(second, installed)
             } else first to r1
             when (result) {
-                is PlanResult.Ok -> { set { it.copy(thinking = false) }; stage(plan.summary.ifBlank { command }, result.steps, emptyMap(), null, true) }
+                is PlanResult.Ok -> {
+                    val t = plan.summary.ifBlank { if (isTakeover) "AI recovery" else command }
+                    if (!isTakeover) OfflineBrain.remember(command, t, result.steps)
+                    set { it.copy(thinking = false) }
+                    stage(t, result.steps, emptyMap(), null, true, allowAiTakeover = false)
+                }
                 is PlanResult.Invalid -> set { it.copy(thinking = false, status = "Idle", error = "Gemini's plan was rejected: " + result.errors.joinToString(" ")) }
             }
         } catch (e: GeminiException) {

@@ -116,13 +116,6 @@ internal suspend fun StepExecutor.scrollOnceRaw(dir: String, amount: Float?, fas
         }
         return changed
     }
-    if (sc != null && amount == null && !fast && !slow && !isWebUi) {
-        val evScroll = driver.lastUiEventMs()
-        if (sc.scrollDir(dir)) {
-            if (waitFor(600) { driver.root()?.signature() != before } != null) return true
-            if (driver.lastUiEventMs() != evScroll) return true   // the app reacted: a swipe now would scroll twice
-        }
-    }
     val ignoreThinWebStrip = isWebUi && container == null && (dir == "up" || dir == "down") && sc != null && (sc.bounds.b - sc.bounds.t) < h * 0.35f
     val targetBounds = if (sc != null && !ignoreThinWebStrip) sc.bounds.clip(w, h)
     else if (container.isSet() && root != null) NodeFinder.find(root, container!!, w to h)?.node?.bounds?.clip(w, h)
@@ -145,7 +138,7 @@ internal suspend fun StepExecutor.scrollOnceRaw(dir: String, amount: Float?, fas
         val yLo = cl(cy - span / 2, topSafe, botSafe)
         val yHi = cl(cy + span / 2, topSafe, botSafe)
         // Keep downward finger drag (scroll up) below the top 28% of screen so pull-to-refresh isn't triggered accidentally.
-        val y1 = if (fwd) yHi else maxOf(yLo, (h * 0.28).toInt().coerceAtMost(botSafe))
+        val y1 = if (fwd) yHi else if (BrowserGuard.isBrowser(pkg)) maxOf(yLo, (h * 0.28).toInt().coerceAtMost(botSafe)) else yLo
         val y2 = if (fwd) yLo else yHi
         driver.swipeBy(b.cx, y1, b.cx, y2, dur) || driver.swipe(if (fwd) "up" else "down", gentle = true)
     } else {
@@ -172,7 +165,11 @@ internal suspend fun StepExecutor.scrollOnceRaw(dir: String, amount: Float?, fas
     }
     if (!ok) throw StepFailure("Nothing could be scrolled $dir")
     if (root == null) { react(350); return true }
-    return waitFor(if (fast) 900 else if (slow) 1500 else 1100) { driver.root()?.signature() != before } != null
+    val changed = waitFor(if (fast) 850 else if (slow) 1300 else 950) { driver.root()?.signature() != before } != null
+    if (!changed && sc != null && sc.scrollDir(dir)) {
+        return waitFor(650) { driver.root()?.signature() != before } != null
+    }
+    return changed
 }
 
 internal suspend fun StepExecutor.scrollStep(step: Step): String {
@@ -182,8 +179,12 @@ internal suspend fun StepExecutor.scrollStep(step: Step): String {
     when (mode) {
         "top", "bottom" -> {
             val d = if (mode == "top") "up" else "down"; var stuck = 0; var n = 0
-            // Each pass is two hard flings over about 94% of the list, so even a long feed gets there in a few passes.
-            while (n < 40 && stuck < 2) { n++; if (scrollOnce(d, null, true, container)) stuck = 0 else stuck++ }
+            // Two crisp flings per pass with a short settle pause so lazy-loading lists reach the true top/bottom.
+            while (n < 35 && stuck < 3) {
+                n++
+                if (scrollOnce(d, null, true, container)) { stuck = 0; driver.pause(120) }
+                else { stuck++; driver.pause(180) }
+            }
             return "Reached the ${if (d == "up") "top" else "bottom"} after $n scrolls"
         }
         "until" -> {

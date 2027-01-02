@@ -157,6 +157,10 @@ object WebData {
             if (q.isNotEmpty()) Places.clear()
             val at = if (Weather.needsLocation(q) || Cards.nearMe(q)) Weather.here(ctx) else null
             if (Weather.needsLocation(q) && at == null) {
+                if (ctx.checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION) != android.content.pm.PackageManager.PERMISSION_GRANTED) runCatching {
+                    ctx.startActivity(android.content.Intent(ctx, com.tarx.app.ui.MainActivity::class.java).putExtra("askLocation", true)
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP))
+                }
                 val ask = "Location nahi mil rahi. Kis shehar ka mausam chahiye?"
                 present(JSONObject().put("card", JSONObject().put("kind", "ask").put("title", "Which city?").put("rows", org.json.JSONArray())
                     .put("note", "For GPS, turn location on and allow it in Tarx Settings > Permissions.")))

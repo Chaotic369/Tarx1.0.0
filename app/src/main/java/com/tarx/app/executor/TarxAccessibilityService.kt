@@ -174,7 +174,7 @@ class TarxAccessibilityService : AccessibilityService() {
         if (patchJob?.isActive == true) return
         patchJob = hotScope.launch {
             for (src in changed) {
-                runCatching { if (HotCache.patch(RealNode(src, this@TarxAccessibilityService))) ScreenIndex.onCache?.invoke() }
+                runCatching { if (HotCache.patchInfo(src, this@TarxAccessibilityService)) ScreenIndex.onCache?.invoke() }
                     .onFailure { android.util.Log.w("HotCache", "patch failed", it) }
             }
         }
@@ -191,9 +191,9 @@ class TarxAccessibilityService : AccessibilityService() {
         // While 1 FPS ScreenStream is active in Instant mode, skip continuous background ML Kit OCR (on-demand OCR still runs if a tap misses).
         if (AccuracyFlag.on || (active && !com.tarx.app.assistant.ScreenStream.active)) look()
         val wait = when {
-            active && (urgentRefresh.get() || delayMs <= 20L) -> delayMs.coerceAtLeast(15L)
-            active -> delayMs.coerceAtLeast(35L)
-            else -> delayMs.coerceAtLeast(250L)
+            active && (urgentRefresh.get() || delayMs <= 15L) -> delayMs.coerceAtLeast(10L)
+            active -> delayMs.coerceAtLeast(20L)
+            else -> delayMs.coerceAtLeast(200L)
         }
         hotRequests.trySend(wait)
     }
@@ -202,10 +202,10 @@ class TarxAccessibilityService : AccessibilityService() {
         if (hotJob?.isActive == true) return
         hotJob = hotScope.launch {
             while (isActive) {
-                val asked = withTimeoutOrNull(1_500L) { hotRequests.receive() }
+                val asked = withTimeoutOrNull(900L) { hotRequests.receive() }
                 val active = listening()
                 val first = asked ?: if (ScreenIndex.dirty ||
-                    (active && System.currentTimeMillis() - ScreenIndex.snapshot.updatedAt > 2_500L) ||
+                    (active && System.currentTimeMillis() - ScreenIndex.snapshot.updatedAt > 1_200L) ||
                     (!active && System.currentTimeMillis() - ScreenIndex.snapshot.updatedAt > IDLE_MAX_AGE_MS)) 0L else continue
                 var due = SystemClock.uptimeMillis() + first
                 while (true) {
@@ -220,9 +220,9 @@ class TarxAccessibilityService : AccessibilityService() {
                 refreshNow(hotLearn.getAndSet(false))
                 val took = SystemClock.uptimeMillis() - began
                 delay(when {
-                    active && urgent -> 15L
-                    active -> took.coerceIn(60L, 180L)
-                    else -> took.coerceIn(250L, 1_000L)
+                    active && urgent -> 10L
+                    active -> took.coerceIn(15L, 55L)
+                    else -> took.coerceIn(200L, 800L)
                 })
                 if (active) runCatching { com.tarx.app.assistant.ScreenMapper.offer(TarxApp.get(this@TarxAccessibilityService), hotScope) }
             }
@@ -355,6 +355,7 @@ class TarxAccessibilityService : AccessibilityService() {
         TarxHealth.connected(this)
         TarxApp.get(this).overlay.attach(this)
         runCatching { CoachMode.attach(this) }
+        startPatchWorker()
         startHotWorker()
         startWatch()
         hotScope.launch { com.tarx.app.assistant.ScreenMapper.load(this@TarxAccessibilityService) }
@@ -433,9 +434,9 @@ class TarxAccessibilityService : AccessibilityService() {
             }
             if (windowSwitch) {
                 if (listeningNow) urgentRefresh.set(true)
-                scheduleHotRefresh(if (listeningNow) 15L else 120L)
+                scheduleHotRefresh(if (listeningNow) 10L else 100L)
             } else if (listeningNow) {
-                scheduleHotRefresh(35L)
+                scheduleHotRefresh(20L)
             } else {
                 scheduleHotRefresh(300L, learn = false)   // idle: debounced refresh without starving foreground apps
             }
@@ -763,21 +764,48 @@ class TarxAccessibilityService : AccessibilityService() {
         }
 
         override suspend fun global(action: String): Boolean {
-            when (action.trim().lowercase().replace(' ', '_')) {
-                "split_screen" -> return (performGlobalAction(GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN) || WindowOps.splitCurrent(this@TarxAccessibilityService)).also { if (it) ScreenIndex.invalidate() }
-                "clear_recents" -> return RecentsCleaner.run(this@TarxAccessibilityService).also { if (it) ScreenIndex.invalidate() }
+            val raw = action.trim()
+            val norm = raw.lowercase().replace(' ', '_')
+            if (norm.startsWith("close_recent:")) {
+                val appQ = raw.substringAfter(':').trim()
+                return RecentsCleaner.closeApp(this@TarxAccessibilityService, this, appQ).also { if (it) ScreenIndex.invalidate() }
             }
-            val a = when (action.trim().lowercase().replace(' ', '_')) {
+            if (norm == "expand_notification" || norm.startsWith("expand_notification:")) {
+                val q = if (raw.contains(':')) raw.substringAfter(':').trim() else ""
+                return NotificationCleaner.expandInShade(this@TarxAccessibilityService, this, q).also { if (it) ScreenIndex.invalidate() }
+            }
+            when (norm) {
+                "split_screen" -> return (performGlobalAction(GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN) || WindowOps.splitCurrent(this@TarxAccessibilityService)).also { if (it) ScreenIndex.invalidate() }
+                "close_app" -> return RecentsCleaner.closeCurrent(this@TarxAccessibilityService, this).also { if (it) ScreenIndex.invalidate() }
+                "clear_recents" -> return RecentsCleaner.run(this@TarxAccessibilityService).also { if (it) ScreenIndex.invalidate() }
+                "expand_quick_settings" -> {
+                    val ok = performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS)
+                    delay(350)
+                    val (w, h) = realScreenSize()
+                    swipeBy(w / 2, (h * 0.16f).toInt(), w / 2, (h * 0.72f).toInt(), 240)
+                    ScreenIndex.invalidate()
+                    return ok
+                }
+                "dismiss_shade" -> {
+                    val ok = if (Build.VERSION.SDK_INT >= 31) {
+                        performGlobalAction(GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE) || true
+                    } else {
+                        val (w, h) = realScreenSize()
+                        performGlobalAction(GLOBAL_ACTION_BACK) || swipeBy(w / 2, (h * 0.90f).toInt(), w / 2, (h * 0.15f).toInt(), 220)
+                    }
+                    if (ok) ScreenIndex.invalidate()
+                    return ok
+                }
+            }
+            val a = when (norm) {
                 "home" -> GLOBAL_ACTION_HOME; "back" -> GLOBAL_ACTION_BACK; "recents" -> GLOBAL_ACTION_RECENTS
                 "notifications" -> GLOBAL_ACTION_NOTIFICATIONS; "quick_settings" -> GLOBAL_ACTION_QUICK_SETTINGS; "power_dialog" -> GLOBAL_ACTION_POWER_DIALOG
                 "lock_screen", "screen_off" -> if (Build.VERSION.SDK_INT >= 28) GLOBAL_ACTION_LOCK_SCREEN else return false
                 "screenshot" -> if (Build.VERSION.SDK_INT >= 28) GLOBAL_ACTION_TAKE_SCREENSHOT else return false
-                "dismiss_shade" -> if (Build.VERSION.SDK_INT >= 31) GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE else return false
                 "all_apps" -> if (Build.VERSION.SDK_INT >= 32) GLOBAL_ACTION_ACCESSIBILITY_ALL_APPS else return false
                 else -> return false
             }
-            // Android returns false when the shade is already closed: that is not "unsupported".
-            val done = performGlobalAction(a) || action.trim().lowercase() == "dismiss_shade"
+            val done = performGlobalAction(a)
             return done.also { if (it) ScreenIndex.invalidate() }
         }
 

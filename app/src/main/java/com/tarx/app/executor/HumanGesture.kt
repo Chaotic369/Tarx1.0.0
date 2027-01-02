@@ -38,9 +38,10 @@ object ScrollPower {
     }
 
     fun of(mode: String?, amount: Float?): Level = when (norm(mode)) {
-        "slow" -> Level((amount ?: 0.45f).coerceIn(0.12f, 0.96f), 900L, 1)
-        "fast", "top", "bottom" -> Level((amount ?: 0.94f).coerceIn(0.12f, 0.96f), 90L, 2)
-        else -> if (amount != null) Level(amount.coerceIn(0.12f, 0.96f), 700L, 1) else Level(0.78f, 560L, 1)   // 300 ms flicks coasted a screen or two past the target
+        "slow" -> Level((amount ?: 0.38f).coerceIn(0.12f, 0.96f), 780L, 1)
+        "fast" -> Level((amount ?: 0.92f).coerceIn(0.12f, 0.96f), 140L, 2)
+        "top", "bottom" -> Level((amount ?: 0.94f).coerceIn(0.12f, 0.96f), 130L, 2)
+        else -> if (amount != null) Level(amount.coerceIn(0.12f, 0.96f), 520L, 1) else Level(0.72f, 340L, 1)   // crisp natural single-page scroll
     }
 }
 

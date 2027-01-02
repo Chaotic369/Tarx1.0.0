@@ -33,6 +33,14 @@ object NameKey {
     fun squash(key: String) = if (' ' in key) key.replace(" ", "") else key
 }
 
+/** A camera mode word must never land on the last-shot thumbnail ("View last photo", "Photo gallery"), which only contains it. */
+object ThumbTrap {
+    private val MODE = setOf("photo", "video", "photo mode", "video mode")
+    private val THUMB = Regex("\\b(gallery|thumbnail|(last|latest|recent|captured|previous) (\\w+ )?(photo|video|picture|image|media|shot)|(view|open) (\\w+ )?(photo|video|picture|media))\\b")
+
+    fun blocks(query: String, label: String) = NameKey.of(query) in MODE && THUMB.containsMatchIn(NameKey.of(label))
+}
+
 /** One element, as far as naming it goes. [names] are everything it may be called; [label] is what it shows. */
 class Named(val label: String, val names: List<String>, val tappable: Boolean, val bounds: Bounds, val numbered: String? = null)
 
@@ -115,7 +123,9 @@ class ElementIndex(private val items: List<Named>) {
     fun partial(query: String): Int {
         val key = NameKey.of(query)
         if (key.length < 4) return NONE
-        return pick(items.indices.filter { items[it].tappable && key in labels[it] })
+        // whole words only ("play" is not "Playlists"), and never drift onto a risky button that was not named
+        return pick(items.indices.filter { items[it].tappable && " $key " in labels[it] && !ThumbTrap.blocks(key, items[it].label) &&
+            (LabelMatch.risky(query) || !LabelMatch.risky(items[it].label)) })
     }
 
     private val tappable by lazy { items.indices.filter { items[it].tappable } }
@@ -136,7 +146,7 @@ class ElementIndex(private val items: List<Named>) {
 
     private fun holding(key: String): List<Int> {
         val words = " $key "
-        return items.indices.filter { items[it].tappable && words in labels[it] }
+        return items.indices.filter { items[it].tappable && words in labels[it] && !ThumbTrap.blocks(key, items[it].label) }
     }
 
     private fun pick(hits: List<Int>?): Int {

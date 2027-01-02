@@ -103,7 +103,11 @@ internal class MiniPage(k: Kit, link: String, full: (String) -> Unit, close: () 
             }
         }
         AdBlock.install(web)
-        LoginWebView.setup(web, client, WebChromeClient())
+        LoginWebView.setup(web, client, object : WebChromeClient() {
+            // The small window cannot show a question: only Google's own pages (Maps) get the location there.
+            override fun onGeolocationPermissionsShowPrompt(origin: String, callback: android.webkit.GeolocationPermissions.Callback) =
+                callback.invoke(origin, Geo.isGoogle(origin), false)
+        })
         web.settings.textZoom = 75
         web.settings.builtInZoomControls = true
         web.settings.displayZoomControls = false

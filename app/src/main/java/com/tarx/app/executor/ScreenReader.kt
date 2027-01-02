@@ -278,9 +278,9 @@ object ScreenReader {
         return if (parts.isEmpty()) "" to false else parts.joinToString(" · ").take(80) to true
     }
 
-    /** Fast background refresh for Hot Cache (skips heavy Fingerprint computation). */
+    /** Fast background refresh for Hot Cache (skips Fingerprint & system-service deviceInfo IPC). */
     suspend fun refreshHot(d: ScreenDriver, maxOut: Int = MAX_OUT, learn: Boolean = true) {
-        describe(d, maxOut = maxOut, allowCache = false, withFingerprints = false, learn = learn)
+        describe(d, maxOut = maxOut, allowCache = false, withFingerprints = false, learn = learn, includeDeviceInfo = false)
     }
 
     suspend fun describe(
@@ -289,6 +289,7 @@ object ScreenReader {
         allowCache: Boolean = true,
         withFingerprints: Boolean = AccuracyFlag.on,
         learn: Boolean = true,
+        includeDeviceInfo: Boolean = true,
     ): String {
         val pkg = d.currentPackage() ?: "?"
         if (allowCache) {
@@ -296,7 +297,7 @@ object ScreenReader {
             val age = System.currentTimeMillis() - snap.updatedAt
             if (snap.description.isNotEmpty() &&
                 snap.pkg == pkg &&
-                ((!ScreenIndex.dirty && age <= CACHE_FRESH_MS) || (!ScreenIndex.stamp.moved(snap.mark) && age <= 220L))
+                !ScreenIndex.dirty && !ScreenIndex.stamp.moved(snap.mark) && age <= CACHE_FRESH_MS
             ) {
                 return snap.description
             }
@@ -305,7 +306,7 @@ object ScreenReader {
         val mark = ScreenIndex.stamp.mark()
         val root = d.root()
         val (w, h) = d.screenSize()
-        val info = d.deviceInfo()
+        val info = if (includeDeviceInfo) d.deviceInfo() else ""
         val head = "app=$pkg screen=${w}x$h $info".trim()
         if (root == null) {
             ScreenIndex.publish(pkg, emptyList(), "", false, false, mark)
